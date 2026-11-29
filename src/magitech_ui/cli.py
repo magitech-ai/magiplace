@@ -1,0 +1,120 @@
+"""`mth-web` and `mth-desktop` entry points."""
+
+from __future__ import annotations
+
+import sys
+from collections.abc import Callable, Sequence
+from typing import Any
+
+from nicegui import ui
+
+from magitech_ui.contract import HostContract, InProcessTransport, Principal
+from magitech_ui.desktop import DesktopApplication
+from magitech_ui.marketplace import InMemoryMarketplace, Marketplace
+from magitech_ui.pages import register_pages
+from magitech_ui.startup import (
+    DesktopStartup,
+    WebStartup,
+    parse_desktop_args,
+    parse_web_args,
+)
+from magitech_ui.web_app import WebApp, WebEntryUrl
+
+RunFn = Callable[..., None]
+
+
+def default_contract() -> HostContract:
+    """Build the contract over a freshly created harness context."""
+    from magitech_harness import create_harness
+    from magitech_harness.remote.controllers import RemoteControllers
+
+    ctx = create_harness()
+    return HostContract(InProcessTransport(RemoteControllers(ctx)))
+
+
+def serve_web(
+    argv: Sequence[str] | None = None,
+    *,
+    contract: HostContract | None = None,
+    principal: Principal | None = None,
+    marketplace: Marketplace | None = None,
+    run: RunFn | None = None,
+    out: Any = None,
+) -> WebStartup:
+    """Parse, announce and serve the Web GUI."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    startup = parse_web_args(args)
+    host_contract = contract or default_contract()
+    caller = principal or Principal("owner", "web")
+    components = marketplace or InMemoryMarketplace()
+    web_app = WebApp(startup)
+    warning = web_app.exposure_warning()
+    stream = out or sys.stdout
+    if warning is not None:
+        print(warning, file=sys.stderr)
+    for entry in web_app.collect_entry_urls():
+        print(f"{entry.label}: {entry.url}", file=stream)
+    register_pages(host_contract, principal=caller, marketplace=components)
+    options: dict[str, Any] = {
+        "host": startup.host,
+        "port": startup.port,
+        "title": "Magitech Harness",
+        "dark": True,
+        "reload": False,
+        "show": startup.open_browser,
+    }
+    if startup.tls_cert is not None and startup.tls_key is not None:
+        options["ssl_certfile"] = startup.tls_cert
+        options["ssl_keyfile"] = startup.tls_key
+    (run or ui.run)(**options)
+    return startup
+
+
+def serve_desktop(
+    argv: Sequence[str] | None = [],
+    *,
+    contract: HostContract | None = None,
+    principal: Principal | None = None,
+    marketplace: Marketplace | None = None,
+    run: RunFn | None = None,
+) -> DesktopApplication:
+    """Parse, assemble and serve the Desktop GUI."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    startup: DesktopStartup = parse_desktop_args(args)
+    host_contract = contract or default_contract()
+    caller = principal or Principal("owner", "desktop")
+    components = marketplace or InMemoryMarketplace()
+    app = DesktopApplication(startup, host_contract, caller, components)
+    app.register()
+    (run or ui.run)(
+        host=startup.host,
+        port=startup.port,
+        title=app.window.title,
+        dark=True,
+        reload=False,
+        show=False,
+        native=True,
+        window_size=startup.window_size,
+        frameless=app.window.frameless,
+    )
+    return app
+
+
+def web_main() -> None:
+    """Console-script entry for ``mth-web``."""
+    serve_web()
+
+
+def desktop_main() -> None:
+    """Console-script entry for ``mth-desktop``."""
+    serve_desktop()
+
+
+__all__ = [
+    "WebEntryUrl",
+    "default_contract",
+    "desktop_main",
+    "serve_desktop",
+    "serve_web",
+    "web_main",
+]

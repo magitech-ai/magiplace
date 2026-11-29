@@ -1,0 +1,111 @@
+"""Versioned, fail-closed host-facing contract shared by both UIs.
+
+ADR 0025 decision 4: every call carries an explicit principal, there is no
+implicit fallback, and an unknown method or principal fails closed.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+API_VERSION = "1.0"
+PRINCIPAL_KINDS = ("owner", "guest", "service")
+
+_METHOD_MAP = {
+    "session.list": "session_list",
+    "session.get": "session_get",
+    "session.create": "session_create",
+    "session.close": "session_close",
+    "session.prompt": "session_prompt",
+    "session.events": "session_events",
+    "workspace.stat": "workspace_stat",
+    "workspace.read": "workspace_read",
+    "workspace.list": "workspace_list",
+    "job.list": "job_list",
+    "job.get": "job_get",
+    "job.read": "job_read",
+    "job.kill": "job_kill",
+    "settings.get": "settings_get",
+    "settings.set": "settings_set",
+    "terminal.open": "terminal_open",
+}
+
+
+class HostError(Exception):
+    """A contract-level rejection with a stable machine code."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(f"{code}: {message}")
+        self.code = code
+
+
+@dataclass(frozen=True)
+class Principal:
+    """The explicit caller identity attached to every host-facing call."""
+
+    kind: str
+    id: str = ""
+
+    def __post_init__(self) -> None:
+        if self.kind not in PRINCIPAL_KINDS:
+            raise HostError("INVALID_PRINCIPAL", f"unknown principal kind: {self.kind}")
+
+    def as_dict(self) -> dict[str, str]:
+        return {"kind": self.kind, "id": self.id}
+
+
+class HostTransport(Protocol):
+    """Transport boundary behind the contract."""
+
+    async def call(
+        self, method: str, params: Mapping[str, Any]
+    ) -> Any: ...  # pragma: no cover
+
+
+class InProcessTransport:
+    """Transport over the harness's remote controller service."""
+
+    def __init__(self, controllers: Any) -> None:
+        self.controllers = controllers
+
+    async def call(self, method: str, params: Mapping[str, Any]) -> Any:
+        return await self.controllers.call(method, dict(params))
+
+
+class HostContract:
+    """Single explicit entry point for host-facing UI calls."""
+
+    def __init__(
+        self,
+        transport: HostTransport,
+        *,
+        version: str = API_VERSION,
+    ) -> None:
+        self.transport = transport
+        self.version = version
+
+    @property
+    def methods(self) -> tuple[str, ...]:
+        return tuple(sorted(_METHOD_MAP))
+
+    async def invoke(
+        self,
+        principal: Principal,
+        method: str,
+        params: Mapping[str, Any] | None = None,
+    ) -> Any:
+        if self.version != API_VERSION:
+            raise HostError(
+                "VERSION_MISMATCH", f"unsupported contract version: {self.version}"
+            )
+        if not isinstance(principal, Principal):
+            raise HostError("MISSING_PRINCIPAL", "an explicit principal is required")
+        target = _METHOD_MAP.get(method)
+        if target is None:
+            raise HostError("UNKNOWN_METHOD", f"unknown host method: {method}")
+        return await self.transport.call(
+            target,
+            {"principal": principal.as_dict(), **(dict(params) if params else {})},
+        )

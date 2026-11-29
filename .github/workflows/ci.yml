@@ -1,0 +1,43 @@
+name: CI
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: magitech-ui
+      - uses: astral-sh/setup-uv@v6
+      - name: Check out sibling path dependencies
+        run: |
+          git clone --depth 1 https://github.com/magitech-ai/animas.git animas
+          git clone --depth 1 https://github.com/magitech-ai/magitech-harness.git magitech-harness
+          git clone --depth 1 https://github.com/magitech-ai/nicegui-ai.git nicegui-ai
+      - name: Install
+        working-directory: magitech-ui
+        run: uv sync --all-groups
+      - name: Lint
+        working-directory: magitech-ui
+        run: uv run ruff check src tests
+      - name: Format
+        working-directory: magitech-ui
+        run: uv run ruff format --check src tests
+      - name: Types
+        working-directory: magitech-ui
+        run: uv run python -m mypy src
+      - name: Tests
+        working-directory: magitech-ui
+        run: uv run python -m pytest -q
