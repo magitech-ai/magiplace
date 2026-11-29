@@ -151,3 +151,53 @@ async def test_principal_cannot_be_spoofed() -> None:
         "principal": {"kind": "owner", "id": "real"},
         "limit": 5,
     }
+
+
+async def test_session_event_feed() -> None:
+    class _Contract:
+        def __init__(self, result: object) -> None:
+            self.result = result
+            self.calls: list[dict[str, object]] = []
+
+        async def call(self, method: str, params: dict[str, object]) -> object:
+            self.calls.append(params)
+            return self.result
+
+    contract = _Contract(
+        {
+            "events": [
+                {
+                    "type": "tool/call",
+                    "payload": {"callId": "c", "name": "bash"},
+                    "seq": 3,
+                },
+                {
+                    "type": "tool/call",
+                    "payload": {"callId": "c", "name": "bash"},
+                    "seq": 3,
+                },
+                {"payload": {}, "seq": 5},
+            ]
+        }
+    )
+    from magitech_ui.events import SessionEventFeed
+
+    feed = SessionEventFeed(
+        HostContract(contract),
+        Principal("owner"),
+        "s",  # type: ignore[arg-type]
+    )
+    projected = await feed.poll()
+    assert [event.kind for event in projected] == ["tool-call", "raw"]
+    assert feed.since_seq == 6
+    assert feed.seen == {3, 5}
+    assert contract.calls[0]["sinceSeq"] == 0
+    assert await feed.poll() == []
+    assert contract.calls[1]["sinceSeq"] == 6
+
+    empty = SessionEventFeed(
+        HostContract(_Contract([])),  # type: ignore[arg-type]
+        Principal("owner"),
+        "s",
+    )
+    assert await empty.poll() == []

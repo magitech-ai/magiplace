@@ -8,6 +8,7 @@ from pathlib import Path
 
 from magitech_ui.auth import DesktopAuth, make_secret
 from magitech_ui.contract import HostContract, Principal
+from magitech_ui.events import EventProjector, SessionEventFeed
 from magitech_ui.host import DesktopHost
 from magitech_ui.marketplace import Marketplace
 from magitech_ui.pages import register_pages
@@ -64,11 +65,17 @@ class DesktopApplication:
         contract: HostContract,
         principal: Principal,
         marketplace: Marketplace,
+        projector: EventProjector | None = None,
+        event_feed: SessionEventFeed | None = None,
     ) -> None:
         self.startup = startup
         self.contract = contract
         self.principal = principal
         self.marketplace = marketplace
+        self.projection = projector or (
+            event_feed.projector if event_feed else EventProjector()
+        )
+        self.event_feed = event_feed
         self._secret = make_secret()
         self.auth = DesktopAuth(lambda: self._secret)
         self.host = DesktopHost(contract, self.auth)
@@ -94,6 +101,8 @@ class DesktopApplication:
             marketplace=self.marketplace,
             prefix=prefix,
             session_id="desktop-session",
+            projector=self.projection,
+            event_feed=self.event_feed,
         )
 
     def owned_directory(self, root: Path) -> Path:

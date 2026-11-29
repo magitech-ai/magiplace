@@ -8,7 +8,10 @@ derived and never mutates the raw event.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
+
+from magitech_ui.contract import HostContract, Principal
 
 
 @dataclass(frozen=True)
@@ -77,4 +80,48 @@ class EventProjector:
     def feed(self, event: Any) -> list[UiEvent]:
         projected = project_event(event)
         self.events.extend(projected)
+        return projected
+
+
+class SessionEventFeed:
+    """Pull harness session events through the contract into one projector."""
+
+    def __init__(
+        self,
+        contract: HostContract,
+        principal: Principal,
+        session_id: str,
+        projector: EventProjector | None = None,
+    ) -> None:
+        self.contract = contract
+        self.principal = principal
+        self.session_id = session_id
+        self.projector = projector or EventProjector()
+        self.since_seq = 0
+        self.seen: set[int] = set()
+
+    async def poll(self) -> list[UiEvent]:
+        """Read newly published events and project each once."""
+        result = await self.contract.invoke(
+            self.principal,
+            "session.events",
+            {"sessionId": self.session_id, "sinceSeq": self.since_seq},
+        )
+        rows = result.get("events", []) if isinstance(result, dict) else []
+        projected: list[UiEvent] = []
+        for row in rows:
+            seq = int(row.get("seq", 0))
+            if seq in self.seen:
+                continue
+            self.seen.add(seq)
+            self.since_seq = max(self.since_seq, seq + 1)
+            projected.extend(
+                self.projector.feed(
+                    SimpleNamespace(
+                        type=row.get("type", "raw"),
+                        payload=row.get("payload", {}),
+                        seq=seq,
+                    )
+                )
+            )
         return projected

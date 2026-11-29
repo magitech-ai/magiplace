@@ -10,6 +10,7 @@ from nicegui import ui
 
 from magitech_ui.contract import HostContract, InProcessTransport, Principal
 from magitech_ui.desktop import DesktopApplication
+from magitech_ui.events import EventProjector, SessionEventFeed
 from magitech_ui.marketplace import InMemoryMarketplace, Marketplace
 from magitech_ui.pages import register_pages
 from magitech_ui.startup import (
@@ -47,6 +48,7 @@ def serve_web(
     host_contract = contract or default_contract()
     caller = principal or Principal("owner", "web")
     components = marketplace or InMemoryMarketplace()
+    feed = SessionEventFeed(host_contract, caller, "web-session", EventProjector())
     web_app = WebApp(startup)
     warning = web_app.exposure_warning()
     stream = out or sys.stdout
@@ -54,7 +56,13 @@ def serve_web(
         print(warning, file=sys.stderr)
     for entry in web_app.collect_entry_urls():
         print(f"{entry.label}: {entry.url}", file=stream)
-    register_pages(host_contract, principal=caller, marketplace=components)
+    register_pages(
+        host_contract,
+        principal=caller,
+        marketplace=components,
+        projector=feed.projector,
+        event_feed=feed,
+    )
     options: dict[str, Any] = {
         "host": startup.host,
         "port": startup.port,
@@ -84,7 +92,15 @@ def serve_desktop(
     host_contract = contract or default_contract()
     caller = principal or Principal("owner", "desktop")
     components = marketplace or InMemoryMarketplace()
-    app = DesktopApplication(startup, host_contract, caller, components)
+    feed = SessionEventFeed(host_contract, caller, "desktop-session", EventProjector())
+    app = DesktopApplication(
+        startup,
+        host_contract,
+        caller,
+        components,
+        projector=feed.projector,
+        event_feed=feed,
+    )
     app.register()
     (run or ui.run)(
         host=startup.host,

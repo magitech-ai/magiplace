@@ -13,6 +13,7 @@ from nicegui_ai.mth.app import MthApp
 
 from magitech_ui.boot import BootPage
 from magitech_ui.contract import HostContract, Principal
+from magitech_ui.events import EventProjector, SessionEventFeed, project_event
 from magitech_ui.marketplace import (
     InMemoryMarketplace,
     MarketplaceError,
@@ -71,6 +72,54 @@ register_pages(
     marketplace=MARKET,
     boot_page=BootPage(total=1, failure="boot failed"),
     prefix="/probe-failed-boot",
+)
+
+EVENT_PROJECTOR = EventProjector()
+EVENT_PROJECTOR.feed(
+    type(
+        "Ev",
+        (),
+        {
+            "type": "assistant/message",
+            "payload": {"content": [{"type": "text", "text": "seeded"}]},
+            "seq": 1,
+        },
+    )()
+)
+
+
+class _EventContract:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def call(self, method: str, params: object) -> object:
+        self.calls += 1
+        if self.calls > 1:
+            return {"events": []}
+        return {
+            "events": [
+                {
+                    "type": "tool/call",
+                    "payload": {"callId": "c1", "name": "bash"},
+                    "seq": 2,
+                }
+            ]
+        }
+
+
+EVENT_FEED = SessionEventFeed(
+    HostContract(_EventContract()),  # type: ignore[arg-type]
+    Principal("owner", "probe"),
+    "probe-events",
+    EVENT_PROJECTOR,
+)
+register_pages(
+    CONTRACT,
+    principal=Principal("owner", "probe"),
+    marketplace=MARKET,
+    prefix="/probe-events",
+    projector=EVENT_PROJECTOR,
+    event_feed=EVENT_FEED,
 )
 
 
@@ -147,3 +196,37 @@ async def test_prompt_sender_and_install(gui: User) -> None:
         model.install("linear")
     with gui:
         _install(model, "linear")
+
+
+async def test_shell_consumes_projection(gui: User) -> None:
+    page = await gui.open("/probe-events")
+    labels = [
+        element.text
+        for element in page.elements.values()
+        if element.__class__.__name__ == "Label"
+    ]
+    assert any("text-delta#1" in str(text) for text in labels)
+
+    timers = [
+        element
+        for element in page.elements.values()
+        if element.__class__.__name__ == "Timer"
+    ]
+    assert timers
+    await timers[0].callback()
+    labels = [
+        element.text
+        for element in page.elements.values()
+        if element.__class__.__name__ == "Label"
+    ]
+    assert any("tool-call#2" in str(text) for text in labels)
+
+
+def test_shell_event_text_uses_lossless_raw() -> None:
+    from magitech_ui.pages import ShellEventView
+
+    event = project_event(
+        type("Ev", (), {"type": "turn/end", "payload": {"reason": "stop"}, "seq": 9})()
+    )[0]
+    assert ShellEventView._text(event) == 'turn-end#9:{"reason": "stop"}'
+    assert ShellEventView(EventProjector()).rendered == 0
