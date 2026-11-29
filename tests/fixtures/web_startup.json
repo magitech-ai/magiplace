@@ -1,0 +1,15 @@
+{
+  "source": "dsh 4b399c39a6d1479cd84ca591b4d7c88e24d38a96:packages/bundle/web-app/src/startup.ts",
+  "flags": [
+    "--host",
+    "--no-open",
+    "--port",
+    "--public-url",
+    "--trusted-host",
+    "--tls-cert",
+    "--tls-key"
+  ],
+  "wildcard_rejected": ["0.0.0.0", "::", "*"],
+  "tls_pair_required": true,
+  "port_numeric": true
+}

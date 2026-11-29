@@ -71,7 +71,7 @@ def serve_web(
 
 
 def serve_desktop(
-    argv: Sequence[str] | None = [],
+    argv: Sequence[str] | None = None,
     *,
     contract: HostContract | None = None,
     principal: Principal | None = None,

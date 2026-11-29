@@ -1,0 +1,9 @@
+{
+  "source": "dsh 4b399c39a6d1479cd84ca591b4d7c88e24d38a96:packages/host/authentication-desktop/src/index.ts",
+  "secret_length": 43,
+  "secret_pattern": "^[A-Za-z0-9_-]{43}$",
+  "duplicate_cookie_rejected": true,
+  "malformed_cookie_rejected": true,
+  "pinned_cookie": "dsh-desktop-session",
+  "harness_cookie_substitution": "mth-desktop-session"
+}

@@ -68,7 +68,7 @@ def _validate_host(host: str) -> str:
 
 
 def _parse_port(value: str) -> int:
-    if not value.isdigit():
+    if not value.isascii() or not value.isdigit():
         raise StartupError("INVALID_PORT", f"--port must be a number, got {value!r}")
     port = int(value)
     if port > 65535:

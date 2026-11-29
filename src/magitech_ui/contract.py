@@ -105,7 +105,7 @@ class HostContract:
         target = _METHOD_MAP.get(method)
         if target is None:
             raise HostError("UNKNOWN_METHOD", f"unknown host method: {method}")
-        return await self.transport.call(
-            target,
-            {"principal": principal.as_dict(), **(dict(params) if params else {})},
-        )
+        call_params = dict(params) if params else {}
+        # The verified principal always wins: caller params may not spoof it.
+        call_params["principal"] = principal.as_dict()
+        return await self.transport.call(target, call_params)
