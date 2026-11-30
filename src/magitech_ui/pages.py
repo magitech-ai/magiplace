@@ -12,6 +12,7 @@ from magitech_ui.boot import BootPage
 from magitech_ui.contract import HostContract, Principal
 from magitech_ui.events import EventProjector, SessionEventFeed, UiEvent
 from magitech_ui.marketplace import Marketplace, MarketplaceError, PluginsPageModel
+from magitech_ui.mcp_accounts import McpAccounts
 
 
 def prompt_sender(
@@ -38,6 +39,18 @@ def _install(model: PluginsPageModel, component_id: str) -> None:
         ui.notify(f"installed {result['id']}", type="positive")
 
 
+def _account_action(model: PluginsPageModel, action: str, server: str) -> None:
+    async def _run() -> None:
+        try:
+            view = await model.account_action(action, server)
+        except MarketplaceError as exc:
+            ui.notify(exc.code, type="negative")
+        else:
+            ui.notify(f"{action} {view['server']}: {view['state']}", type="positive")
+
+    ui.timer(0.01, _run, once=True)
+
+
 class ShellEventView:
     """Renders newly projected UI events into one NiceGUI container."""
 
@@ -62,6 +75,7 @@ def register_pages(
     *,
     principal: Principal,
     marketplace: Marketplace,
+    mcp_accounts: McpAccounts | None = None,
     boot_page: BootPage | None = None,
     prefix: str = "",
     session_id: str = "web-session",
@@ -90,7 +104,7 @@ def register_pages(
 
     @ui.page(f"{root}/plugins")
     def _plugins() -> None:
-        model = PluginsPageModel(marketplace)
+        model = PluginsPageModel(marketplace, accounts=mcp_accounts)
         ui.label("Plugins")
         for row in model.rows():
             with ui.card():
@@ -102,6 +116,41 @@ def register_pages(
                             model, component_id
                         ),
                     )
+
+        async def _render_accounts() -> None:
+            for account in await model.account_rows():
+                with ui.card():
+                    ui.label(f"{account['server']}: {account['state']}")
+                    if account["state"] == "not-connected":
+                        ui.button(
+                            "Connect",
+                            on_click=lambda server=str(account["server"]): (
+                                _account_action(model, "connect", server)
+                            ),
+                        )
+                    if account["state"] == "connecting":
+                        ui.button(
+                            "Cancel",
+                            on_click=lambda server=str(account["server"]): (
+                                _account_action(model, "cancel", server)
+                            ),
+                        )
+                    if account["state"] == "error":
+                        ui.button(
+                            "Retry",
+                            on_click=lambda server=str(account["server"]): (
+                                _account_action(model, "retry", server)
+                            ),
+                        )
+                    if account["state"] == "connected":
+                        ui.button(
+                            "Sign out",
+                            on_click=lambda server=str(account["server"]): (
+                                _account_action(model, "sign-out", server)
+                            ),
+                        )
+
+        ui.timer(0.5, _render_accounts, once=True)
 
     @ui.page(f"{root}/boot")
     def _boot() -> None:

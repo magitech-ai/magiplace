@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Protocol
 
+from magitech_ui.mcp_accounts import AccountView, McpAccounts
+
 PORTED_CONNECTORS = frozenset({"notion"})
 
 
@@ -105,9 +107,11 @@ class PluginsPageModel:
         marketplace: Marketplace,
         *,
         ported_connectors: frozenset[str] = PORTED_CONNECTORS,
+        accounts: McpAccounts | None = None,
     ) -> None:
         self.marketplace = marketplace
         self.ported_connectors = ported_connectors
+        self.accounts = accounts
         self.notices: list[str] = []
 
     def rows(self) -> list[dict[str, object]]:
@@ -148,3 +152,28 @@ class PluginsPageModel:
         """Re-read the marketplace and append the refresh notice."""
         self.notices.append("refreshed")
         return self.rows()
+
+    async def account_rows(self) -> list[dict[str, object]]:
+        """Redacted account cards for the Plugins page."""
+        if self.accounts is None:
+            return []
+        return [view.public() for view in await self.accounts.list()]
+
+    async def account_action(self, action: str, server: str) -> dict[str, object]:
+        """Run one Plugins-page account action."""
+        if self.accounts is None:
+            raise MarketplaceError(
+                "MCP_ACCOUNTS_UNAVAILABLE", "no managed MCP service is mounted"
+            )
+        if action == "connect":
+            view: AccountView = await self.accounts.connect(server)
+        elif action == "cancel":
+            view = await self.accounts.cancel(server)
+        elif action == "sign-out":
+            view = await self.accounts.sign_out(server)
+        elif action == "retry":
+            view = await self.accounts.retry(server)
+        else:
+            raise MarketplaceError("UNKNOWN_ACTION", f"unknown action: {action}")
+        self.notices.append(f"{action} {server}")
+        return view.public()
