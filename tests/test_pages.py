@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Mapping
 from typing import Any
 
@@ -19,7 +20,8 @@ from magitech_ui.marketplace import (
     MarketplaceError,
     PluginsPageModel,
 )
-from magitech_ui.pages import _install, prompt_sender, register_pages
+from magitech_ui.mcp_accounts import AccountView, InMemoryMcpAccounts
+from magitech_ui.pages import _account_action, _install, prompt_sender, register_pages
 
 app.config.add_run_config(
     reload=False,
@@ -112,6 +114,28 @@ EVENT_FEED = SessionEventFeed(
     Principal("owner", "probe"),
     "probe-events",
     EVENT_PROJECTOR,
+)
+ACCOUNTS = InMemoryMcpAccounts(
+    ("mcp-notion", "mcp-connecting", "mcp-error", "mcp-connected")
+)
+ACCOUNTS.set_view(
+    AccountView(
+        "mcp-connecting",
+        "connecting",
+        "mcp-client/mcp-connecting",
+        "https://auth.test/2",
+    )
+)
+ACCOUNTS.set_view(
+    AccountView("mcp-error", "error", "mcp-client/mcp-error", message="failed")
+)
+ACCOUNTS.set_view(AccountView("mcp-connected", "connected", "mcp-client/mcp-connected"))
+register_pages(
+    CONTRACT,
+    principal=Principal("owner", "probe"),
+    marketplace=MARKET,
+    mcp_accounts=ACCOUNTS,
+    prefix="/probe-accounts",
 )
 register_pages(
     CONTRACT,
@@ -230,3 +254,30 @@ def test_shell_event_text_uses_lossless_raw() -> None:
     )[0]
     assert ShellEventView._text(event) == 'turn-end#9:{"reason": "stop"}'
     assert ShellEventView(EventProjector()).rendered == 0
+
+
+async def test_mcp_account_card(gui: User) -> None:
+    page = await gui.open("/probe-accounts/plugins")
+    await asyncio.sleep(1)
+    labels = [
+        element.text
+        for element in page.elements.values()
+        if element.__class__.__name__ == "Label"
+    ]
+    assert any("mcp-notion: not-connected" in str(text) for text in labels)
+    for label in (
+        "mcp-connecting: connecting",
+        "mcp-error: error",
+        "mcp-connected: connected",
+    ):
+        assert any(label in str(text) for text in labels)
+    for button in ("Connect", "Cancel", "Retry", "Sign out"):
+        gui.find(button).click()
+
+    model = PluginsPageModel(InMemoryMarketplace(), accounts=ACCOUNTS)
+    with gui:
+        _account_action(model, "connect", "mcp-notion")
+        _account_action(model, "sign-out", "mcp-notion")
+        _account_action(model, "nope", "mcp-notion")
+    await asyncio.sleep(0.2)
+    assert model.notices[-2:] == ["connect mcp-notion", "sign-out mcp-notion"]
