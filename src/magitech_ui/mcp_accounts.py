@@ -8,7 +8,7 @@ never enter a view, so a card can be rendered in any surface.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Protocol
+from typing import Any, Protocol
 
 
 @dataclass(frozen=True)
@@ -20,6 +20,21 @@ class AccountView:
     credential_key: str
     authorization_url: str | None = None
     message: str | None = None
+
+    @classmethod
+    def from_view(cls, value: dict[str, Any]) -> AccountView:
+        """Rebuild a redacted view from a host Remote response."""
+        return cls(
+            server=str(value["server"]),
+            state=str(value["state"]),
+            credential_key=str(value["credentialKey"]),
+            authorization_url=(
+                str(value["authorizationUrl"])
+                if value.get("authorizationUrl") is not None
+                else None
+            ),
+            message=str(value["message"]) if value.get("message") is not None else None,
+        )
 
     def public(self) -> dict[str, object]:
         """The only shape the Plugins page renders."""
@@ -97,4 +112,41 @@ class InMemoryMcpAccounts:
         return await self.connect(server)
 
 
-__all__ = ["AccountView", "InMemoryMcpAccounts", "McpAccounts"]
+class McpContractAccounts:
+    """McpAccounts implementation over the versioned host contract."""
+
+    def __init__(self, contract: Any, principal: Any) -> None:
+        self.contract = contract
+        self.principal = principal
+
+    async def list(self) -> tuple[AccountView, ...]:
+        result = await self.contract.invoke(self.principal, "mcp.accounts.list")
+        return tuple(AccountView.from_view(view) for view in result["accounts"])
+
+    async def _action(self, action: str, server: str) -> AccountView:
+        result = await self.contract.invoke(
+            self.principal,
+            "mcp.accounts.action",
+            {"action": action, "server": server},
+        )
+        return AccountView.from_view(result["account"])
+
+    async def connect(self, server: str) -> AccountView:
+        return await self._action("connect", server)
+
+    async def cancel(self, server: str) -> AccountView:
+        return await self._action("cancel", server)
+
+    async def sign_out(self, server: str) -> AccountView:
+        return await self._action("sign-out", server)
+
+    async def retry(self, server: str) -> AccountView:
+        return await self._action("retry", server)
+
+
+__all__ = [
+    "AccountView",
+    "InMemoryMcpAccounts",
+    "McpAccounts",
+    "McpContractAccounts",
+]

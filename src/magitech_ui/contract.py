@@ -30,6 +30,8 @@ _METHOD_MAP = {
     "settings.get": "settings_get",
     "settings.set": "settings_set",
     "terminal.open": "terminal_open",
+    "mcp.accounts.list": "mcp/accounts/list",
+    "mcp.accounts.action": "mcp/accounts/action",
 }
 
 
