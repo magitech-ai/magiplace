@@ -11,6 +11,7 @@ from magitech_ui.contract import HostContract, Principal
 from magitech_ui.events import EventProjector, SessionEventFeed
 from magitech_ui.host import DesktopHost
 from magitech_ui.marketplace import Marketplace
+from magitech_ui.mcp_accounts import McpContractAccounts
 from magitech_ui.pages import register_pages
 from magitech_ui.startup import DesktopStartup
 
@@ -99,6 +100,7 @@ class DesktopApplication:
             self.contract,
             principal=self.principal,
             marketplace=self.marketplace,
+            mcp_accounts=McpContractAccounts(self.contract, self.principal),
             prefix=prefix,
             session_id="desktop-session",
             projector=self.projection,

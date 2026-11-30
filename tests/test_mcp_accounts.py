@@ -62,3 +62,56 @@ async def test_model_account_actions() -> None:
     assert await without.account_rows() == []
     with pytest.raises(MarketplaceError, match="MCP_ACCOUNTS_UNAVAILABLE"):
         await without.account_action("connect", "mcp-notion")
+
+
+class RecordingContract:
+    def __init__(self) -> None:
+        self.calls: list[tuple[object, str, dict[str, object]]] = []
+        self.account = {
+            "server": "notion",
+            "state": "connected",
+            "credentialKey": "mcp-client/notion",
+        }
+
+    async def invoke(
+        self, principal: object, method: str, params: dict[str, object] | None = None
+    ) -> dict[str, object]:
+        self.calls.append((principal, method, dict(params or {})))
+        if method == "mcp.accounts.list":
+            return {"accounts": [self.account]}
+        return {"account": self.account}
+
+
+async def test_contract_accounts() -> None:
+    from magitech_ui.mcp_accounts import McpContractAccounts
+
+    contract = RecordingContract()
+    principal = object()
+    accounts = McpContractAccounts(contract, principal)
+    views = await accounts.list()
+    assert views[0].server == "notion"
+    assert views[0].authorization_url is None
+    assert views[0].message is None
+    for name, action in (
+        ("connect", "connect"),
+        ("cancel", "cancel"),
+        ("sign_out", "sign-out"),
+        ("retry", "retry"),
+    ):
+        view = await getattr(accounts, name)("notion")
+        assert view.state == "connected"
+        assert contract.calls[-1][1:] == (
+            "mcp.accounts.action",
+            {"action": action, "server": "notion"},
+        )
+
+    contract.account = {
+        "server": "notion",
+        "state": "connecting",
+        "credentialKey": "mcp-client/notion",
+        "authorizationUrl": "https://auth.test/1",
+        "message": "waiting",
+    }
+    view = (await accounts.list())[0]
+    assert view.authorization_url == "https://auth.test/1"
+    assert view.message == "waiting"

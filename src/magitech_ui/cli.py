@@ -12,6 +12,7 @@ from magitech_ui.contract import HostContract, InProcessTransport, Principal
 from magitech_ui.desktop import DesktopApplication
 from magitech_ui.events import EventProjector, SessionEventFeed
 from magitech_ui.marketplace import InMemoryMarketplace, Marketplace
+from magitech_ui.mcp_accounts import McpContractAccounts
 from magitech_ui.pages import register_pages
 from magitech_ui.startup import (
     DesktopStartup,
@@ -60,6 +61,7 @@ def serve_web(
         host_contract,
         principal=caller,
         marketplace=components,
+        mcp_accounts=McpContractAccounts(host_contract, caller),
         projector=feed.projector,
         event_feed=feed,
     )
