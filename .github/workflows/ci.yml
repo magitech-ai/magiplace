@@ -25,6 +25,7 @@ jobs:
         run: |
           git clone --depth 1 https://github.com/magitech-ai/animas.git animas
           git clone --depth 1 https://github.com/magitech-ai/magitech-harness.git magitech-harness
+          git clone --depth 1 https://github.com/magitech-ai/mth-components.git mth-components
           git clone --depth 1 https://github.com/magitech-ai/nicegui-ai.git nicegui-ai
       - name: Install
         working-directory: magitech-ui
