@@ -255,6 +255,37 @@ def register_pages(
             if sessions:
                 ui.label(f"Sessions: {', '.join(str(s) for s in sessions)}")
 
+        # Live turn feed: open the source session's event stream and render each
+        # projected value. The relay stays payload-ignorant; the page projects.
+        feed = ui.column()
+        with feed:
+            ui.label("Live turns:").classes("font-bold")
+        try:
+            await model.open_stream(
+                share_id,
+                "session/events",
+                {"sessionId": sessions[0] if sessions else share_id},
+            )
+            value = await model.poll_stream(share_id)
+        except Exception as exc:
+            with feed:
+                ui.label(f"Stream unavailable: {exc}")
+            return
+        with feed:
+            if value.get("end"):
+                ui.label("(stream ended)")
+            elif value.get("pending"):
+                ui.label("(waiting for the next turn…)")
+            elif value.get("failure"):
+                ui.label(f"Stream failed: {value['failure']['code']}")
+            elif "values" in value:
+                for item in value["values"]:
+                    ui.label(str(item))
+            elif "value" in value:
+                ui.label(str(value["value"]))
+            else:
+                ui.label("(no turn yet)")
+
     @ui.page(f"{root}/boot")
     def _boot() -> None:
         page = boot_page or BootPage()

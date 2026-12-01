@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -43,9 +44,12 @@ class Contract:
 
 
 class FakeViewerClient:
-    def __init__(self, *, context: Any = None, share: Any = None) -> None:
+    def __init__(
+        self, *, context: Any = None, share: Any = None, rpc: Any = None
+    ) -> None:
         self._context = context
         self._share = share
+        self._rpc = rpc
         self.calls: list[str] = []
 
     async def context(self, share_id: str) -> dict[str, Any]:
@@ -59,6 +63,14 @@ class FakeViewerClient:
         if isinstance(self._share, Exception):
             raise self._share
         return self._share or {}
+
+    async def rpc(self, share_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(f"rpc:{body.get('op')}")
+        if isinstance(self._rpc, Exception):
+            raise self._rpc
+        if callable(self._rpc):
+            return self._rpc(body)
+        return self._rpc or {"body": {"value": "turn-1"}}
 
 
 SHARE = {
@@ -86,6 +98,24 @@ async def test_model_read_projects_state() -> None:
     assert state["online"] is True
     assert model.notices == ["read s1"]
     assert client.calls == ["share:s1", "context:s1"]
+
+
+async def test_model_stream_open_and_poll() -> None:
+    client = FakeViewerClient(rpc={"body": {"values": ["turn-1", "turn-2"]}})
+    model = ViewerPageModel(client)
+    opened = await model.open_stream("s1", "session/events", {"sessionId": "session-1"})
+    assert opened == {"body": {"values": ["turn-1", "turn-2"]}}
+    value = await model.poll_stream("s1")
+    assert value == {"values": ["turn-1", "turn-2"]}
+    assert model.notices == ["stream-open s1", "stream-next s1"]
+    assert client.calls == ["rpc:stream-open", "rpc:stream-next"]
+
+
+async def test_model_poll_projects_failure() -> None:
+    client = FakeViewerClient(rpc={"body": {"failure": {"code": "boom"}}})
+    model = ViewerPageModel(client)
+    value = await model.poll_stream("s1")
+    assert value == {"failure": {"code": "boom", "message": "", "details": {}}}
 
 
 async def test_model_propagates_relay_error() -> None:
@@ -118,6 +148,21 @@ async def test_http_client_reads_both_endpoints() -> None:
         "https://relay.example/__liveshare/shares/s1",
         "https://relay.example/__liveshare/shares/s1/context",
     ]
+
+
+async def test_http_client_rpc_posts_body() -> None:
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"status": 200, "body": {"value": "t"}})
+
+    client = make_http_client(handler)
+    result = await client.rpc("s1", {"op": "stream-next", "id": 1})
+    assert result == {"status": 200, "body": {"value": "t"}}
+    assert seen["url"] == "https://relay.example/__liveshare/shares/s1/rpc"
+    assert seen["body"] == {"op": "stream-next", "id": 1}
 
 
 async def test_http_client_refuses_error_status() -> None:
@@ -202,6 +247,50 @@ async def test_share_page_renders(gui: User) -> None:
     assert "Mode: write" in labels
     assert "Fork: on" in labels
     assert "Owner: Alice" in labels
+    # The live turn feed renders the projected stream value.
+    assert "Live turns:" in labels
+    assert "turn-1" in labels
+
+
+async def test_share_page_stream_error(gui: User) -> None:
+    register_viewer(
+        FakeViewerClient(
+            context=CONTEXT, share=SHARE, rpc=ViewerRelayError("owner-offline", 503)
+        ),
+        "/probe-viewer-stream-err",
+    )
+    page = await gui.open("/probe-viewer-stream-err/share/s1")
+    labels = [
+        element.text
+        for element in page.elements.values()
+        if element.__class__.__name__ == "Label"
+    ]
+    assert any("Stream unavailable" in str(text) for text in labels)
+
+
+@pytest.mark.parametrize(
+    "body,expected",
+    [
+        ({"end": True}, "(stream ended)"),
+        ({"pending": True}, "(waiting for the next turn…)"),
+        ({"failure": {"code": "boom"}}, "Stream failed: boom"),
+        ({"values": ["a", "b"]}, "a"),
+        ({"value": "solo"}, "solo"),
+        ({}, "(no turn yet)"),
+    ],
+)
+async def test_share_page_stream_render(gui: User, body: Any, expected: str) -> None:
+    register_viewer(
+        FakeViewerClient(context=CONTEXT, share=SHARE, rpc={"body": body}),
+        f"/probe-viewer-stream-{expected[:4]}",
+    )
+    page = await gui.open(f"/probe-viewer-stream-{expected[:4]}/share/s1")
+    labels = [
+        element.text
+        for element in page.elements.values()
+        if element.__class__.__name__ == "Label"
+    ]
+    assert expected in labels
 
 
 async def test_share_page_without_relay(gui: User) -> None:

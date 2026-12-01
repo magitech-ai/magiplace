@@ -13,6 +13,10 @@ from typing import Any, Protocol
 
 import httpx
 from mth_components.liveshare import read_viewer_state
+from mth_components.liveshare_protocol import (
+    ViewerStreamValue,
+    normalize_stream_value,
+)
 
 
 class ViewerRelayError(Exception):
@@ -30,6 +34,10 @@ class ViewerRelayClient(Protocol):
     async def context(self, share_id: str) -> dict[str, Any]: ...  # pragma: no cover
 
     async def share(self, share_id: str) -> dict[str, Any]: ...  # pragma: no cover
+
+    async def rpc(  # pragma: no cover
+        self, share_id: str, body: dict[str, Any]
+    ) -> dict[str, Any]: ...
 
 
 def _payload(response: httpx.Response) -> dict[str, Any]:
@@ -92,6 +100,15 @@ class HttpViewerRelayClient:
         result: dict[str, Any] = _payload(response)
         return result
 
+    async def rpc(self, share_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        response = await self.client.post(
+            f"{self.relay}/__liveshare/shares/{share_id}/rpc",
+            json=body,
+            headers={"authorization": f"Bearer {self.viewer_token}"},
+        )
+        result: dict[str, Any] = _payload(response)
+        return result
+
 
 class ViewerPageModel:
     """Read one share through the relay and project it for the viewer page."""
@@ -107,6 +124,23 @@ class ViewerPageModel:
         state = read_viewer_state(context, share)
         self.notices.append(f"read {share_id}")
         return state
+
+    async def open_stream(
+        self, share_id: str, endpoint: str, payload: Any
+    ) -> dict[str, Any]:
+        """Open one viewer stream and return the owner's first answer."""
+        answer = await self.client.rpc(
+            share_id,
+            {"op": "stream-open", "id": 1, "endpoint": endpoint, "payload": payload},
+        )
+        self.notices.append(f"stream-open {share_id}")
+        return answer
+
+    async def poll_stream(self, share_id: str, stream_id: int = 1) -> ViewerStreamValue:
+        """Poll one open stream and project the answer for the page."""
+        answer = await self.client.rpc(share_id, {"op": "stream-next", "id": stream_id})
+        self.notices.append(f"stream-next {share_id}")
+        return normalize_stream_value(answer.get("body"))
 
 
 __all__ = [
