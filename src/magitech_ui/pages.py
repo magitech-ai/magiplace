@@ -12,6 +12,7 @@ from magitech_ui.boot import BootPage
 from magitech_ui.contract import HostContract, Principal
 from magitech_ui.events import EventProjector, SessionEventFeed, UiEvent
 from magitech_ui.liveshare import OwnerSharesModel
+from magitech_ui.liveshare_viewer import ViewerPageModel, ViewerRelayClient
 from magitech_ui.marketplace import Marketplace, MarketplaceError, PluginsPageModel
 from magitech_ui.mcp_accounts import McpAccounts
 
@@ -117,6 +118,7 @@ def register_pages(
     session_id: str = "web-session",
     projector: EventProjector | None = None,
     event_feed: SessionEventFeed | None = None,
+    viewer_client: ViewerRelayClient | None = None,
 ) -> None:
     """Register the Web frontend routes on the active NiceGUI app."""
     root = prefix.rstrip("/")
@@ -224,6 +226,34 @@ def register_pages(
         )
         container = ui.column()
         await _render()
+
+    @ui.page(f"{root}/share/{{share_id}}")
+    async def _share(share_id: str) -> None:
+        ui.label("Shared Session")
+        if viewer_client is None:
+            ui.label("No relay is configured for viewer access.")
+            return
+        model = ViewerPageModel(viewer_client)
+        try:
+            state = await model.read(share_id)
+        except Exception as exc:
+            ui.label(f"Could not read this share: {exc}")
+            return
+        container = ui.column()
+        with container:
+            title = state.get("sessionTitle") or share_id
+            ui.label(str(title))
+            ui.label(f"Mode: {state['mode']}")
+            if state.get("reason"):
+                ui.label(f"Reason: {state['reason']}")
+            if state.get("unconfirmed"):
+                ui.label("This share's state is unconfirmed.")
+            ui.label(f"Fork: {'on' if state.get('forkAllowed') else 'off'}")
+            if state.get("owner"):
+                ui.label(f"Owner: {state['owner']}")
+            sessions = state.get("sessionIds") or []
+            if sessions:
+                ui.label(f"Sessions: {', '.join(str(s) for s in sessions)}")
 
     @ui.page(f"{root}/boot")
     def _boot() -> None:
