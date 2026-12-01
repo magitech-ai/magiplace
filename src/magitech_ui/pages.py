@@ -11,6 +11,7 @@ from nicegui_ai.mth.app import MthApp
 from magitech_ui.boot import BootPage
 from magitech_ui.contract import HostContract, Principal
 from magitech_ui.events import EventProjector, SessionEventFeed, UiEvent
+from magitech_ui.liveshare import OwnerSharesModel
 from magitech_ui.marketplace import Marketplace, MarketplaceError, PluginsPageModel
 from magitech_ui.mcp_accounts import McpAccounts
 
@@ -47,6 +48,41 @@ def _account_action(model: PluginsPageModel, action: str, server: str) -> None:
             ui.notify(exc.code, type="negative")
         else:
             ui.notify(f"{action} {view['server']}: {view['state']}", type="positive")
+
+    ui.timer(0.01, _run, once=True)
+
+
+def _liveshare_create(model: OwnerSharesModel, principal: Principal) -> None:
+    async def _run() -> None:
+        try:
+            result = await model.create(
+                principal.as_dict(),
+                {
+                    "session_title": "New Share",
+                    "session_ids": ["web-session"],
+                    "access_mode": "open",
+                    "session_mode": "view",
+                    "allows_fork": False,
+                },
+            )
+        except Exception as exc:
+            ui.notify(str(exc), type="negative")
+        else:
+            ui.notify(f"created {result.get('shareId', '?')}", type="positive")
+
+    ui.timer(0.01, _run, once=True)
+
+
+def _liveshare_remove(
+    model: OwnerSharesModel, principal: Principal, share_id: str
+) -> None:
+    async def _run() -> None:
+        try:
+            await model.remove(principal.as_dict(), share_id)
+        except Exception as exc:
+            ui.notify(str(exc), type="negative")
+        else:
+            ui.notify(f"removed {share_id}", type="positive")
 
     ui.timer(0.01, _run, once=True)
 
@@ -151,6 +187,43 @@ def register_pages(
                         )
 
         ui.timer(0.5, _render_accounts, once=True)
+
+    @ui.page(f"{root}/liveshare")
+    async def _liveshare() -> None:
+        model = OwnerSharesModel(contract.transport)
+        ui.label("Liveshare Shares")
+
+        async def _render() -> None:
+            container.clear()
+            with container:
+                shares = await model.list(principal.as_dict())
+                if not shares:
+                    ui.label("No shares published.")
+                    return
+                for share in shares:
+                    with ui.card():
+                        ui.label(f"{share.session_title} ({share.share_id})")
+                        ui.label(f"Sessions: {', '.join(share.session_ids)}")
+                        ui.label(
+                            f"Mode: {share.access_mode} | Tier: {share.session_mode}"
+                        )
+                        ui.label(f"Fork: {'on' if share.allows_fork else 'off'}")
+                        ui.label(f"Revision: {share.revision}")
+                        if share.expires_at:
+                            ui.label(f"Expires: {share.expires_at}")
+                        ui.button(
+                            "Remove",
+                            on_click=lambda sid=share.share_id: _liveshare_remove(
+                                model, principal, sid
+                            ),
+                        )
+
+        ui.button(
+            "Create Share",
+            on_click=lambda: _liveshare_create(model, principal),
+        )
+        container = ui.column()
+        await _render()
 
     @ui.page(f"{root}/boot")
     def _boot() -> None:
