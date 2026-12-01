@@ -11,6 +11,7 @@ from nicegui_ai.mth.app import MthApp
 from magitech_ui.boot import BootPage
 from magitech_ui.contract import HostContract, Principal
 from magitech_ui.events import EventProjector, SessionEventFeed, UiEvent
+from magitech_ui.liveshare import OwnerSharesModel
 from magitech_ui.marketplace import Marketplace, MarketplaceError, PluginsPageModel
 from magitech_ui.mcp_accounts import McpAccounts
 
@@ -151,6 +152,63 @@ def register_pages(
                         )
 
         ui.timer(0.5, _render_accounts, once=True)
+
+    @ui.page(f"{root}/liveshare")
+    async def _liveshare() -> None:
+        model = OwnerSharesModel(contract.transport)
+        ui.label("Liveshare Shares")
+
+        async def _render() -> None:
+            container.clear()
+            with container:
+                shares = await model.list(principal.as_dict())
+                if not shares:
+                    ui.label("No shares published.")
+                    return
+                for share in shares:
+                    with ui.card():
+                        ui.label(f"{share.session_title} ({share.share_id})")
+                        ui.label(f"Sessions: {', '.join(share.session_ids)}")
+                        ui.label(
+                            f"Mode: {share.access_mode} | Tier: {share.session_mode}"
+                        )
+                        ui.label(f"Fork: {'on' if share.allows_fork else 'off'}")
+                        ui.label(f"Revision: {share.revision}")
+                        if share.expires_at:
+                            ui.label(f"Expires: {share.expires_at}")
+                        ui.button(
+                            "Remove",
+                            on_click=lambda sid=share.share_id: _remove(sid),
+                        )
+
+        async def _remove(share_id: str) -> None:
+            try:
+                await model.remove(principal.as_dict(), share_id)
+                ui.notify(f"removed {share_id}", type="positive")
+            except Exception as exc:
+                ui.notify(str(exc), type="negative")
+            await _render()
+
+        async def _create() -> None:
+            try:
+                result = await model.create(
+                    principal.as_dict(),
+                    {
+                        "session_title": "New Share",
+                        "session_ids": ["web-session"],
+                        "access_mode": "open",
+                        "session_mode": "view",
+                        "allows_fork": False,
+                    },
+                )
+                ui.notify(f"created {result.get('shareId', '?')}", type="positive")
+            except Exception as exc:
+                ui.notify(str(exc), type="negative")
+            await _render()
+
+        ui.button("Create Share", on_click=_create)
+        container = ui.column()
+        await _render()
 
     @ui.page(f"{root}/boot")
     def _boot() -> None:

@@ -32,6 +32,11 @@ _METHOD_MAP = {
     "terminal.open": "terminal_open",
     "mcp.accounts.list": "mcp/accounts/list",
     "mcp.accounts.action": "mcp/accounts/action",
+    "liveshare.shares.list": "liveshare/shares/list",
+    "liveshare.shares.create": "liveshare/shares/create",
+    "liveshare.shares.update": "liveshare/shares/update",
+    "liveshare.shares.remove": "liveshare/shares/remove",
+    "liveshare.shares.access": "liveshare/shares/access",
 }
 
 
