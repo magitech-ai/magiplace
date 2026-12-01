@@ -25,6 +25,8 @@ from magitech_ui.mcp_accounts import AccountView, InMemoryMcpAccounts
 from magitech_ui.pages import (
     _account_action,
     _install,
+    _liveshare_create,
+    _liveshare_remove,
     prompt_sender,
     register_pages,
 )
@@ -552,18 +554,19 @@ async def test_liveshare_page_empty_and_expiry(gui: User) -> None:
 
 
 async def test_liveshare_helpers(gui: User) -> None:
-    """The model methods add notices; helpers are thin timer wrappers."""
+    """The module-level create/remove helpers fire their timers and notify."""
     ok = LiveshareTransport()
     model = OwnerSharesModel(HostContract(ok).transport)
     principal = Principal("owner", "probe")
     await gui.open("/probe-liveshare/liveshare")
-    # The helpers schedule timers; the model is the testable surface.
-    await model.create(
-        principal.as_dict(), {"session_title": "New", "session_ids": ["s2"]}
-    )
+    with gui:
+        _liveshare_create(model, principal)
+    await asyncio.sleep(0.2)
     assert model.notices == ["created share s2"]
     model.notices.clear()
-    await model.remove(principal.as_dict(), "s1")
+    with gui:
+        _liveshare_remove(model, principal, "s1")
+    await asyncio.sleep(0.2)
     assert model.notices == ["removed share s1"]
 
     failing = LiveshareTransport()
@@ -573,10 +576,8 @@ async def test_liveshare_helpers(gui: User) -> None:
 
     failing.call = fail_call
     bad_model = OwnerSharesModel(HostContract(failing).transport)
-    with pytest.raises(RuntimeError):
-        await bad_model.create(
-            principal.as_dict(), {"session_title": "X", "session_ids": ["s"]}
-        )
-    with pytest.raises(RuntimeError):
-        await bad_model.remove(principal.as_dict(), "s1")
+    with gui:
+        _liveshare_create(bad_model, principal)
+        _liveshare_remove(bad_model, principal, "s1")
+    await asyncio.sleep(0.2)
     assert bad_model.notices == []
