@@ -202,6 +202,15 @@ class ShortcutsModal(ui.dialog):
                                 ui.badge(item.combo, color="dark").classes(
                                     "font-mono text-[10px] px-2 py-0.5 border border-[#2b3345]"
                                 )
+                                if item.editable:
+                                    ui.button(
+                                        icon="edit",
+                                        on_click=lambda _, entry=item: (
+                                            self._open_edit_dialog(entry)
+                                        ),
+                                    ).props("dense flat round size=xs").classes(
+                                        "text-slate-400 hover:text-white"
+                                    )
                                 if item.is_overridden:
                                     ui.button(
                                         icon="restart_alt",
@@ -232,3 +241,34 @@ class ShortcutsModal(ui.dialog):
     def _restore_all(self) -> None:
         self.registry.restore_all()
         self._render_list()
+
+    def _open_edit_dialog(self, entry: ShortcutEntry) -> ui.dialog:
+        with (
+            ui.dialog() as dialog,
+            ui.card().classes(
+                "w-[340px] bg-[#141722] border border-[#262c3d] p-4 rounded-2xl shadow-2xl gap-3 text-slate-100"
+            ),
+        ):
+            ui.label(f"Edit Shortcut: {entry.label}").classes(
+                "text-xs font-semibold text-white"
+            )
+            inp = (
+                ui.input(value=entry.combo, placeholder="e.g. Alt+B")
+                .props("dense outlined autofocus")
+                .classes("w-full font-mono text-xs text-white")
+            )
+
+            def _save() -> None:
+                self.registry.set_binding(entry.action_id, str(inp.value or ""))
+                self._render_list()
+                dialog.close()
+
+            with ui.row().classes("w-full justify-end gap-2"):
+                ui.button("Cancel", on_click=dialog.close).props(
+                    "dense flat no-caps size=sm"
+                ).classes("text-slate-400")
+                ui.button("Save", on_click=_save).props(
+                    "dense unelevated no-caps size=sm"
+                ).classes("bg-blue-600 text-white px-3 rounded-lg")
+        dialog.open()
+        return dialog

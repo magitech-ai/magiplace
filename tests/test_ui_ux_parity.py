@@ -146,6 +146,13 @@ async def test_shortcuts_registry_and_modal(gui: User) -> None:
         modal._render_list()
         modal._restore_all()
         assert registry.override_count() == 0
+        # Exercise inline edit shortcut dialog
+        edit_dlg = modal._open_edit_dialog(registry.entries[0])
+        for el in edit_dlg.descendants():
+            if el.__class__.__name__ == "Input":
+                el.set_value("Alt+Shift+B")
+        gui.find("Save").click()
+        assert registry.entries[0].combo == "Alt+Shift+B"
         modal.close()
 
 
@@ -181,6 +188,12 @@ async def test_settings_modal_all_sections(gui: User) -> None:
         modal.set_section("presets")
         modal._set_preset("code")
         assert state.active_preset == "code"
+
+        modal.set_section("plugins")
+        modal._adjust_font("subagent_max_concurrent", 2, 1, 16)
+        assert state.subagent_max_concurrent == 6
+        modal._adjust_shell_timeout(30000)
+        assert state.shell_timeout_ms == 150000
 
         modal._open_shortcuts()
         assert opened_shortcuts == [True]

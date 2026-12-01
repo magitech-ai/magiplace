@@ -37,6 +37,9 @@ class UiSettingsState:
     active_preset: str = "standard"
     default_model: str = "default-chat"
     reasoning_effort: str = "medium"
+    subagent_max_concurrent: int = 4
+    shell_timeout_ms: int = 120000
+    agent_loop_parallel_cap: int = 4
 
     def as_dict(self) -> dict[str, Any]:
         """Serialize settings for persistence through HostContract."""
@@ -95,6 +98,7 @@ class SettingsModal(ui.dialog):
                         ("general", "General", "tune"),
                         ("models", "Models", "memory"),
                         ("presets", "Agent Presets", "smart_toy"),
+                        ("plugins", "Built-in Plugins", "extension"),
                     ):
                         btn = (
                             ui.button(
@@ -141,8 +145,10 @@ class SettingsModal(ui.dialog):
                 self._render_general()
             elif self.active_section == "models":
                 self._render_models()
-            else:
+            elif self.active_section == "presets":
                 self._render_presets()
+            else:
+                self._render_builtin_plugins()
 
     def _render_general(self) -> None:
         # Appearance
@@ -156,14 +162,17 @@ class SettingsModal(ui.dialog):
                     cls = (
                         "bg-blue-600 text-white"
                         if active
-                        else "bg-[#1a1f2c] text-slate-300 hover:text-white"
+                        else "bg-[#1a1f2c] text-slate-300 hover:text-white border border-[#262c3d]"
+                    )
+                    props = (
+                        "dense unelevated no-caps size=sm"
+                        if active
+                        else "dense flat no-caps size=sm"
                     )
                     ui.button(
                         mode.capitalize(),
                         on_click=lambda _, m=mode: self._set_theme(m),
-                    ).props("dense unelevated no-caps size=sm").classes(
-                        f"px-4 py-1.5 rounded-xl text-xs {cls}"
-                    )
+                    ).props(props).classes(f"px-4 py-1.5 rounded-xl text-xs {cls}")
 
         # Typography / Font Sizes
         with ui.card().classes(
@@ -285,9 +294,57 @@ class SettingsModal(ui.dialog):
                                 "font-mono text-[10px]"
                             )
                     ui.label(desc).classes("text-[11px] text-slate-400")
+                    with ui.expansion("View YAML Config", icon="code").classes(
+                        "w-full text-[11px] text-slate-400 mt-1"
+                    ):
+                        ui.label(
+                            f"profile: {preset_id}\n"
+                            f"permission: {self.settings.default_permission}\n"
+                            f"coding_tools: {str(self.settings.coding_tools).lower()}"
+                        ).classes(
+                            "font-mono text-[11px] text-slate-300 bg-[#090a0f] p-2 rounded-lg whitespace-pre"
+                        )
+
+    def _render_builtin_plugins(self) -> None:
+        with ui.card().classes(
+            "w-full bg-[#11131a] border border-[#232736] rounded-2xl p-4 gap-3"
+        ):
+            ui.label("Built-in Plugin Limits").classes(
+                "text-xs font-semibold text-white"
+            )
+            self._font_row(
+                "Subagent max concurrent",
+                self.settings.subagent_max_concurrent,
+                lambda d: self._adjust_font("subagent_max_concurrent", d, 1, 16),
+                unit="",
+            )
+            self._font_row(
+                "Agent loop parallel cap",
+                self.settings.agent_loop_parallel_cap,
+                lambda d: self._adjust_font("agent_loop_parallel_cap", d, 1, 16),
+                unit="",
+            )
+            self._font_row(
+                "Shell timeout (seconds)",
+                self.settings.shell_timeout_ms // 1000,
+                lambda d: self._adjust_shell_timeout(d * 10000),
+                unit="s",
+            )
+
+    def _adjust_shell_timeout(self, delta_ms: int) -> None:
+        self.settings.shell_timeout_ms = max(
+            10000, min(600000, self.settings.shell_timeout_ms + delta_ms)
+        )
+        self._emit_apply()
+        self._render_section()
 
     def _font_row(
-        self, label: str, current: int, on_step: Callable[[int], None]
+        self,
+        label: str,
+        current: int,
+        on_step: Callable[[int], None],
+        *,
+        unit: str = "px",
     ) -> None:
         with ui.row().classes("w-full items-center justify-between"):
             ui.label(label).classes("text-xs text-slate-200")
@@ -295,8 +352,8 @@ class SettingsModal(ui.dialog):
                 ui.button("-", on_click=lambda: on_step(-1)).props(
                     "dense flat round size=xs"
                 ).classes("bg-[#1a1f2c] text-slate-300")
-                ui.label(f"{current}px").classes(
-                    "font-mono text-xs text-slate-200 w-10 text-center"
+                ui.label(f"{current}{unit}").classes(
+                    "font-mono text-xs text-slate-200 w-12 text-center"
                 )
                 ui.button("+", on_click=lambda: on_step(1)).props(
                     "dense flat round size=xs"
