@@ -52,6 +52,41 @@ def _account_action(model: PluginsPageModel, action: str, server: str) -> None:
     ui.timer(0.01, _run, once=True)
 
 
+def _liveshare_create(model: OwnerSharesModel, principal: Principal) -> None:
+    async def _run() -> None:
+        try:
+            result = await model.create(
+                principal.as_dict(),
+                {
+                    "session_title": "New Share",
+                    "session_ids": ["web-session"],
+                    "access_mode": "open",
+                    "session_mode": "view",
+                    "allows_fork": False,
+                },
+            )
+        except Exception as exc:
+            ui.notify(str(exc), type="negative")
+        else:
+            ui.notify(f"created {result.get('shareId', '?')}", type="positive")
+
+    ui.timer(0.01, _run, once=True)
+
+
+def _liveshare_remove(
+    model: OwnerSharesModel, principal: Principal, share_id: str
+) -> None:
+    async def _run() -> None:
+        try:
+            await model.remove(principal.as_dict(), share_id)
+        except Exception as exc:
+            ui.notify(str(exc), type="negative")
+        else:
+            ui.notify(f"removed {share_id}", type="positive")
+
+    ui.timer(0.01, _run, once=True)
+
+
 class ShellEventView:
     """Renders newly projected UI events into one NiceGUI container."""
 
@@ -178,35 +213,15 @@ def register_pages(
                             ui.label(f"Expires: {share.expires_at}")
                         ui.button(
                             "Remove",
-                            on_click=lambda sid=share.share_id: _remove(sid),
+                            on_click=lambda sid=share.share_id: _liveshare_remove(
+                                model, principal, sid
+                            ),
                         )
 
-        async def _remove(share_id: str) -> None:
-            try:
-                await model.remove(principal.as_dict(), share_id)
-                ui.notify(f"removed {share_id}", type="positive")
-            except Exception as exc:
-                ui.notify(str(exc), type="negative")
-            await _render()
-
-        async def _create() -> None:
-            try:
-                result = await model.create(
-                    principal.as_dict(),
-                    {
-                        "session_title": "New Share",
-                        "session_ids": ["web-session"],
-                        "access_mode": "open",
-                        "session_mode": "view",
-                        "allows_fork": False,
-                    },
-                )
-                ui.notify(f"created {result.get('shareId', '?')}", type="positive")
-            except Exception as exc:
-                ui.notify(str(exc), type="negative")
-            await _render()
-
-        ui.button("Create Share", on_click=_create)
+        ui.button(
+            "Create Share",
+            on_click=lambda: _liveshare_create(model, principal),
+        )
         container = ui.column()
         await _render()
 
