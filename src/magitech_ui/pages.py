@@ -1,20 +1,34 @@
-"""NiceGUI page tree: the chat shell, boot page and Plugins page."""
+"""NiceGUI page tree: DSH-parity chat shell, WebAuth, Plugins, Liveshare, Viewer, and Boot."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from typing import Any
 
+from fastapi import Request
+from fastapi.responses import RedirectResponse, Response
 from nicegui import ui
-from nicegui_ai.mth.app import MthApp
+from nicegui_ai.mth.brand import spark_mark_html
+from nicegui_ai.mth.theme import setup_mth_theme
 
+from magitech_ui.auth import WEB_COOKIE_NAME, WebAuth
 from magitech_ui.boot import BootPage
 from magitech_ui.contract import HostContract, Principal
 from magitech_ui.events import EventProjector, SessionEventFeed, UiEvent
+from magitech_ui.inline_views import (
+    install_component,
+    liveshare_create_action,
+    liveshare_remove_action,
+    render_liveshare_cards,
+    render_plugins_view,
+    trigger_account_action,
+)
 from magitech_ui.liveshare import OwnerSharesModel
 from magitech_ui.liveshare_viewer import ViewerPageModel, ViewerRelayClient
-from magitech_ui.marketplace import Marketplace, MarketplaceError, PluginsPageModel
+from magitech_ui.marketplace import Marketplace, PluginsPageModel
 from magitech_ui.mcp_accounts import McpAccounts
+from magitech_ui.shell_controller import ShellController
 
 
 def prompt_sender(
@@ -33,59 +47,67 @@ def prompt_sender(
 
 
 def _install(model: PluginsPageModel, component_id: str) -> None:
-    try:
-        result = model.install(component_id)
-    except MarketplaceError as exc:
-        ui.notify(exc.code, type="negative")
-    else:
-        ui.notify(f"installed {result['id']}", type="positive")
+    install_component(model, component_id)
 
 
 def _account_action(model: PluginsPageModel, action: str, server: str) -> None:
-    async def _run() -> None:
-        try:
-            view = await model.account_action(action, server)
-        except MarketplaceError as exc:
-            ui.notify(exc.code, type="negative")
-        else:
-            ui.notify(f"{action} {view['server']}: {view['state']}", type="positive")
-
-    ui.timer(0.01, _run, once=True)
+    trigger_account_action(model, action, server)
 
 
 def _liveshare_create(model: OwnerSharesModel, principal: Principal) -> None:
-    async def _run() -> None:
-        try:
-            result = await model.create(
-                principal.as_dict(),
-                {
-                    "session_title": "New Share",
-                    "session_ids": ["web-session"],
-                    "access_mode": "open",
-                    "session_mode": "view",
-                    "allows_fork": False,
-                },
-            )
-        except Exception as exc:
-            ui.notify(str(exc), type="negative")
-        else:
-            ui.notify(f"created {result.get('shareId', '?')}", type="positive")
-
-    ui.timer(0.01, _run, once=True)
+    liveshare_create_action(model, principal)
 
 
 def _liveshare_remove(
     model: OwnerSharesModel, principal: Principal, share_id: str
 ) -> None:
-    async def _run() -> None:
-        try:
-            await model.remove(principal.as_dict(), share_id)
-        except Exception as exc:
-            ui.notify(str(exc), type="negative")
-        else:
-            ui.notify(f"removed {share_id}", type="positive")
+    liveshare_remove_action(model, principal, share_id)
 
-    ui.timer(0.01, _run, once=True)
+
+def _page_header(title: str, icon: str, root: str) -> ui.row:
+    """Render a shared Magitech-styled top header bar for standalone routes."""
+    header = ui.row().classes(
+        "w-full h-14 mth-sidebar border-b mth-border-seam px-6 items-center justify-between shrink-0"
+    )
+    with header:
+        with ui.row().classes("items-center gap-3"):
+            ui.button(
+                "Back",
+                icon="arrow_back",
+                on_click=lambda: ui.navigate.to(root or "/"),
+            ).props("dense flat no-caps size=sm").classes(
+                "mth-btn-neutral px-3 py-1 text-xs"
+            )
+            ui.icon(icon, size="20px").classes("mth-ink-accent")
+            ui.label(title).classes(
+                "text-base font-semibold mth-ink-primary tracking-tight"
+            )
+    return header
+
+
+def _check_web_auth(
+    request: Request, web_auth: WebAuth | None, redirect_path: str
+) -> Response | None:
+    """Enforce tokenized startup auth when enabled; return Response on block or cookie exchange."""
+    if web_auth is None:
+        return None
+    token = request.query_params.get("token")
+    if web_auth.is_valid_token(token):
+        resp = RedirectResponse(url=redirect_path, status_code=303)
+        resp.set_cookie(
+            key=WEB_COOKIE_NAME,
+            value=web_auth.cookie_value(),
+            httponly=True,
+            samesite="lax",
+            path="/",
+        )
+        return resp
+    if web_auth.is_authorized(request.cookies):
+        return None
+    return Response(
+        content="Unauthorized: open the tokenized URL printed at startup",
+        status_code=401,
+    )
 
 
 class ShellEventView:
@@ -119,6 +141,7 @@ def register_pages(
     projector: EventProjector | None = None,
     event_feed: SessionEventFeed | None = None,
     viewer_client: ViewerRelayClient | None = None,
+    web_auth: WebAuth | None = None,
 ) -> None:
     """Register the Web frontend routes on the active NiceGUI app."""
     root = prefix.rstrip("/")
@@ -127,169 +150,214 @@ def register_pages(
     )
 
     @ui.page(root or "/")
-    def _shell() -> None:
-        MthApp(on_send_prompt=prompt_sender(contract, principal, session_id))
+    def _shell(request: Request) -> Response | None:
+        auth_response = _check_web_auth(request, web_auth, root or "/")
+        if auth_response is not None:
+            return auth_response
+        controller = ShellController(
+            contract,
+            principal,
+            session_id=session_id,
+            projector=shared_projection,
+            marketplace=marketplace,
+            mcp_accounts=mcp_accounts,
+            root=root,
+        )
+        ui.keyboard(
+            on_key=lambda e: (
+                controller.handle_key(
+                    e.key.name,
+                    ctrl=bool(e.modifiers.ctrl or e.modifiers.meta),
+                    shift=bool(e.modifiers.shift),
+                )
+                if e.action.keydown
+                else None
+            )
+        )
+        controller.ingest_new_events()
         view = ShellEventView(shared_projection)
-        timeline = ui.column()
+        timeline = ui.column().classes("hidden")
         view.render_new(timeline)
         if event_feed is not None:
 
             async def _poll() -> None:
-                await event_feed.poll()
+                try:
+                    await event_feed.poll()
+                except ValueError:
+                    return
+                controller.ingest_new_events()
                 view.render_new(timeline)
 
             ui.timer(0.5, _poll)
+        return None
 
     @ui.page(f"{root}/plugins")
-    def _plugins() -> None:
+    def _plugins(request: Request) -> Response | None:
+        auth_response = _check_web_auth(request, web_auth, f"{root}/plugins")
+        if auth_response is not None:
+            return auth_response
+        setup_mth_theme()
         model = PluginsPageModel(marketplace, accounts=mcp_accounts)
-        ui.label("Plugins")
-        for row in model.rows():
-            with ui.card():
-                ui.label(f"{row['name']} {row['version']}")
-                if not row["installed"]:
-                    ui.button(
-                        "Install",
-                        on_click=lambda component_id=str(row["id"]): _install(
-                            model, component_id
-                        ),
-                    )
-
-        async def _render_accounts() -> None:
-            for account in await model.account_rows():
-                with ui.card():
-                    ui.label(f"{account['server']}: {account['state']}")
-                    if account["state"] == "not-connected":
-                        ui.button(
-                            "Connect",
-                            on_click=lambda server=str(account["server"]): (
-                                _account_action(model, "connect", server)
-                            ),
-                        )
-                    if account["state"] == "connecting":
-                        ui.button(
-                            "Cancel",
-                            on_click=lambda server=str(account["server"]): (
-                                _account_action(model, "cancel", server)
-                            ),
-                        )
-                    if account["state"] == "error":
-                        ui.button(
-                            "Retry",
-                            on_click=lambda server=str(account["server"]): (
-                                _account_action(model, "retry", server)
-                            ),
-                        )
-                    if account["state"] == "connected":
-                        ui.button(
-                            "Sign out",
-                            on_click=lambda server=str(account["server"]): (
-                                _account_action(model, "sign-out", server)
-                            ),
-                        )
-
-        ui.timer(0.5, _render_accounts, once=True)
+        with ui.column().classes("w-full h-screen overflow-hidden mth-canvas gap-0"):
+            _page_header("Plugins", "extension", root)
+            with ui.scroll_area().classes("w-full flex-grow"):
+                body = ui.column().classes("w-full p-6")
+                render_plugins_view(
+                    body,
+                    model,
+                    on_install=_install,
+                    on_account_action=_account_action,
+                )
+        return None
 
     @ui.page(f"{root}/liveshare")
-    async def _liveshare() -> None:
+    async def _liveshare(request: Request) -> Response | None:
+        auth_response = _check_web_auth(request, web_auth, f"{root}/liveshare")
+        if auth_response is not None:
+            return auth_response
+        setup_mth_theme()
         model = OwnerSharesModel(contract.transport)
-        ui.label("Liveshare Shares")
+        with ui.column().classes("w-full h-screen overflow-hidden mth-canvas gap-0"):
+            header = _page_header("Liveshare Shares", "cast", root)
+            with header:
+                ui.button(
+                    "Create Share",
+                    icon="add",
+                    on_click=lambda: _liveshare_create(model, principal),
+                ).props("dense unelevated no-caps size=sm").classes(
+                    "mth-btn-accent px-4 py-1 text-xs"
+                )
 
-        async def _render() -> None:
-            container.clear()
-            with container:
-                shares = await model.list(principal.as_dict())
-                if not shares:
-                    ui.label("No shares published.")
-                    return
-                for share in shares:
-                    with ui.card():
-                        ui.label(f"{share.session_title} ({share.share_id})")
-                        ui.label(f"Sessions: {', '.join(share.session_ids)}")
-                        ui.label(
-                            f"Mode: {share.access_mode} | Tier: {share.session_mode}"
-                        )
-                        ui.label(f"Fork: {'on' if share.allows_fork else 'off'}")
-                        ui.label(f"Revision: {share.revision}")
-                        if share.expires_at:
-                            ui.label(f"Expires: {share.expires_at}")
-                        ui.button(
-                            "Remove",
-                            on_click=lambda sid=share.share_id: _liveshare_remove(
-                                model, principal, sid
-                            ),
-                        )
+            with ui.scroll_area().classes("w-full flex-grow"):
+                container = ui.column().classes("w-full max-w-4xl mx-auto p-6 gap-3")
 
-        ui.button(
-            "Create Share",
-            on_click=lambda: _liveshare_create(model, principal),
-        )
-        container = ui.column()
-        await _render()
+            await render_liveshare_cards(
+                container,
+                model,
+                principal,
+                on_remove=_liveshare_remove,
+            )
+        return None
 
     @ui.page(f"{root}/share/{{share_id}}")
     async def _share(share_id: str) -> None:
-        ui.label("Shared Session")
-        if viewer_client is None:
-            ui.label("No relay is configured for viewer access.")
-            return
-        model = ViewerPageModel(viewer_client)
-        try:
-            state = await model.read(share_id)
-        except Exception as exc:
-            ui.label(f"Could not read this share: {exc}")
-            return
-        container = ui.column()
-        with container:
-            title = state.get("sessionTitle") or share_id
-            ui.label(str(title))
-            ui.label(f"Mode: {state['mode']}")
-            if state.get("reason"):
-                ui.label(f"Reason: {state['reason']}")
-            if state.get("unconfirmed"):
-                ui.label("This share's state is unconfirmed.")
-            ui.label(f"Fork: {'on' if state.get('forkAllowed') else 'off'}")
-            if state.get("owner"):
-                ui.label(f"Owner: {state['owner']}")
-            sessions = state.get("sessionIds") or []
-            if sessions:
-                ui.label(f"Sessions: {', '.join(str(s) for s in sessions)}")
+        setup_mth_theme()
+        with ui.column().classes("w-full h-screen overflow-hidden mth-canvas gap-0"):
+            _page_header("Shared Session", "share", root)
+            with ui.scroll_area().classes("w-full flex-grow"):
+                body = ui.column().classes("w-full max-w-3xl mx-auto p-6 gap-4")
+                with body:
+                    if viewer_client is None:
+                        ui.label("No relay is configured for viewer access.").classes(
+                            "text-sm mth-ink-secondary"
+                        )
+                        return
+                    model = ViewerPageModel(viewer_client)
+                    try:
+                        state: dict[str, Any] = await model.read(share_id)
+                    except Exception as exc:
+                        ui.label(f"Could not read this share: {exc}").classes(
+                            "text-sm mth-ink-danger"
+                        )
+                        return
+                    with ui.card().classes(
+                        "w-full mth-elevated rounded-2xl p-4 gap-1.5 shadow-none"
+                    ):
+                        title = state.get("sessionTitle") or share_id
+                        ui.label(str(title)).classes(
+                            "text-base font-semibold mth-ink-primary"
+                        )
+                        ui.label(f"Mode: {state['mode']}").classes(
+                            "text-xs mth-font-mono mth-ink-primary"
+                        )
+                        if state.get("reason"):
+                            ui.label(f"Reason: {state['reason']}").classes(
+                                "text-xs mth-ink-warn"
+                            )
+                        if state.get("unconfirmed"):
+                            ui.label("This share's state is unconfirmed.").classes(
+                                "text-xs mth-ink-warn"
+                            )
+                        ui.label(
+                            f"Fork: {'on' if state.get('forkAllowed') else 'off'}"
+                        ).classes("text-xs mth-font-mono mth-ink-secondary")
+                        if state.get("owner"):
+                            ui.label(f"Owner: {state['owner']}").classes(
+                                "text-xs mth-font-mono mth-ink-secondary"
+                            )
+                        sessions = state.get("sessionIds") or []
+                        if sessions:
+                            ui.label(
+                                f"Sessions: {', '.join(str(s) for s in sessions)}"
+                            ).classes("text-xs mth-font-mono mth-ink-secondary")
 
-        # Live turn feed: open the source session's event stream and render each
-        # projected value. The relay stays payload-ignorant; the page projects.
-        feed = ui.column()
-        with feed:
-            ui.label("Live turns:").classes("font-bold")
-        try:
-            await model.open_stream(
-                share_id,
-                "session/events",
-                {"sessionId": sessions[0] if sessions else share_id},
-            )
-            value = await model.poll_stream(share_id)
-        except Exception as exc:
-            with feed:
-                ui.label(f"Stream unavailable: {exc}")
-            return
-        with feed:
-            if value.get("end"):
-                ui.label("(stream ended)")
-            elif value.get("pending"):
-                ui.label("(waiting for the next turn…)")
-            elif value.get("failure"):
-                ui.label(f"Stream failed: {value['failure']['code']}")
-            elif "values" in value:
-                for item in value["values"]:
-                    ui.label(str(item))
-            elif "value" in value:
-                ui.label(str(value["value"]))
-            else:
-                ui.label("(no turn yet)")
+                    feed = ui.card().classes(
+                        "w-full mth-elevated rounded-2xl p-4 gap-2 shadow-none"
+                    )
+                    with feed:
+                        ui.label("Live turns:").classes(
+                            "font-bold text-xs mth-font-mono uppercase mth-ink-muted"
+                        )
+                    try:
+                        await model.open_stream(
+                            share_id,
+                            "session/events",
+                            {"sessionId": sessions[0] if sessions else share_id},
+                        )
+                        value = await model.poll_stream(share_id)
+                    except Exception as exc:
+                        with feed:
+                            ui.label(f"Stream unavailable: {exc}").classes(
+                                "text-xs mth-ink-danger"
+                            )
+                        return
+                    with feed:
+                        if value.get("end"):
+                            ui.label("(stream ended)").classes(
+                                "text-xs mth-font-mono mth-ink-secondary"
+                            )
+                        elif value.get("pending"):
+                            ui.label("(waiting for the next turn…)").classes(
+                                "text-xs mth-font-mono mth-ink-secondary"
+                            )
+                        elif value.get("failure"):
+                            ui.label(
+                                f"Stream failed: {value['failure']['code']}"
+                            ).classes("text-xs mth-font-mono mth-ink-danger")
+                        elif "values" in value:
+                            for item in value["values"]:
+                                ui.label(str(item)).classes(
+                                    "text-sm mth-ink-primary mth-recessed p-2.5 rounded-xl w-full"
+                                )
+                        elif "value" in value:
+                            ui.label(str(value["value"])).classes(
+                                "text-sm mth-ink-primary mth-recessed p-2.5 rounded-xl w-full"
+                            )
+                        else:
+                            ui.label("(no turn yet)").classes(
+                                "text-xs mth-font-mono mth-ink-secondary"
+                            )
 
     @ui.page(f"{root}/boot")
     def _boot() -> None:
+        setup_mth_theme()
         page = boot_page or BootPage()
-        ui.label("Loading")
-        ui.label(f"{len(page.states)}/{page.total}")
-        if page.failure is not None:
-            ui.label(page.failure)
+        ratio = (len(page.states) / page.total) if page.total > 0 else 0.0
+        with ui.column().classes(
+            "w-full h-screen items-center justify-center mth-canvas p-6"
+        ):
+            with ui.card().classes(
+                "w-[400px] max-w-[92vw] mth-elevated rounded-[24px] p-6 gap-3 items-center text-center shadow-none"
+            ):
+                ui.html(spark_mark_html(size=36))
+                ui.label("Loading").classes("text-base font-semibold mth-ink-primary")
+                ui.linear_progress(value=ratio, show_value=False).props(
+                    "color=deep-orange"
+                ).classes("w-full rounded-full")
+                ui.label(f"{len(page.states)}/{page.total}").classes(
+                    "text-xs mth-font-mono mth-ink-secondary"
+                )
+                if page.failure is not None:
+                    ui.label(page.failure).classes(
+                        "text-xs mth-font-mono mth-ink-danger mth-recessed rounded-xl px-3 py-2 w-full"
+                    )

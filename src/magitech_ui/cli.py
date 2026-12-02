@@ -8,6 +8,7 @@ from typing import Any
 
 from nicegui import ui
 
+from magitech_ui.auth import WebAuth
 from magitech_ui.contract import HostContract, InProcessTransport, Principal
 from magitech_ui.desktop import DesktopApplication
 from magitech_ui.events import EventProjector, SessionEventFeed
@@ -52,11 +53,15 @@ def serve_web(
     feed = SessionEventFeed(host_contract, caller, "web-session", EventProjector())
     web_app = WebApp(startup)
     warning = web_app.exposure_warning()
+    web_auth = None if startup.no_auth else WebAuth()
     stream = out or sys.stdout
     if warning is not None:
         print(warning, file=sys.stderr)
     for entry in web_app.collect_entry_urls():
-        print(f"{entry.label}: {entry.url}", file=stream)
+        printed_url = (
+            web_auth.entry_url(entry.url) if web_auth is not None else entry.url
+        )
+        print(f"{entry.label}: {printed_url}", file=stream)
     register_pages(
         host_contract,
         principal=caller,
@@ -64,6 +69,7 @@ def serve_web(
         mcp_accounts=McpContractAccounts(host_contract, caller),
         projector=feed.projector,
         event_feed=feed,
+        web_auth=web_auth,
     )
     options: dict[str, Any] = {
         "host": startup.host,

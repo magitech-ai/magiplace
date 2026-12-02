@@ -1,0 +1,674 @@
+"""Comprehensive tests for DSH UI/UX parity: Settings, Shortcuts, ShellController, Contract, and Pages."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator, Mapping
+from typing import Any
+
+import httpx
+import pytest
+from nicegui import app
+from nicegui.testing import User
+
+from magitech_ui.contract import HostContract, InProcessTransport, Principal
+from magitech_ui.events import EventProjector, SessionEventFeed
+from magitech_ui.marketplace import InMemoryMarketplace
+from magitech_ui.pages import register_pages
+from magitech_ui.settings_modal import SettingsModal, UiSettingsState
+from magitech_ui.shell_controller import ShellController
+from magitech_ui.shortcuts_modal import (
+    ShortcutsModal,
+    ShortcutsRegistry,
+    default_shortcuts,
+)
+
+
+class _ParityTransport:
+    """In-memory host transport exercising all shell controller methods."""
+
+    def __init__(
+        self, *, fail_on: set[str] | None = None, terminal_id: str | None = "term-1"
+    ) -> None:
+        self.calls: list[tuple[str, Mapping[str, Any]]] = []
+        self.fail_on = fail_on or set()
+        self.terminal_id = terminal_id
+        self.jobs_response: Any = {
+            "jobs": [
+                {
+                    "jobId": "job-1",
+                    "command": "pytest",
+                    "status": "running",
+                    "elapsedSeconds": 1.5,
+                    "output": "running...",
+                },
+                "ignore-non-dict",
+            ]
+        }
+
+    async def call(self, method: str, params: Mapping[str, Any]) -> Any:
+        self.calls.append((method, params))
+        if method in self.fail_on:
+            raise RuntimeError(f"boom:{method}")
+        if method == "terminal_open":
+            return {"terminalId": self.terminal_id} if self.terminal_id else {}
+        if method == "terminal/read":
+            return {"output": "hello world"}
+        if method == "job_list":
+            return self.jobs_response
+        return {"ok": True}
+
+
+PARITY_MARKET = InMemoryMarketplace()
+PARITY_MARKET.install("notion")
+PARITY_CONTRACT = HostContract(_ParityTransport())
+register_pages(
+    PARITY_CONTRACT,
+    principal=Principal("owner", "parity"),
+    marketplace=PARITY_MARKET,
+    prefix="/parity-ui",
+    session_id="parity-session",
+)
+
+
+@pytest.fixture
+async def gui() -> AsyncIterator[User]:
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            yield User(client)
+
+
+async def test_in_process_transport_slash_resolution() -> None:
+    """InProcessTransport resolves underscore method names against slash-keyed RemoteControllers."""
+
+    class _SlashControllers:
+        def __init__(self) -> None:
+            self.handlers = {
+                "session/list": object(),
+                "terminal/read": object(),
+            }
+            self.seen: list[str] = []
+
+        async def call(self, method: str, params: dict[str, Any]) -> Any:
+            self.seen.append(method)
+            return {"method": method, "params": params}
+
+    controllers = _SlashControllers()
+    contract = HostContract(InProcessTransport(controllers))
+    res1 = await contract.invoke(Principal("owner", "u"), "session.list")
+    assert res1["method"] == "session/list"
+    res2 = await contract.invoke(
+        Principal("owner", "u"), "terminal.read", {"terminalId": "t1"}
+    )
+    assert res2["method"] == "terminal/read"
+    # Unknown handler stays as-is so the controller can raise its own error
+    res3 = await contract.invoke(Principal("owner", "u"), "job.list")
+    assert res3["method"] == "job_list"
+
+
+async def test_shortcuts_registry_and_modal(gui: User) -> None:
+    """Exercise ShortcutsRegistry search/override/restore and ShortcutsModal UI."""
+    registry = ShortcutsRegistry()
+    assert len(registry.search("")) == len(default_shortcuts())
+    assert any(e.action_id == "toggle-sidebar" for e in registry.search("sidebar"))
+    assert registry.search("zzz-nonexistent") == []
+
+    assert registry.set_binding("toggle-sidebar", "   ") is False
+    assert (
+        registry.set_binding("open-shortcuts", "Ctrl+Shift+/") is False
+    )  # non-editable
+    assert registry.set_binding("unknown-action", "Ctrl+X") is False
+    assert registry.set_binding("toggle-sidebar", "Alt+B") is True
+    assert registry.override_count() == 1
+
+    assert registry.restore_default("unknown-action") is False
+    assert registry.restore_default("toggle-sidebar") is True
+    assert registry.override_count() == 0
+
+    registry.set_binding("toggle-sidebar", "Alt+B")
+    assert registry.restore_all() == 1
+    assert registry.restore_all() == 0
+
+    await gui.open("/parity-ui")
+    with gui:
+        registry.set_binding("toggle-sidebar", "Alt+B")
+        modal = ShortcutsModal(registry)
+        modal.open()
+        modal.search_input.set_value("zzz-nothing")
+        modal._on_search(None)
+        modal.search_input.set_value("sidebar")
+        modal._on_search(None)
+        modal._restore_one("toggle-sidebar")
+        assert registry.override_count() == 0
+        registry.set_binding("new-session", "Alt+N")
+        modal._render_list()
+        modal._restore_all()
+        assert registry.override_count() == 0
+        # Exercise inline edit shortcut dialog
+        edit_dlg = modal._open_edit_dialog(registry.entries[0])
+        for el in edit_dlg.descendants():
+            if el.__class__.__name__ == "Input":
+                el.set_value("Alt+Shift+B")
+        gui.find("Save").click()
+        assert registry.entries[0].combo == "Alt+Shift+B"
+        modal.close()
+
+
+async def test_settings_modal_all_sections(gui: User) -> None:
+    """Exercise SettingsModal General, Models, and Agent Presets sections."""
+    applied: list[dict[str, Any]] = []
+    opened_shortcuts: list[bool] = []
+    state = UiSettingsState()
+
+    await gui.open("/parity-ui")
+    with gui:
+        modal = SettingsModal(
+            state,
+            on_apply=lambda s: applied.append(s.as_dict()),
+            on_open_shortcuts=lambda: opened_shortcuts.append(True),
+        )
+        modal.open()
+        modal._set_theme("light")
+        assert state.theme_mode == "light"
+        modal._adjust_font("text_font_size", 2, 10, 22)
+        assert state.text_font_size == 16
+        modal._adjust_font("code_font_size", -10, 10, 16)
+        assert state.code_font_size == 10
+        modal._adjust_font("terminal_font_size", 50, 10, 20)
+        assert state.terminal_font_size == 20
+        modal._set_field("coding_tools", False)
+        assert state.coding_tools is False
+
+        modal.set_section("models")
+        modal._set_field("default_model", "gpt-4o")
+        assert state.default_model == "gpt-4o"
+
+        modal.set_section("presets")
+        modal._set_preset("code")
+        assert state.active_preset == "code"
+
+        modal.set_section("plugins")
+        modal._adjust_font("subagent_max_concurrent", 2, 1, 16)
+        assert state.subagent_max_concurrent == 6
+        modal._adjust_shell_timeout(30000)
+        assert state.shell_timeout_ms == 150000
+
+        modal._open_shortcuts()
+        assert opened_shortcuts == [True]
+        assert applied
+
+        # Also exercise optional callbacks = None branches
+        bare = SettingsModal(UiSettingsState())
+        bare._emit_apply()
+        bare._open_shortcuts()
+
+
+async def test_shell_controller_full_lifecycle(gui: User) -> None:
+    """Exercise ShellController across prompts, sessions, terminal, jobs, settings, shortcuts, and navigation."""
+    transport = _ParityTransport()
+    contract = HostContract(transport)
+    principal = Principal("owner", "ctrl")
+    projector = EventProjector()
+    projector.feed(
+        type(
+            "Ev",
+            (),
+            {
+                "type": "assistant/message",
+                "payload": {"content": [{"type": "text", "text": "hi"}]},
+                "seq": 1,
+            },
+        )()
+    )
+
+    await gui.open("/parity-ui")
+    with gui:
+        ctrl = ShellController(
+            contract,
+            principal,
+            session_id="s-main",
+            projector=projector,
+            root="/parity-ui",
+        )
+        assert len(ctrl.ingest_new_events()) == 1
+        assert ctrl.ingest_new_events() == []
+
+        ctrl.send_prompt("hello harness")
+        ctrl.select_session("s-other")
+        assert ctrl.session_id == "s-other"
+        ctrl.new_session("default")
+        ctrl.fork_session("s-main")
+        ctrl.close_session("s-other")
+        ctrl.run_terminal_command("echo hi")
+        ctrl.refresh_jobs()
+        ctrl.kill_job("job-1")
+        ctrl.set_model("gpt-4o", "high")
+        ctrl.set_permission("workspace-write")
+        ctrl.apply_settings(UiSettingsState(theme_mode="light", coding_tools=False))
+        s_modal = ctrl.open_settings()
+        s_modal.close()
+        k_modal = ctrl.open_shortcuts()
+        k_modal.close()
+        ctrl.navigate("plugins")
+        ctrl.navigate("chat")
+
+        assert ctrl.handle_key("b", ctrl=True, shift=True) is True
+        assert ctrl.handle_key("b", ctrl=True) is True
+        assert ctrl.handle_key("n", ctrl=True) is True
+        assert ctrl.handle_key(",", ctrl=True) is True
+        assert ctrl.handle_key("/", ctrl=True) is True
+        assert ctrl.handle_key("x", ctrl=False) is False
+
+    await asyncio.sleep(0.15)
+    # Run a second terminal command reusing existing terminal_id
+    with gui:
+        ctrl.run_terminal_command("pwd")
+    await asyncio.sleep(0.1)
+
+    called_methods = [m for m, _ in transport.calls]
+    assert "session_prompt" in called_methods
+    assert "session_create" in called_methods
+    assert "session/fork" in called_methods
+    assert "session_close" in called_methods
+    assert "terminal_open" in called_methods
+    assert "terminal/write" in called_methods
+    assert "terminal/read" in called_methods
+    assert "job_list" in called_methods
+    assert "job_kill" in called_methods
+    assert "settings_set" in called_methods
+
+
+async def test_shell_controller_error_and_fallback_branches(gui: User) -> None:
+    """Exercise ShellController error handling and fallback branches."""
+    # 1. No terminalId returned + non-dict jobs response
+    no_term = _ParityTransport(terminal_id=None)
+    no_term.jobs_response = []
+    await gui.open("/parity-ui")
+    with gui:
+        ctrl_ok = ShellController(
+            HostContract(no_term),
+            Principal("owner", "fb"),
+            session_id="s1",
+            projector=EventProjector(),
+        )
+        ctrl_ok.run_terminal_command("ls")
+        ctrl_ok.refresh_jobs()
+    await asyncio.sleep(0.1)
+
+    # 2. Failing transport for every host method
+    failing = _ParityTransport(
+        fail_on={
+            "session_prompt",
+            "session_create",
+            "session/fork",
+            "session_close",
+            "terminal_open",
+            "job_list",
+            "job_kill",
+            "settings_set",
+        }
+    )
+    with gui:
+        ctrl_err = ShellController(
+            HostContract(failing),
+            Principal("owner", "err"),
+            session_id="s2",
+            projector=EventProjector(),
+        )
+        ctrl_err.send_prompt("fail")
+        ctrl_err.new_session()
+        ctrl_err.fork_session("s2")
+        ctrl_err.close_session("s2")
+        ctrl_err.run_terminal_command("fail")
+        ctrl_err.refresh_jobs()
+        ctrl_err.kill_job("j1")
+        ctrl_err.apply_settings(UiSettingsState())
+    await asyncio.sleep(0.15)
+
+
+async def test_plugins_page_filtering_and_refresh(gui: User) -> None:
+    """Exercise Plugins page All/Installed/Discover tabs, search filter, and Refresh."""
+    page = await gui.open("/parity-ui/plugins")
+    await asyncio.sleep(0.6)
+    buttons = {
+        el.text: el
+        for el in page.elements.values()
+        if el.__class__.__name__ == "Button"
+    }
+    assert "Installed" in buttons
+    assert "Discover" in buttons
+    assert "Refresh" in buttons
+
+    # Click Installed tab, Discover tab, All tab, Refresh
+    gui.find("Installed").click()
+    gui.find("Discover").click()
+    gui.find("All").click()
+    gui.find("Refresh").click()
+
+    # Exercise search input filter
+    inputs = [el for el in page.elements.values() if el.__class__.__name__ == "Input"]
+    assert inputs
+    inputs[0].set_value("ollama")
+    gui.find("All").click()
+    # Also trigger input event directly
+    with gui:
+        inputs[0].set_value("notion")
+        for listener in inputs[0]._event_listeners.values():
+            if listener.type == "input":
+                listener.handler(None)
+        # Click Back button to exercise _page_header navigation
+        gui.find("Back").click()
+
+
+async def test_shell_keyboard_listener_wired(gui: User) -> None:
+    """Global ui.keyboard listener on / dispatches keydown shortcuts to ShellController."""
+    from types import SimpleNamespace
+
+    page = await gui.open("/parity-ui")
+    keyboards = [
+        el for el in page.elements.values() if el.__class__.__name__ == "Keyboard"
+    ]
+    assert keyboards
+    kb = keyboards[0]
+    with gui:
+        for handler in kb._key_handlers:
+            handler(
+                SimpleNamespace(
+                    action=SimpleNamespace(keydown=True),
+                    key=SimpleNamespace(name="b"),
+                    modifiers=SimpleNamespace(ctrl=True, meta=False, shift=False),
+                )
+            )
+            handler(
+                SimpleNamespace(
+                    action=SimpleNamespace(keydown=False),
+                    key=SimpleNamespace(name="b"),
+                    modifiers=SimpleNamespace(ctrl=True, meta=False, shift=False),
+                )
+            )
+
+
+WEB_AUTH = None
+
+
+def _setup_gated_routes() -> Any:
+    from magitech_ui.auth import WebAuth
+
+    auth = WebAuth(token="test-web-token-1234567890")
+    register_pages(
+        PARITY_CONTRACT,
+        principal=Principal("owner", "gated"),
+        marketplace=PARITY_MARKET,
+        prefix="/web-gated",
+        session_id="gated-session",
+        web_auth=auth,
+    )
+    return auth
+
+
+GATED_AUTH = _setup_gated_routes()
+
+
+async def test_web_auth_startup_and_gated_routes() -> None:
+    """Exercise WebAuth, --no-auth startup, and HTTP 401/303/200 route protection."""
+    from magitech_ui import cli
+    from magitech_ui.auth import WEB_COOKIE_NAME, WebAuth
+    from magitech_ui.startup import parse_web_args
+
+    auth = WebAuth(token="secret-tok")
+    assert auth.is_valid_token(None) is False
+    assert auth.is_valid_token("wrong") is False
+    assert auth.is_valid_token("secret-tok") is True
+    assert auth.is_authorized({}) is False
+    assert auth.is_authorized({WEB_COOKIE_NAME: "bad"}) is False
+    assert auth.is_authorized({WEB_COOKIE_NAME: auth.cookie_value()}) is True
+    assert (
+        auth.entry_url("http://127.0.0.1:8080/")
+        == "http://127.0.0.1:8080/?token=secret-tok"
+    )
+    assert (
+        auth.entry_url("http://127.0.0.1:8080/?foo=1")
+        == "http://127.0.0.1:8080/?foo=1&token=secret-tok"
+    )
+
+    parsed = parse_web_args(["--no-auth", "--port", "9001"])
+    assert parsed.no_auth is True
+
+    seen: dict[str, Any] = {}
+    cli.serve_web(
+        ["--no-open", "--no-auth"],
+        contract=HostContract(_ParityTransport()),
+        run=lambda **kw: seen.update(kw),
+        out=None,
+    )
+    assert seen["port"] == 8080
+
+    async with app.router.lifespan_context(app):
+        for route in ("/web-gated", "/web-gated/plugins", "/web-gated/liveshare"):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://test",
+                follow_redirects=False,
+            ) as client:
+                blocked = await client.get(route)
+                assert blocked.status_code == 401
+
+                exchanged = await client.get(f"{route}?token={GATED_AUTH.token}")
+                assert exchanged.status_code == 303
+                assert WEB_COOKIE_NAME in exchanged.cookies
+
+                allowed = await client.get(route)
+                assert allowed.status_code == 200
+
+
+async def test_settings_extensions_and_inline_views(
+    gui: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise custom presets, plugin search, config viewer, inline Plugins/Automations/Liveshare."""
+    from pathlib import Path
+
+    from nicegui import ui
+
+    from magitech_ui.inline_views import (
+        liveshare_create_action,
+        liveshare_remove_action,
+        render_automations_view,
+        render_liveshare_cards,
+        render_plugins_view,
+    )
+    from magitech_ui.liveshare import OwnerSharesModel
+    from magitech_ui.marketplace import PluginsPageModel
+    from magitech_ui.mcp_accounts import InMemoryMcpAccounts
+
+    opened_cfg: list[bool] = []
+    state = UiSettingsState()
+    await gui.open("/parity-ui")
+    with gui:
+        m_custom = SettingsModal(state, on_open_config=lambda: opened_cfg.append(True))
+        m_custom._open_config_viewer()
+        assert opened_cfg == [True]
+
+        m_default = SettingsModal(state)
+        m_default._open_config_viewer()
+        m_default.set_section("presets")
+        m_default._add_custom_preset("   ", "")
+        m_default._add_custom_preset("Fast Sprint", "Custom speed preset")
+        assert state.active_preset == "fast-sprint"
+
+        m_default.set_section("plugins")
+        m_default._set_plugin_query("mcp")
+        assert m_default.plugin_query == "mcp"
+        # Exercise search input listener
+        for el in list(m_default.descendants()):
+            if el.__class__.__name__ == "Input":
+                el.set_value("web")
+                for listener in list(el._event_listeners.values()):
+                    if listener.type == "input":
+                        listener.handler(None)
+
+        # Inline Plugins view: experimental, builtin detail, add plugin, non-matching search
+        accounts = InMemoryMcpAccounts(("mcp-notion",))
+        p_model = PluginsPageModel(PARITY_MARKET, accounts=accounts)
+        p_box = ui.column()
+        applied_exp: list[UiSettingsState] = []
+        p_ops = render_plugins_view(
+            p_box,
+            p_model,
+            settings=state,
+            on_apply_settings=lambda s: applied_exp.append(s),
+        )
+        p_ops["open_detail"]("Coding Tools", "Detail description")
+        p_ops["set_tab"]("experimental")
+        p_ops["toggle_experimental"]("coding_tools", False)
+        p_ops["toggle_experimental"]("worktree_isolation", False)
+        assert applied_exp
+        # Switch toggle inside experimental DOM
+        for el in p_box.descendants():
+            if el.__class__.__name__ == "Switch":
+                el.set_value(True)
+        p_ops["set_tab"]("all")
+        # Open add plugin dialog & test blank + valid input
+        p_ops["open_add_plugin"]()
+        for btn in list(gui.find(ui.button).elements):
+            if btn.text == "Add":
+                for listener in list(btn._event_listeners.values()):
+                    listener.handler(None)
+        p_ops["open_add_plugin"]()
+        for dlg_el in list(gui.find(ui.input).elements):
+            if dlg_el.props.get("placeholder", "").startswith("Component ID"):
+                dlg_el.set_value("ollama")
+        for btn in list(gui.find(ui.button).elements):
+            if btn.text == "Add":
+                for listener in list(btn._event_listeners.values()):
+                    listener.handler(None)
+        # Non-matching builtin filter + click card
+        for el in list(p_box.descendants()):
+            if el.__class__.__name__ == "Input":
+                el.set_value("Coding")
+                for listener in list(el._event_listeners.values()):
+                    if listener.type == "input":
+                        listener.handler(None)
+                el.set_value("zzz-none")
+                for listener in list(el._event_listeners.values()):
+                    if listener.type == "input":
+                        listener.handler(None)
+
+        # Inline Automations view: empty -> create -> toggle -> run -> delete
+        tasks: list[dict[str, Any]] = []
+        ran_tasks: list[str] = []
+        a_box = ui.column()
+        a_ops = render_automations_view(
+            a_box, tasks, on_run_task=lambda t: ran_tasks.append(str(t["title"]))
+        )
+        a_ops["open_new_task"]()
+        # Blank submit creates nothing
+        gui.find("Create task").click()
+        assert tasks == []
+        # Valid submit creates task
+        a_ops["open_new_task"]()
+        for el in gui.find(ui.input).elements:
+            if el.props.get("placeholder", "").startswith("Task title"):
+                el.set_value("Nightly Suite")
+        gui.find("Create task").click()
+        assert len(tasks) == 1
+        tid = tasks[0]["id"]
+        a_ops["toggle_task"](tid, False)
+        a_ops["toggle_task"]("nonexistent", True)
+        assert tasks[0]["enabled"] is False
+        # Exercise switch / Run now in DOM
+        for el in a_box.descendants():
+            if el.__class__.__name__ == "Switch":
+                el.set_value(True)
+        a_ops["trigger_task"](tasks[0])
+        assert ran_tasks == ["Nightly Suite"]
+        a_ops["delete_task"](tid)
+        assert tasks == []
+
+        # Cover trigger_task with on_run_task=None and card clicks
+        a_box_bare = ui.column()
+        bare_tasks = [
+            {
+                "id": "b1",
+                "title": "Bare",
+                "schedule": "0 * * * *",
+                "workspace": "default",
+                "enabled": True,
+            }
+        ]
+        a_bare = render_automations_view(a_box_bare, bare_tasks)
+        a_bare["trigger_task"](bare_tasks[0])
+        a_bare["delete_task"]("b1")
+
+        # Inline Liveshare unavailable error branch & Remove action
+        failing_ls = HostContract(_ParityTransport(fail_on={"liveshare/shares/list"}))
+        ls_box = ui.column()
+        await render_liveshare_cards(
+            ls_box,
+            OwnerSharesModel(failing_ls.transport),
+            Principal("owner", "p"),
+            on_remove=liveshare_remove_action,
+        )
+
+        # ShellController navigate("automations"), navigate("liveshare"), OSError workspace
+        ctrl = ShellController(
+            HostContract(_ParityTransport()),
+            Principal("owner", "inline"),
+            session_id="s-inline",
+            projector=EventProjector(),
+        )
+        ctrl.navigate("automations")
+        ctrl.navigate("liveshare")
+        ctrl.navigate("unknown-tab")
+        ctrl.navigate("chat")
+        liveshare_create_action(
+            OwnerSharesModel(HostContract(_ParityTransport()).transport),
+            Principal("owner", "p"),
+        )
+        liveshare_remove_action(
+            OwnerSharesModel(HostContract(_ParityTransport()).transport),
+            Principal("owner", "p"),
+            "s1",
+        )
+
+        def _boom_iterdir(_self: Path) -> Any:
+            raise OSError("unreadable")
+
+        with monkeypatch.context() as mp:
+            mp.setattr(Path, "iterdir", _boom_iterdir)
+            ctrl._sync_autocomplete_sources()
+
+        # Exercise account_rows() error path inside render_plugins_view timer
+        class _FailAccounts(InMemoryMcpAccounts):
+            async def list(self) -> list[Any]:
+                raise RuntimeError("managed MCP accounts are unavailable")
+
+        p_fail_model = PluginsPageModel(
+            PARITY_MARKET, accounts=_FailAccounts(("mcp-notion",))
+        )
+        render_plugins_view(ui.column(), p_fail_model)
+
+        # Exercise SessionEventFeed ValueError branch inside _poll timer
+        class _MissingSessionContract:
+            async def call(self, method: str, params: object) -> Any:
+                raise ValueError("session not found")
+
+        missing_feed = SessionEventFeed(
+            HostContract(_MissingSessionContract()),  # type: ignore[arg-type]
+            Principal("owner", "p"),
+            "missing-sess",
+        )
+        register_pages(
+            PARITY_CONTRACT,
+            principal=Principal("owner", "p"),
+            marketplace=PARITY_MARKET,
+            prefix="/poll-missing",
+            event_feed=missing_feed,
+        )
+
+    await asyncio.sleep(0.55)
+    page_missing = await gui.open("/poll-missing")
+    for el in page_missing.elements.values():
+        if el.__class__.__name__ == "Timer":
+            await el.callback()

@@ -20,9 +20,14 @@ _METHOD_MAP = {
     "session.close": "session_close",
     "session.prompt": "session_prompt",
     "session.events": "session_events",
+    "session.fork": "session/fork",
+    "session.history": "session/history",
     "workspace.stat": "workspace_stat",
     "workspace.read": "workspace_read",
     "workspace.list": "workspace_list",
+    "workspace.changes": "workspace/changes",
+    "workspace.changes.close": "workspace/changes/close",
+    "workspace.changes.events": "workspace/changes/events",
     "job.list": "job_list",
     "job.get": "job_get",
     "job.read": "job_read",
@@ -30,6 +35,10 @@ _METHOD_MAP = {
     "settings.get": "settings_get",
     "settings.set": "settings_set",
     "terminal.open": "terminal_open",
+    "terminal.read": "terminal/read",
+    "terminal.write": "terminal/write",
+    "terminal.reconnect": "terminal/reconnect",
+    "terminal.close": "terminal/close",
     "mcp.accounts.list": "mcp/accounts/list",
     "mcp.accounts.action": "mcp/accounts/action",
     "liveshare.shares.list": "liveshare/shares/list",
@@ -78,7 +87,13 @@ class InProcessTransport:
         self.controllers = controllers
 
     async def call(self, method: str, params: Mapping[str, Any]) -> Any:
-        return await self.controllers.call(method, dict(params))
+        handlers = getattr(self.controllers, "handlers", None)
+        target = method
+        if isinstance(handlers, Mapping) and target not in handlers:
+            slash_target = target.replace("_", "/")
+            if slash_target in handlers:
+                target = slash_target
+        return await self.controllers.call(target, dict(params))
 
 
 class HostContract:
