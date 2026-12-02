@@ -1,8 +1,9 @@
-"""Live shell controller wiring MthApp to HostContract, Settings, Shortcuts, and Events."""
+"""Live shell controller wiring MthApp to HostContract, Settings, Inline Views, and Events."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from nicegui import ui
@@ -11,6 +12,18 @@ from nicegui_ai.mth.state import MthAppState, MthJobItem, MthSession
 
 from magitech_ui.contract import HostContract, Principal
 from magitech_ui.events import EventProjector, UiEvent
+from magitech_ui.inline_views import (
+    install_component,
+    liveshare_create_action,
+    liveshare_remove_action,
+    render_automations_view,
+    render_liveshare_cards,
+    render_plugins_view,
+    trigger_account_action,
+)
+from magitech_ui.liveshare import OwnerSharesModel
+from magitech_ui.marketplace import InMemoryMarketplace, Marketplace, PluginsPageModel
+from magitech_ui.mcp_accounts import McpAccounts
 from magitech_ui.settings_modal import SettingsModal, UiSettingsState
 from magitech_ui.shortcuts_modal import ShortcutsModal, ShortcutsRegistry
 
@@ -21,7 +34,7 @@ def _schedule(coro_fn: Callable[[], Any]) -> None:
 
 
 class ShellController:
-    """Connects MthApp UI interactions and projected events to HostContract."""
+    """Connects MthApp UI interactions, inline panels, and projected events to HostContract."""
 
     def __init__(
         self,
@@ -30,15 +43,20 @@ class ShellController:
         *,
         session_id: str,
         projector: EventProjector,
+        marketplace: Marketplace | None = None,
+        mcp_accounts: McpAccounts | None = None,
         root: str = "",
     ) -> None:
         self.contract = contract
         self.principal = principal
         self.session_id = session_id
         self.projector = projector
+        self.marketplace = marketplace or InMemoryMarketplace()
+        self.mcp_accounts = mcp_accounts
         self.root = root.rstrip("/")
         self.settings = UiSettingsState()
         self.shortcuts = ShortcutsRegistry()
+        self.automations: list[dict[str, Any]] = []
         self.ingested: int = 0
         self.terminal_id: str | None = None
 
@@ -59,6 +77,19 @@ class ShellController:
             on_refresh_jobs=self.refresh_jobs,
             on_model_change=self.set_model,
             on_permission_change=self.set_permission,
+        )
+        self._sync_autocomplete_sources()
+
+    def _sync_autocomplete_sources(self) -> None:
+        try:
+            root = Path(self.state.workspace_root)
+            files = sorted(p.name for p in root.iterdir())[:12] if root.exists() else []
+        except OSError:
+            files = []
+        session_names = [s.title for s in self.state.sessions[:6]]
+        self.app.composer.set_autocomplete_sources(
+            files=files or ["README.md", "pyproject.toml"],
+            sessions=session_names,
         )
 
     def ingest_new_events(self) -> list[UiEvent]:
@@ -266,11 +297,71 @@ class ShellController:
         return modal
 
     def navigate(self, target: str) -> None:
-        """Navigate between Chat, Plugins, and Liveshare routes."""
-        if target == "chat":
-            ui.navigate.to(self.root or "/")
-        else:
-            ui.navigate.to(f"{self.root}/{target}")
+        """Switch inline between Chat, Plugins, Automation tasks, and Liveshare."""
+        if target in ("chat", "conversation"):
+            self.app.set_shell_view("conversation")
+            return
+        if target == "plugins":
+            model = PluginsPageModel(self.marketplace, accounts=self.mcp_accounts)
+
+            def _render_plugins_box(box: ui.column) -> None:
+                render_plugins_view(
+                    box,
+                    model,
+                    on_install=install_component,
+                    on_account_action=trigger_account_action,
+                    settings=self.settings,
+                    on_apply_settings=self.apply_settings,
+                )
+
+            self.app.set_shell_view("plugins", _render_plugins_box)
+            return
+        if target == "automations":
+
+            def _render_automations_box(box: ui.column) -> None:
+                render_automations_view(
+                    box,
+                    self.automations,
+                    workspace_default=self.state.workspace_root,
+                    on_run_task=lambda t: self.send_prompt(
+                        f"[Automation: {t['title']}] Run scheduled task"
+                    ),
+                )
+
+            self.app.set_shell_view("automations", _render_automations_box)
+            return
+        if target == "liveshare":
+            shares_model = OwnerSharesModel(self.contract.transport)
+
+            def _render_ls(box: ui.column) -> None:
+                with box:
+                    with ui.column().classes("w-full max-w-4xl mx-auto gap-4 pb-10"):
+                        with ui.row().classes("w-full items-center justify-between"):
+                            with ui.row().classes("items-center gap-2.5"):
+                                ui.icon("cast", size="20px").classes("mth-ink-accent")
+                                ui.label("Liveshare Shares").classes(
+                                    "text-lg font-semibold mth-ink-primary"
+                                )
+                            ui.button(
+                                "Create Share",
+                                icon="add",
+                                on_click=lambda: liveshare_create_action(
+                                    shares_model, self.principal
+                                ),
+                            ).props("dense unelevated no-caps size=sm").classes(
+                                "mth-btn-accent px-4 py-1 text-xs"
+                            )
+                        cards = ui.column().classes("w-full gap-3")
+                        _schedule(
+                            lambda: render_liveshare_cards(
+                                cards,
+                                shares_model,
+                                self.principal,
+                                on_remove=liveshare_remove_action,
+                            )
+                        )
+
+            self.app.set_shell_view("liveshare", _render_ls)
 
     def handle_key(self, key: str, *, ctrl: bool = False, shift: bool = False) -> bool:
         """Dispatch a global keyboard shortcut action; return True if handled."""

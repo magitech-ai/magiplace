@@ -32,6 +32,7 @@ class WebStartup:
     trusted_hosts: tuple[str, ...] = ()
     tls_cert: str | None = None
     tls_key: str | None = None
+    no_auth: bool = False
 
     @property
     def protocol(self) -> str:
@@ -86,6 +87,7 @@ def parse_web_args(argv: list[str]) -> WebStartup:
     parser.add_argument("--trusted-host", action="append", default=[])
     parser.add_argument("--tls-cert", default=None)
     parser.add_argument("--tls-key", default=None)
+    parser.add_argument("--no-auth", action="store_true")
     options = parser.parse_args(argv)
     host = _validate_host(options.host)
     port = _parse_port(options.port)
@@ -104,6 +106,7 @@ def parse_web_args(argv: list[str]) -> WebStartup:
         trusted_hosts=tuple(options.trusted_host),
         tls_cert=options.tls_cert,
         tls_key=options.tls_key,
+        no_auth=options.no_auth,
     )
 
 

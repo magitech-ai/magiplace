@@ -1,4 +1,4 @@
-"""DSH-parity Keyboard Shortcuts reference and customization modal."""
+"""DSH-parity Keyboard Shortcuts Reference & Customization Modal with split keycaps."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ class ShortcutEntry:
 
 
 def default_shortcuts() -> list[ShortcutEntry]:
-    """Build the DSH-parity default keyboard shortcut table."""
+    """Build the DSH-parity default keyboard shortcut table across 4 categories."""
     specs: tuple[tuple[str, str, str, str, bool], ...] = (
         (
             "toggle-sidebar",
@@ -36,7 +36,7 @@ def default_shortcuts() -> list[ShortcutEntry]:
         ),
         (
             "toggle-inspector",
-            "Toggle right inspector",
+            "Toggle right sidebar",
             "Navigation & Layout",
             "Ctrl+Shift+B",
             True,
@@ -51,7 +51,13 @@ def default_shortcuts() -> list[ShortcutEntry]:
         ),
         ("new-session", "New session", "Sessions & Workspaces", "Ctrl+N", True),
         ("search-sessions", "Search sessions", "Sessions & Workspaces", "Ctrl+K", True),
-        ("fork-session", "Fork session", "Sessions & Workspaces", "Ctrl+Shift+F", True),
+        (
+            "fork-session",
+            "Fork session",
+            "Sessions & Workspaces",
+            "Ctrl+Shift+F",
+            True,
+        ),
         ("open-files", "Workspace files", "Right Sidebar & Panes", "Ctrl+P", True),
         ("open-terminal", "New terminal", "Right Sidebar & Panes", "Ctrl+`", True),
         ("send-prompt", "Send message", "Conversation & Approvals", "Enter", False),
@@ -127,7 +133,7 @@ class ShortcutsRegistry:
 
 
 class ShortcutsModal(ui.dialog):
-    """480x600px DSH-parity Keyboard Shortcuts Reference & Editor modal."""
+    """480x600px DSH-parity Keyboard Shortcuts modal with split keycap chips."""
 
     def __init__(self, registry: ShortcutsRegistry | None = None) -> None:
         super().__init__()
@@ -139,29 +145,29 @@ class ShortcutsModal(ui.dialog):
         with (
             self,
             ui.card().classes(
-                "w-[480px] max-w-[95vw] h-[600px] max-h-[85vh] bg-[#141722] border border-[#262c3d] p-4 rounded-[24px] shadow-2xl flex flex-col gap-3 text-slate-100"
+                "w-[480px] max-w-[95vw] h-[600px] max-h-[85vh] mth-elevated p-4 rounded-[24px] flex flex-col gap-3"
             ),
         ):
             with ui.row().classes(
-                "w-full items-center justify-between pb-2 border-b border-[#232736]"
+                "w-full items-center justify-between pb-2 border-b mth-border-seam"
             ):
                 with ui.row().classes("items-center gap-2"):
-                    ui.icon("keyboard", size="18px").classes("text-blue-400")
+                    ui.icon("keyboard", size="18px").classes("mth-ink-accent")
                     ui.label("Keyboard Shortcuts").classes(
-                        "text-sm font-semibold text-white"
+                        "text-sm font-semibold mth-ink-primary"
                     )
                 ui.button(icon="close", on_click=self.close).props(
                     "dense flat round size=xs"
-                ).classes("text-slate-400 hover:text-white")
+                ).classes("mth-ink-secondary mth-row-hover")
 
             with ui.row().classes(
-                "w-full items-center gap-2 bg-[#1a1f2c] px-2.5 py-1.5 rounded-xl border border-[#2b3345]"
+                "w-full items-center gap-2 mth-recessed px-3 py-1 rounded-xl"
             ):
-                ui.icon("search", size="16px").classes("text-slate-400")
+                ui.icon("search", size="16px").classes("mth-ink-muted")
                 self.search_input = (
                     ui.input(placeholder="Search shortcuts...")
                     .props("dense borderless autofocus")
-                    .classes("flex-grow text-xs text-white")
+                    .classes("flex-grow text-xs")
                     .on("input", self._on_search)
                 )
 
@@ -169,7 +175,7 @@ class ShortcutsModal(ui.dialog):
                 self.list_container = ui.column().classes("w-full gap-2 pr-1")
 
             self.footer_row = ui.row().classes(
-                "w-full items-center justify-between pt-2 border-t border-[#232736]"
+                "w-full items-center justify-between pt-2 border-t mth-border-seam"
             )
             self._render_list()
 
@@ -183,25 +189,26 @@ class ShortcutsModal(ui.dialog):
         with self.list_container:
             if not matches:
                 ui.label("No matching shortcuts").classes(
-                    "text-xs text-slate-500 font-mono py-6 text-center w-full"
+                    "text-xs mth-ink-muted mth-font-mono py-6 text-center w-full"
                 )
             else:
                 groups: dict[str, list[ShortcutEntry]] = {}
                 for entry in matches:
                     groups.setdefault(entry.category, []).append(entry)
                 for cat, items in groups.items():
-                    ui.label(cat.upper()).classes(
-                        "text-[10px] font-mono font-semibold text-slate-500 tracking-wider pt-1"
-                    )
+                    ui.label(cat).classes("text-xs font-semibold mth-ink-muted pt-1.5")
                     for item in items:
                         with ui.row().classes(
-                            "w-full h-10 items-center justify-between px-2.5 rounded-xl bg-[#11131a] border border-[#232736]"
+                            "w-full h-10 items-center justify-between px-3 rounded-xl mth-recessed"
                         ):
-                            ui.label(item.label).classes("text-xs text-slate-200")
+                            ui.label(item.label).classes("text-xs mth-ink-primary")
                             with ui.row().classes("items-center gap-1.5"):
-                                ui.badge(item.combo, color="dark").classes(
-                                    "font-mono text-[10px] px-2 py-0.5 border border-[#2b3345]"
-                                )
+                                with ui.row().classes("items-center gap-1"):
+                                    for part in item.combo.split("+"):
+                                        with ui.element("kbd").classes(
+                                            "mth-canvas border mth-border-seam rounded-md px-1.5 py-0.5 text-[11px] mth-font-mono mth-ink-primary"
+                                        ):
+                                            ui.label(part.strip())
                                 if item.editable:
                                     ui.button(
                                         icon="edit",
@@ -209,7 +216,7 @@ class ShortcutsModal(ui.dialog):
                                             self._open_edit_dialog(entry)
                                         ),
                                     ).props("dense flat round size=xs").classes(
-                                        "text-slate-400 hover:text-white"
+                                        "mth-ink-muted hover:mth-ink-primary"
                                     )
                                 if item.is_overridden:
                                     ui.button(
@@ -218,7 +225,7 @@ class ShortcutsModal(ui.dialog):
                                             self._restore_one(aid)
                                         ),
                                     ).props("dense flat round size=xs").classes(
-                                        "text-amber-400"
+                                        "mth-ink-warn"
                                     )
 
         self.footer_row.clear()
@@ -226,13 +233,11 @@ class ShortcutsModal(ui.dialog):
         with self.footer_row:
             ui.label(
                 f"{overrides} customized" if overrides else "Default bindings"
-            ).classes("text-[11px] font-mono text-slate-400")
+            ).classes("text-[11px] mth-font-mono mth-ink-muted")
             ui.button(
                 "Restore All Defaults",
                 on_click=self._restore_all,
-            ).props("dense flat no-caps size=xs").classes(
-                "text-xs text-blue-400 hover:text-blue-300"
-            )
+            ).props("dense flat no-caps size=xs").classes("text-xs mth-ink-accent")
 
     def _restore_one(self, action_id: str) -> None:
         self.registry.restore_default(action_id)
@@ -245,17 +250,15 @@ class ShortcutsModal(ui.dialog):
     def _open_edit_dialog(self, entry: ShortcutEntry) -> ui.dialog:
         with (
             ui.dialog() as dialog,
-            ui.card().classes(
-                "w-[340px] bg-[#141722] border border-[#262c3d] p-4 rounded-2xl shadow-2xl gap-3 text-slate-100"
-            ),
+            ui.card().classes("w-[340px] mth-elevated p-4 rounded-2xl gap-3"),
         ):
             ui.label(f"Edit Shortcut: {entry.label}").classes(
-                "text-xs font-semibold text-white"
+                "text-xs font-semibold mth-ink-primary"
             )
             inp = (
                 ui.input(value=entry.combo, placeholder="e.g. Alt+B")
                 .props("dense outlined autofocus")
-                .classes("w-full font-mono text-xs text-white")
+                .classes("w-full mth-font-mono text-xs")
             )
 
             def _save() -> None:
@@ -266,9 +269,9 @@ class ShortcutsModal(ui.dialog):
             with ui.row().classes("w-full justify-end gap-2"):
                 ui.button("Cancel", on_click=dialog.close).props(
                     "dense flat no-caps size=sm"
-                ).classes("text-slate-400")
+                ).classes("mth-ink-secondary")
                 ui.button("Save", on_click=_save).props(
                     "dense unelevated no-caps size=sm"
-                ).classes("bg-blue-600 text-white px-3 rounded-lg")
+                ).classes("mth-btn-accent px-3")
         dialog.open()
         return dialog

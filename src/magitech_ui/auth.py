@@ -1,17 +1,16 @@
-"""Desktop's private in-memory credential verifier.
-
-The credential travels only between the Desktop entry point and its owned
-host process; the renderer never receives it.
-"""
+"""Desktop and Web credential verification helpers for magitech-ui."""
 
 from __future__ import annotations
 
 import hmac
 import re
 import secrets
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from hashlib import sha256
 
 COOKIE_NAME = "mth-desktop-session"
+WEB_COOKIE_NAME = "mth-web-session"
 SECRET_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 
 
@@ -49,3 +48,32 @@ class DesktopAuth:
             "cookie": COOKIE_NAME,
             "credential": "<redacted>",
         }
+
+
+@dataclass(frozen=True)
+class WebAuth:
+    """Tokenized startup authentication gate matching `dsh web` security model."""
+
+    token: str = field(default_factory=make_secret)
+
+    def is_valid_token(self, candidate: str | None) -> bool:
+        """Verify an incoming query or form startup token."""
+        if not candidate:
+            return False
+        return hmac.compare_digest(candidate, self.token)
+
+    def cookie_value(self) -> str:
+        """Return the HttpOnly cookie digest exchanged for a valid token."""
+        return sha256(f"web-cookie:{self.token}".encode()).hexdigest()
+
+    def is_authorized(self, cookies: Mapping[str, str]) -> bool:
+        """Validate the active browser session cookie."""
+        presented = cookies.get(WEB_COOKIE_NAME)
+        if not presented:
+            return False
+        return hmac.compare_digest(presented, self.cookie_value())
+
+    def entry_url(self, base_url: str) -> str:
+        """Attach the startup `?token=...` query parameter to a root URL."""
+        sep = "&" if "?" in base_url else "?"
+        return f"{base_url}{sep}token={self.token}"

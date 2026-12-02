@@ -12,7 +12,7 @@ from nicegui import app
 from nicegui.testing import User
 
 from magitech_ui.contract import HostContract, InProcessTransport, Principal
-from magitech_ui.events import EventProjector
+from magitech_ui.events import EventProjector, SessionEventFeed
 from magitech_ui.marketplace import InMemoryMarketplace
 from magitech_ui.pages import register_pages
 from magitech_ui.settings_modal import SettingsModal, UiSettingsState
@@ -388,3 +388,287 @@ async def test_shell_keyboard_listener_wired(gui: User) -> None:
                     modifiers=SimpleNamespace(ctrl=True, meta=False, shift=False),
                 )
             )
+
+
+WEB_AUTH = None
+
+
+def _setup_gated_routes() -> Any:
+    from magitech_ui.auth import WebAuth
+
+    auth = WebAuth(token="test-web-token-1234567890")
+    register_pages(
+        PARITY_CONTRACT,
+        principal=Principal("owner", "gated"),
+        marketplace=PARITY_MARKET,
+        prefix="/web-gated",
+        session_id="gated-session",
+        web_auth=auth,
+    )
+    return auth
+
+
+GATED_AUTH = _setup_gated_routes()
+
+
+async def test_web_auth_startup_and_gated_routes() -> None:
+    """Exercise WebAuth, --no-auth startup, and HTTP 401/303/200 route protection."""
+    from magitech_ui import cli
+    from magitech_ui.auth import WEB_COOKIE_NAME, WebAuth
+    from magitech_ui.startup import parse_web_args
+
+    auth = WebAuth(token="secret-tok")
+    assert auth.is_valid_token(None) is False
+    assert auth.is_valid_token("wrong") is False
+    assert auth.is_valid_token("secret-tok") is True
+    assert auth.is_authorized({}) is False
+    assert auth.is_authorized({WEB_COOKIE_NAME: "bad"}) is False
+    assert auth.is_authorized({WEB_COOKIE_NAME: auth.cookie_value()}) is True
+    assert (
+        auth.entry_url("http://127.0.0.1:8080/")
+        == "http://127.0.0.1:8080/?token=secret-tok"
+    )
+    assert (
+        auth.entry_url("http://127.0.0.1:8080/?foo=1")
+        == "http://127.0.0.1:8080/?foo=1&token=secret-tok"
+    )
+
+    parsed = parse_web_args(["--no-auth", "--port", "9001"])
+    assert parsed.no_auth is True
+
+    seen: dict[str, Any] = {}
+    cli.serve_web(
+        ["--no-open", "--no-auth"],
+        contract=HostContract(_ParityTransport()),
+        run=lambda **kw: seen.update(kw),
+        out=None,
+    )
+    assert seen["port"] == 8080
+
+    async with app.router.lifespan_context(app):
+        for route in ("/web-gated", "/web-gated/plugins", "/web-gated/liveshare"):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://test",
+                follow_redirects=False,
+            ) as client:
+                blocked = await client.get(route)
+                assert blocked.status_code == 401
+
+                exchanged = await client.get(f"{route}?token={GATED_AUTH.token}")
+                assert exchanged.status_code == 303
+                assert WEB_COOKIE_NAME in exchanged.cookies
+
+                allowed = await client.get(route)
+                assert allowed.status_code == 200
+
+
+async def test_settings_extensions_and_inline_views(
+    gui: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise custom presets, plugin search, config viewer, inline Plugins/Automations/Liveshare."""
+    from pathlib import Path
+
+    from nicegui import ui
+
+    from magitech_ui.inline_views import (
+        liveshare_create_action,
+        liveshare_remove_action,
+        render_automations_view,
+        render_liveshare_cards,
+        render_plugins_view,
+    )
+    from magitech_ui.liveshare import OwnerSharesModel
+    from magitech_ui.marketplace import PluginsPageModel
+    from magitech_ui.mcp_accounts import InMemoryMcpAccounts
+
+    opened_cfg: list[bool] = []
+    state = UiSettingsState()
+    await gui.open("/parity-ui")
+    with gui:
+        m_custom = SettingsModal(state, on_open_config=lambda: opened_cfg.append(True))
+        m_custom._open_config_viewer()
+        assert opened_cfg == [True]
+
+        m_default = SettingsModal(state)
+        m_default._open_config_viewer()
+        m_default.set_section("presets")
+        m_default._add_custom_preset("   ", "")
+        m_default._add_custom_preset("Fast Sprint", "Custom speed preset")
+        assert state.active_preset == "fast-sprint"
+
+        m_default.set_section("plugins")
+        m_default._set_plugin_query("mcp")
+        assert m_default.plugin_query == "mcp"
+        # Exercise search input listener
+        for el in list(m_default.descendants()):
+            if el.__class__.__name__ == "Input":
+                el.set_value("web")
+                for listener in list(el._event_listeners.values()):
+                    if listener.type == "input":
+                        listener.handler(None)
+
+        # Inline Plugins view: experimental, builtin detail, add plugin, non-matching search
+        accounts = InMemoryMcpAccounts(("mcp-notion",))
+        p_model = PluginsPageModel(PARITY_MARKET, accounts=accounts)
+        p_box = ui.column()
+        applied_exp: list[UiSettingsState] = []
+        p_ops = render_plugins_view(
+            p_box,
+            p_model,
+            settings=state,
+            on_apply_settings=lambda s: applied_exp.append(s),
+        )
+        p_ops["open_detail"]("Coding Tools", "Detail description")
+        p_ops["set_tab"]("experimental")
+        p_ops["toggle_experimental"]("coding_tools", False)
+        p_ops["toggle_experimental"]("worktree_isolation", False)
+        assert applied_exp
+        # Switch toggle inside experimental DOM
+        for el in p_box.descendants():
+            if el.__class__.__name__ == "Switch":
+                el.set_value(True)
+        p_ops["set_tab"]("all")
+        # Open add plugin dialog & test blank + valid input
+        p_ops["open_add_plugin"]()
+        for btn in list(gui.find(ui.button).elements):
+            if btn.text == "Add":
+                for listener in list(btn._event_listeners.values()):
+                    listener.handler(None)
+        p_ops["open_add_plugin"]()
+        for dlg_el in list(gui.find(ui.input).elements):
+            if dlg_el.props.get("placeholder", "").startswith("Component ID"):
+                dlg_el.set_value("ollama")
+        for btn in list(gui.find(ui.button).elements):
+            if btn.text == "Add":
+                for listener in list(btn._event_listeners.values()):
+                    listener.handler(None)
+        # Non-matching builtin filter + click card
+        for el in list(p_box.descendants()):
+            if el.__class__.__name__ == "Input":
+                el.set_value("Coding")
+                for listener in list(el._event_listeners.values()):
+                    if listener.type == "input":
+                        listener.handler(None)
+                el.set_value("zzz-none")
+                for listener in list(el._event_listeners.values()):
+                    if listener.type == "input":
+                        listener.handler(None)
+
+        # Inline Automations view: empty -> create -> toggle -> run -> delete
+        tasks: list[dict[str, Any]] = []
+        ran_tasks: list[str] = []
+        a_box = ui.column()
+        a_ops = render_automations_view(
+            a_box, tasks, on_run_task=lambda t: ran_tasks.append(str(t["title"]))
+        )
+        a_ops["open_new_task"]()
+        # Blank submit creates nothing
+        gui.find("Create task").click()
+        assert tasks == []
+        # Valid submit creates task
+        a_ops["open_new_task"]()
+        for el in gui.find(ui.input).elements:
+            if el.props.get("placeholder", "").startswith("Task title"):
+                el.set_value("Nightly Suite")
+        gui.find("Create task").click()
+        assert len(tasks) == 1
+        tid = tasks[0]["id"]
+        a_ops["toggle_task"](tid, False)
+        a_ops["toggle_task"]("nonexistent", True)
+        assert tasks[0]["enabled"] is False
+        # Exercise switch / Run now in DOM
+        for el in a_box.descendants():
+            if el.__class__.__name__ == "Switch":
+                el.set_value(True)
+        a_ops["trigger_task"](tasks[0])
+        assert ran_tasks == ["Nightly Suite"]
+        a_ops["delete_task"](tid)
+        assert tasks == []
+
+        # Cover trigger_task with on_run_task=None and card clicks
+        a_box_bare = ui.column()
+        bare_tasks = [
+            {
+                "id": "b1",
+                "title": "Bare",
+                "schedule": "0 * * * *",
+                "workspace": "default",
+                "enabled": True,
+            }
+        ]
+        a_bare = render_automations_view(a_box_bare, bare_tasks)
+        a_bare["trigger_task"](bare_tasks[0])
+        a_bare["delete_task"]("b1")
+
+        # Inline Liveshare unavailable error branch & Remove action
+        failing_ls = HostContract(_ParityTransport(fail_on={"liveshare/shares/list"}))
+        ls_box = ui.column()
+        await render_liveshare_cards(
+            ls_box,
+            OwnerSharesModel(failing_ls.transport),
+            Principal("owner", "p"),
+            on_remove=liveshare_remove_action,
+        )
+
+        # ShellController navigate("automations"), navigate("liveshare"), OSError workspace
+        ctrl = ShellController(
+            HostContract(_ParityTransport()),
+            Principal("owner", "inline"),
+            session_id="s-inline",
+            projector=EventProjector(),
+        )
+        ctrl.navigate("automations")
+        ctrl.navigate("liveshare")
+        ctrl.navigate("unknown-tab")
+        ctrl.navigate("chat")
+        liveshare_create_action(
+            OwnerSharesModel(HostContract(_ParityTransport()).transport),
+            Principal("owner", "p"),
+        )
+        liveshare_remove_action(
+            OwnerSharesModel(HostContract(_ParityTransport()).transport),
+            Principal("owner", "p"),
+            "s1",
+        )
+
+        def _boom_iterdir(_self: Path) -> Any:
+            raise OSError("unreadable")
+
+        with monkeypatch.context() as mp:
+            mp.setattr(Path, "iterdir", _boom_iterdir)
+            ctrl._sync_autocomplete_sources()
+
+        # Exercise account_rows() error path inside render_plugins_view timer
+        class _FailAccounts(InMemoryMcpAccounts):
+            async def list(self) -> list[Any]:
+                raise RuntimeError("managed MCP accounts are unavailable")
+
+        p_fail_model = PluginsPageModel(
+            PARITY_MARKET, accounts=_FailAccounts(("mcp-notion",))
+        )
+        render_plugins_view(ui.column(), p_fail_model)
+
+        # Exercise SessionEventFeed ValueError branch inside _poll timer
+        class _MissingSessionContract:
+            async def call(self, method: str, params: object) -> Any:
+                raise ValueError("session not found")
+
+        missing_feed = SessionEventFeed(
+            HostContract(_MissingSessionContract()),  # type: ignore[arg-type]
+            Principal("owner", "p"),
+            "missing-sess",
+        )
+        register_pages(
+            PARITY_CONTRACT,
+            principal=Principal("owner", "p"),
+            marketplace=PARITY_MARKET,
+            prefix="/poll-missing",
+            event_feed=missing_feed,
+        )
+
+    await asyncio.sleep(0.55)
+    page_missing = await gui.open("/poll-missing")
+    for el in page_missing.elements.values():
+        if el.__class__.__name__ == "Timer":
+            await el.callback()
