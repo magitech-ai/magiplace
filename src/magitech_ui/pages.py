@@ -10,6 +10,7 @@ from fastapi import Request
 from fastapi.responses import RedirectResponse, Response
 from nicegui import ui
 from nicegui_ai.mth.brand import spark_mark_html
+from nicegui_ai.mth.icons import install_coolicons
 from nicegui_ai.mth.theme import setup_mth_theme
 
 from magitech_ui.auth import WEB_COOKIE_NAME, WebAuth
@@ -145,6 +146,7 @@ def register_pages(
     ui_profile: str | None = None,
 ) -> None:
     """Register the Web frontend routes on the active NiceGUI app."""
+    install_coolicons()
     root = prefix.rstrip("/")
     shared_projection = projector or (
         event_feed.projector if event_feed else EventProjector()
