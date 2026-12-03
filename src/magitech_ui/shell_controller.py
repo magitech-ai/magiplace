@@ -91,6 +91,7 @@ class ShellController:
         self.ingested: int = 0
         self.terminal_id: str | None = None
         self._terminal_seq: int = 0
+        self.permission_options: list[dict[str, Any]] | None = None
         # Pending interactive asks keyed for host settlement: question id →
         # ask callId, and plan-review callId → question id.
         self._pending_questions: dict[str, dict[str, Any]] = {}
@@ -216,6 +217,29 @@ class ShellController:
                 active=True,
                 paused=str(goal.get("phase", "")) == "paused",
             )
+        try:
+            catalog = await self.contract.invoke(
+                self.principal,
+                "permission.catalog",
+                {"sessionId": self.state.active_session_id or self.session_id},
+            )
+        except Exception:
+            catalog = None
+        if isinstance(catalog, dict) and isinstance(catalog.get("options"), list):
+            options = [
+                dict(option)
+                for option in catalog["options"]
+                if isinstance(option, dict)
+            ]
+            if options:
+                self.permission_options = options
+                host_current = catalog.get("current")
+                if isinstance(host_current, str) and host_current:
+                    self.state.permission_preset = str(host_current)
+                self.app.composer.set_permission_presets(
+                    options,
+                    current=self.state.permission_preset,
+                )
         await self.hydrate_pending()
 
     async def load_model_catalog(self) -> list[MthModelOption]:
@@ -792,9 +816,35 @@ class ShellController:
         self.settings.reasoning_effort = effort
 
     def set_permission(self, preset: str) -> None:
-        """Persist default permission preset."""
+        """Settle one live session's permission preset through the host."""
+        previous = self.state.permission_preset
         self.state.permission_preset = preset
         self.settings.default_permission = preset
+        target_session = self.state.active_session_id or self.session_id
+
+        async def _run() -> None:
+            try:
+                result = await self.contract.invoke(
+                    self.principal,
+                    "permission.set",
+                    {"sessionId": target_session, "preset": preset},
+                )
+            except Exception as exc:
+                if self.state.permission_preset == preset:
+                    self.state.permission_preset = previous
+                    self.app.composer.permission_preset = previous
+                ui.notify(f"Failed to set permission preset: {exc}", type="negative")
+                return
+            value = (
+                str(result.get("currentValue", preset))
+                if isinstance(result, dict)
+                else preset
+            )
+            self.state.permission_preset = value
+            self.app.composer.permission_preset = value
+            self.app.composer._render_permission_menu()
+
+        _schedule(_run)
 
     def _handle_workspace_change(self, path: str) -> None:
         """Persist a workspace change from the header chooser and refresh autocomplete."""
