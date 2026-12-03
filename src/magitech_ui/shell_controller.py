@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from nicegui import ui
@@ -20,19 +22,32 @@ from nicegui_ai.mth.state import (
 )
 from nicegui_ai.mth.ui_bundles import MthUiBundle
 
+from magitech_ui.automations import (
+    automations_host_from_transport,
+)
 from magitech_ui.contract import HostContract, Principal
-from magitech_ui.events import EventProjector, SessionEventFeed, UiEvent
+from magitech_ui.events import (
+    EventProjector,
+    SessionEventFeed,
+    UiEvent,
+    project_event,
+)
 from magitech_ui.inline_views import (
     install_component,
     liveshare_remove_action,
     open_create_share_dialog,
-    render_automations_view,
+    render_host_automations_view,
     render_liveshare_cards,
     render_plugins_view,
+    render_schedule_unavailable,
     trigger_account_action,
 )
 from magitech_ui.liveshare import OwnerSharesModel
-from magitech_ui.marketplace import InMemoryMarketplace, Marketplace, PluginsPageModel
+from magitech_ui.marketplace import (
+    Marketplace,
+    PluginsPageModel,
+    host_marketplace_from_transport,
+)
 from magitech_ui.mcp_accounts import McpAccounts
 from magitech_ui.settings_modal import SettingsModal, UiSettingsState
 from magitech_ui.shortcuts_modal import ShortcutsModal, ShortcutsRegistry
@@ -64,14 +79,22 @@ class ShellController:
         self.session_id = session_id
         self.projector = projector
         self.event_feed = event_feed
-        self.marketplace = marketplace or InMemoryMarketplace()
+        # No silent demo marketplace: without a mounted plugin manager the
+        # Plugins page shows its honest host-backed-or-empty state.
+        self.marketplace = marketplace
+        self.plugins_host = host_marketplace_from_transport(contract, principal)
+        self.schedule_host = automations_host_from_transport(contract, principal)
         self.mcp_accounts = mcp_accounts
         self.root = root.rstrip("/")
         self.settings = UiSettingsState()
         self.shortcuts = ShortcutsRegistry()
-        self.automations: list[dict[str, Any]] = []
         self.ingested: int = 0
         self.terminal_id: str | None = None
+        self._terminal_seq: int = 0
+        # Pending interactive asks keyed for host settlement: question id →
+        # ask callId, and plan-review callId → question id.
+        self._pending_questions: dict[str, dict[str, Any]] = {}
+        self._pending_plans: dict[str, dict[str, Any]] = {}
 
         initial_session = MthSession(id=session_id, title=session_id)
         self.state = MthAppState(sessions=[initial_session])
@@ -81,6 +104,7 @@ class ShellController:
             animas_context=animas_context,
             enabled_ui_bundles=enabled_ui_bundles,
             on_send_prompt=self.send_prompt,
+            on_send_with_attachments=self.send_prompt,
             on_abort_turn=self.abort_turn,
             on_run_terminal_command=self.run_terminal_command,
             on_open_settings=self.open_settings,
@@ -146,6 +170,53 @@ class ShellController:
             self.app.ui_bundle_service.register(host_bundle)
             self.app.ui_bundle_service.mount("magitech-ui-host")
         self._sync_autocomplete_sources()
+        _schedule(self._hydrate_startup)
+
+    async def _hydrate_startup(self) -> None:
+        """Load persisted UI settings, host sessions and pending asks."""
+        try:
+            stored = await self.contract.invoke(
+                self.principal, "settings.get", {"key": "ui.preferences"}
+            )
+        except Exception:
+            stored = None
+        if isinstance(stored, dict) and isinstance(stored.get("value"), dict):
+            self.settings = UiSettingsState.from_dict(stored["value"])
+            self.apply_settings(self.settings)
+        try:
+            listed = await self.contract.invoke(self.principal, "session.list")
+        except Exception:
+            listed = None
+        if isinstance(listed, dict):
+            sessions = [
+                MthSession(id=str(row), title=str(row))
+                for row in listed.get("sessions", [])
+                if isinstance(row, str) and row
+            ]
+            if sessions:
+                current = self.state.active_session_id or self.session_id
+                if all(s.id != current for s in sessions):
+                    sessions.insert(0, MthSession(id=current, title=current))
+                self.state.sessions[:] = sessions
+                self.app.session_drawer._render_sessions()
+        try:
+            current_goal = await self.contract.invoke(
+                self.principal,
+                "goal.get",
+                {"sessionId": self.state.active_session_id or self.session_id},
+            )
+        except Exception:
+            current_goal = None
+        if isinstance(current_goal, dict) and isinstance(
+            current_goal.get("goal"), dict
+        ):
+            goal = current_goal["goal"]
+            self.state.goal = MthGoalState(
+                objective=str(goal.get("objective", "")),
+                active=True,
+                paused=str(goal.get("phase", "")) == "paused",
+            )
+        await self.hydrate_pending()
 
     async def load_model_catalog(self) -> list[MthModelOption]:
         """Populate the composer picker from the host's mounted provider routes.
@@ -221,26 +292,62 @@ class ShellController:
     def ingest_new_events(self) -> list[UiEvent]:
         """Feed newly projected events from EventProjector into MthApp."""
         new_events = self.projector.events[self.ingested :]
-        for event in new_events:
-            self.app.apply_ui_event(event.kind, event.payload, event.raw)
-            self.ingested += 1
+        self._deliver(new_events)
+        self.ingested += len(new_events)
         return new_events
 
-    def send_prompt(self, text: str) -> None:
+    def _deliver(self, events: list[UiEvent]) -> None:
+        """Track pending interactive asks, then apply each event to MthApp."""
+        for event in events:
+            self._track_pending(event)
+            self.app.apply_ui_event(event.kind, event.payload, event.raw)
+
+    def _track_pending(self, event: UiEvent) -> None:
+        if event.kind == "user-question":
+            question_id = str(event.payload.get("questionId", ""))
+            if question_id:
+                self._pending_questions[question_id] = {
+                    "callId": str(event.payload.get("callId", ""))
+                }
+        elif event.kind == "plan-review":
+            call_id = str(event.payload.get("callId", ""))
+            if call_id:
+                self._pending_plans[call_id] = {
+                    "questionId": str(event.payload.get("questionId", "plan-review"))
+                }
+        elif event.kind == "turn-end":
+            # Asks never survive their turn: drop stale tracking entries.
+            self._pending_questions.clear()
+            self._pending_plans.clear()
+
+    def _selected_model_option(self) -> MthModelOption | None:
+        current = self.state.current_model
+        return next(
+            (option for option in self.state.available_models if option.id == current),
+            None,
+        )
+
+    def send_prompt(
+        self, text: str, attachments: list[dict[str, Any]] | None = None
+    ) -> None:
         """Send a prompt for the active session through HostContract."""
         target_session = self.state.active_session_id or self.session_id
+        params: dict[str, Any] = {
+            "sessionId": target_session,
+            "text": text,
+            "model": self.state.current_model,
+        }
+        option = self._selected_model_option()
+        if option is not None and option.provider:
+            params["provider"] = option.provider
+        if self.state.reasoning_effort:
+            params["effort"] = self.state.reasoning_effort
+        if attachments:
+            params["images"] = attachments
 
         async def _run() -> None:
             try:
-                await self.contract.invoke(
-                    self.principal,
-                    "session.prompt",
-                    {
-                        "sessionId": target_session,
-                        "text": text,
-                        "model": self.state.current_model,
-                    },
-                )
+                await self.contract.invoke(self.principal, "session.prompt", params)
             except Exception as exc:
                 self.app.composer.set_running(False)
                 self.app.timeline.stop_running_tail()
@@ -249,10 +356,34 @@ class ShellController:
         _schedule(_run)
 
     def select_session(self, session_id: str) -> None:
-        """Switch active session id and rebind the live event feed."""
+        """Switch active session id, rebind the live feed, and replay history."""
         self.session_id = session_id
         if self.event_feed is not None:
             self.event_feed.switch_session(session_id)
+        _schedule(self._replay_history)
+
+    async def _replay_history(self) -> None:
+        """Replay the selected session's committed log into the timeline."""
+        try:
+            result = await self.contract.invoke(
+                self.principal,
+                "session.history",
+                {"sessionId": self.session_id, "limit": 500},
+            )
+        except Exception:
+            return
+        events = result.get("events", []) if isinstance(result, dict) else []
+        for row in events:
+            if not isinstance(row, dict):
+                continue
+            projected = self.projector.feed(
+                SimpleNamespace(
+                    type=row.get("type", "raw"),
+                    payload=row.get("payload", {}),
+                    seq=row.get("seq", 0),
+                )
+            )
+            self._deliver(projected)
 
     def abort_turn(self) -> None:
         """Cancel the active turn through the host session controller."""
@@ -281,25 +412,171 @@ class ShellController:
         self._persist_setting("ui.last_feedback", {"turnId": turn_id, "rating": rating})
 
     def update_goal(self, goal: MthGoalState) -> None:
-        """Record autonomous goal updates."""
+        """Route autonomous goal changes to the harness goal service."""
         self.state.goal = goal
-        self._persist_setting(
-            "ui.active_goal",
-            {"objective": goal.objective, "active": goal.active, "paused": goal.paused},
-        )
+        target_session = self.state.active_session_id or self.session_id
+        params: dict[str, Any] | None = None
+        if not goal.active or not goal.objective.strip():
+            params = {"sessionId": target_session, "action": "clear"}
+        else:
+            params = {"sessionId": target_session, "objective": goal.objective.strip()}
+            if goal.paused:
+                params["paused"] = True
+
+        async def _run() -> None:
+            try:
+                await self.contract.invoke(self.principal, "goal.apply", params)
+            except Exception as exc:
+                ui.notify(f"Failed to update goal: {exc}", type="negative")
+
+        _schedule(_run)
 
     def handle_approval_decision(self, call_id: str, decision: str) -> None:
-        """Surface approval/plan review settlement to host."""
+        """Settle a pending approval or plan review through the host bridge."""
         self.app.composer.clear_approval()
-        ui.notify(f"Decision for {call_id}: {decision}", type="positive")
+        if decision in ("approve", "request_changes"):
+            self._settle_plan_review(call_id, decision)
+            return
+        outcome = {
+            "allow": "allowed-once",
+            "allow_session": "allowed-once",
+            "reject": "rejected",
+        }.get(decision)
+        if outcome is None:
+            ui.notify(f"Unsupported decision: {decision}", type="negative")
+            return
+
+        async def _run() -> None:
+            try:
+                await self.contract.invoke(
+                    self.principal,
+                    "approval.decide",
+                    {"requestId": call_id, "outcome": outcome},
+                )
+            except Exception as exc:
+                ui.notify(f"Failed to record decision: {exc}", type="negative")
+
+        _schedule(_run)
+
+    def _settle_plan_review(self, call_id: str, decision: str) -> None:
+        """Answer the plan-review question: approve, or request changes."""
+        plan = self._pending_plans.get(call_id)
+        if plan is None:
+            ui.notify("The plan review is no longer pending", type="warning")
+            return
+        if decision == "approve":
+            self._answer_plan_question(
+                call_id, [{"id": plan["questionId"], "selected": ["Approve"]}]
+            )
+            self._pending_plans.pop(call_id, None)
+            return
+
+        def _submit(text: str) -> None:
+            self._pending_plans.pop(call_id, None)
+            self._answer_plan_question(
+                call_id, [{"id": plan["questionId"], "selected": [], "custom": text}]
+            )
+
+        with (
+            ui.dialog() as dialog,
+            ui.card().classes("w-[420px] mth-elevated p-4 gap-2"),
+        ):
+            ui.label("Request changes").classes("text-sm font-semibold mth-ink-primary")
+            feedback = (
+                ui.textarea(label="What should change?")
+                .props("outlined dense")
+                .classes("w-full")
+            )
+            with ui.row().classes("w-full justify-end gap-2 pt-1"):
+                ui.button("Cancel", on_click=dialog.close).props(
+                    "dense flat no-caps size=sm"
+                ).classes("mth-ink-muted")
+
+                def _send_feedback() -> None:
+                    dialog.close()
+                    _submit(str(feedback.value or "").strip())
+
+                ui.button(
+                    "Send",
+                    on_click=_send_feedback,
+                ).props("dense unelevated no-caps size=sm").classes("mth-btn-accent")
+        dialog.open()
+
+    def _answer_plan_question(
+        self, call_id: str, answers: list[dict[str, Any]]
+    ) -> None:
+        async def _run() -> None:
+            try:
+                await self.contract.invoke(
+                    self.principal,
+                    "question.answer",
+                    {"callId": call_id, "answers": answers},
+                )
+            except Exception as exc:
+                ui.notify(f"Failed to settle plan review: {exc}", type="negative")
+
+        _schedule(_run)
 
     def handle_question_answer(self, payload: dict[str, Any]) -> None:
-        """Send user question answer back into the active session."""
-        custom = str(payload.get("custom", "")).strip()
-        selected = payload.get("selected") or []
-        parts = [str(s) for s in selected] + ([custom] if custom else [])
-        if parts:
-            self.send_prompt(" / ".join(parts))
+        """Settle the pending user question through the host bridge."""
+        question_id = str(payload.get("questionId", ""))
+        pending = self._pending_questions.get(question_id)
+        self._pending_questions.pop(question_id, None)
+        if pending is None:
+            ui.notify("The question is no longer pending", type="warning")
+            return
+
+        async def _run() -> None:
+            try:
+                if payload.get("skipped"):
+                    await self.contract.invoke(
+                        self.principal,
+                        "question.answer",
+                        {"callId": pending["callId"], "cancelled": True},
+                    )
+                else:
+                    selected = [str(s) for s in (payload.get("selected") or [])]
+                    answer: dict[str, Any] = {
+                        "id": question_id,
+                        "selected": selected,
+                    }
+                    custom = str(payload.get("custom", "")).strip()
+                    if custom:
+                        answer["custom"] = custom
+                    await self.contract.invoke(
+                        self.principal,
+                        "question.answer",
+                        {"callId": pending["callId"], "answers": [answer]},
+                    )
+            except Exception as exc:
+                ui.notify(f"Failed to send answer: {exc}", type="negative")
+
+        _schedule(_run)
+
+    async def hydrate_pending(self) -> None:
+        """Re-show approvals and questions that are still open host-side."""
+        try:
+            result = await self.contract.invoke(
+                self.principal,
+                "interactions.list",
+                {"sessionId": self.session_id},
+            )
+        except Exception:
+            return
+        if not isinstance(result, dict):
+            return
+        events: list[UiEvent] = []
+        for row in result.get("approvals", []):
+            events.extend(
+                project_event(
+                    SimpleNamespace(type="approval/asked", payload=row, seq=0)
+                )
+            )
+        for row in result.get("questions", []):
+            events.extend(
+                project_event(SimpleNamespace(type="user/question", payload=row, seq=0))
+            )
+        self._deliver(events)
 
     def interrupt_terminal(self) -> None:
         """Send Ctrl+C to the active host terminal session."""
@@ -360,18 +637,18 @@ class ShellController:
         _schedule(_run)
 
     def new_session(self, _workspace: str = "default") -> None:
-        """Create a backing harness session via HostContract."""
-        created_id = self.state.active_session_id or self.session_id
+        """Start a fresh session: the host materializes it on first prompt.
 
-        async def _run() -> None:
-            try:
-                await self.contract.invoke(
-                    self.principal, "session.create", {"sessionId": created_id}
-                )
-            except Exception as exc:
-                ui.notify(str(exc), type="negative")
-
-        _schedule(_run)
+        Pre-creating the session live would claim its persistence write
+        handle, so the first ``session.prompt`` creates it instead.
+        """
+        session_id = uuid.uuid4().hex
+        self.state.sessions.append(MthSession(id=session_id, title=session_id))
+        self.state.active_session_id = session_id
+        self.session_id = session_id
+        if self.event_feed is not None:
+            self.event_feed.switch_session(session_id)
+        self.app.session_drawer._render_sessions()
 
     def fork_session(self, session_id: str) -> None:
         """Fork a harness session via HostContract."""
@@ -412,29 +689,59 @@ class ShellController:
                     )
                     if isinstance(opened, dict) and opened.get("terminalId"):
                         self.terminal_id = str(opened["terminalId"])
-                if self.terminal_id is not None:
-                    await self.contract.invoke(
-                        self.principal,
-                        "terminal.write",
-                        {"terminalId": self.terminal_id, "data": f"{command}\n"},
-                    )
-                    read = await self.contract.invoke(
-                        self.principal,
-                        "terminal.read",
-                        {"terminalId": self.terminal_id},
-                    )
-                    output = (
-                        str(read.get("output", "")) if isinstance(read, dict) else ""
-                    )
-                    self.app.inspector_drawer.terminal.append_output(command, output, 0)
-                else:
+                        self._terminal_seq = 0
+                if self.terminal_id is None:
                     self.app.inspector_drawer.terminal.append_output(
                         command, "Terminal session opened.", 0
                     )
+                    return
+                await self.contract.invoke(
+                    self.principal,
+                    "terminal.write",
+                    {"terminalId": self.terminal_id, "data": f"{command}\n"},
+                )
+                await self._read_terminal()
             except Exception as exc:
                 self.app.inspector_drawer.terminal.append_output(command, str(exc), 1)
 
         _schedule(_run)
+
+    async def _read_terminal(self) -> None:
+        """Pull the incremental screen after the last consumed sequence."""
+        read = await self.contract.invoke(
+            self.principal,
+            "terminal.read",
+            {"terminalId": self.terminal_id, "sinceSeq": self._terminal_seq},
+        )
+        screen = str(read.get("screen", "")) if isinstance(read, dict) else ""
+        seq = (
+            int(read.get("seq", self._terminal_seq))
+            if isinstance(read, dict)
+            else self._terminal_seq
+        )
+        if screen:
+            self.app.inspector_drawer.terminal.append_output("", screen, 0)
+        self._terminal_seq = max(self._terminal_seq, seq)
+
+    def start_terminal_stream(self) -> None:
+        """Poll the host terminal for incremental output once per second."""
+        ui.timer(1.0, self._poll_terminal)
+
+    async def _poll_terminal(self) -> None:
+        if self.terminal_id is None:
+            return
+        try:
+            await self._read_terminal()
+        except Exception:
+            try:
+                await self.contract.invoke(
+                    self.principal,
+                    "terminal.reconnect",
+                    {"terminalId": self.terminal_id},
+                )
+                await self._read_terminal()
+            except Exception:
+                return
 
     def refresh_jobs(self) -> None:
         """Fetch live background jobs through HostContract."""
@@ -563,7 +870,9 @@ class ShellController:
             self.app.set_shell_view("conversation")
             return
         if target == "plugins":
-            model = PluginsPageModel(self.marketplace, accounts=self.mcp_accounts)
+            model = PluginsPageModel(
+                self.marketplace, accounts=self.mcp_accounts, host=self.plugins_host
+            )
 
             def _render_plugins_box(box: ui.column) -> None:
                 render_plugins_view(
@@ -578,29 +887,19 @@ class ShellController:
             self.app.set_shell_view("plugins", _render_plugins_box)
             return
         if target == "automations":
+            schedule_host = self.schedule_host
+            if schedule_host is None:
 
-            def _run_automation(task: dict[str, Any]) -> None:
-                self.app.set_shell_view("conversation")
-                prompt_text = str(task.get("prompt") or "").strip()
-                msg = (
-                    f"[Automation: {task['title']}] {prompt_text}"
-                    if prompt_text
-                    else f"[Automation: {task['title']}] Run scheduled task"
-                )
-                self.send_prompt(msg)
+                def _render_unavailable(box: ui.column) -> None:
+                    render_schedule_unavailable(box)
 
-            def _render_automations_box(box: ui.column) -> None:
-                render_automations_view(
-                    box,
-                    self.automations,
-                    workspace_default=self.state.workspace_root,
-                    on_run_task=_run_automation,
-                    on_persist=lambda items: self._persist_setting(
-                        "ui.automations", items
-                    ),
-                )
+                self.app.set_shell_view("automations", _render_unavailable)
+                return
 
-            self.app.set_shell_view("automations", _render_automations_box)
+            def _render_host_automations(box: ui.column) -> None:
+                render_host_automations_view(box, schedule_host)
+
+            self.app.set_shell_view("automations", _render_host_automations)
             return
         if target == "liveshare":
             shares_model = OwnerSharesModel(self.contract.transport)

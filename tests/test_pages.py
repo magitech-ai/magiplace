@@ -319,7 +319,10 @@ async def test_shell_consumes_projection(gui: User) -> None:
         if element.__class__.__name__ == "Timer"
     ]
     assert timers
-    await timers[0].callback()
+    # The page now owns several timers (hydration, terminal stream, poll);
+    # drive all of them once so the poll ingest runs regardless of order.
+    for timer in timers:
+        await timer.callback()
     labels = [
         element.text
         for element in page.elements.values()

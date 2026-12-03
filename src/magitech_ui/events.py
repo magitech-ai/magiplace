@@ -68,41 +68,65 @@ def project_event(event: Any) -> list[UiEvent]:
         ]
     if kind == "turn/end":
         return [UiEvent("turn-end", {"reason": payload.get("reason")}, raw)]
-    if kind == "approval/request":
+    if kind == "approval/asked":
         return [
             UiEvent(
                 "approval-request",
                 {
-                    "callId": str(payload.get("callId", payload.get("call_id", ""))),
-                    "name": str(payload.get("name", "tool")),
+                    "requestId": str(payload.get("id", "")),
+                    "callId": str(payload.get("callId", "")),
+                    "name": str(payload.get("toolName", "tool")),
                     "reason": str(payload.get("reason", "")),
-                    "command": str(payload.get("command", "")),
-                    "digest": str(payload.get("digest", "")),
+                    "command": "",
+                    "digest": "",
                 },
                 raw,
             )
         ]
-    if kind == "question/ask":
+    if kind == "approval/decided":
+        return [
+            UiEvent(
+                "approval-decided",
+                {
+                    "requestId": str(payload.get("id", "")),
+                    "outcome": str(payload.get("outcome", "")),
+                },
+                raw,
+            )
+        ]
+    if kind == "user/question":
+        questions = payload.get("questions", [])
+        first = questions[0] if isinstance(questions, list) and questions else {}
+        if not isinstance(first, dict):
+            first = {}
+        intent = first.get("intent")
+        is_plan = isinstance(intent, dict) and intent.get("kind") == "plan-review"
+        if is_plan:
+            return [
+                UiEvent(
+                    "plan-review",
+                    {
+                        "callId": str(payload.get("callId", "")),
+                        "questionId": str(first.get("id", "plan-review")),
+                        "title": str(first.get("header", "Execution Plan")),
+                        "summary": str(first.get("detail", first.get("question", ""))),
+                    },
+                    raw,
+                )
+            ]
+        options = first.get("options", [])
+        labels = [
+            str(option.get("label", "")) if isinstance(option, dict) else str(option)
+            for option in (options if isinstance(options, list) else [])
+        ]
         return [
             UiEvent(
                 "user-question",
                 {
-                    "questionId": str(
-                        payload.get("questionId", payload.get("question_id", ""))
-                    ),
-                    "question": str(payload.get("question", "")),
-                    "options": payload.get("options", []),
-                },
-                raw,
-            )
-        ]
-    if kind == "plan/review":
-        return [
-            UiEvent(
-                "plan-review",
-                {
-                    "title": str(payload.get("title", "Execution Plan")),
-                    "summary": str(payload.get("summary", "")),
+                    "callId": str(payload.get("callId", "")),
+                    "questionId": str(first.get("id", "")),
+                    "question": str(first.get("question", "")),
+                    "options": labels,
                 },
                 raw,
             )

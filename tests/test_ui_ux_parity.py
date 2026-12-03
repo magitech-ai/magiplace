@@ -316,7 +316,9 @@ async def test_shell_controller_full_lifecycle(gui: User) -> None:
     called_methods = [m for m, _ in transport.calls]
     assert "session_prompt" in called_methods
     assert "session_cancel" in called_methods
-    assert "session_create" in called_methods
+    # Sessions materialize on first prompt; selection replays the log.
+    assert "session/history" in called_methods
+    assert "session_create" not in called_methods
     assert "session/fork" in called_methods
     assert "session_close" in called_methods
     assert "terminal_open" in called_methods
@@ -566,9 +568,10 @@ async def test_settings_extensions_and_inline_views(
     from magitech_ui.inline_views import (
         liveshare_create_action,
         liveshare_remove_action,
-        render_automations_view,
+        render_host_automations_view,
         render_liveshare_cards,
         render_plugins_view,
+        render_schedule_unavailable,
     )
     from magitech_ui.liveshare import OwnerSharesModel
     from magitech_ui.marketplace import PluginsPageModel
@@ -647,51 +650,15 @@ async def test_settings_extensions_and_inline_views(
                     if listener.type == "input":
                         listener.handler(None)
 
-        # Inline Automations view: empty -> create -> toggle -> run -> delete
-        tasks: list[dict[str, Any]] = []
-        ran_tasks: list[str] = []
+        # Inline host-backed Automations view: refresh failure + empty render
         a_box = ui.column()
-        a_ops = render_automations_view(
-            a_box, tasks, on_run_task=lambda t: ran_tasks.append(str(t["title"]))
-        )
-        a_ops["open_new_task"]()
-        # Blank submit creates nothing
-        gui.find("Create task").click()
-        assert tasks == []
-        # Valid submit creates task
-        a_ops["open_new_task"]()
-        for el in gui.find(ui.input).elements:
-            if el.props.get("placeholder", "").startswith("Task title"):
-                el.set_value("Nightly Suite")
-        gui.find("Create task").click()
-        assert len(tasks) == 1
-        tid = tasks[0]["id"]
-        a_ops["toggle_task"](tid, False)
-        a_ops["toggle_task"]("nonexistent", True)
-        assert tasks[0]["enabled"] is False
-        # Exercise switch / Run now in DOM
-        for el in a_box.descendants():
-            if el.__class__.__name__ == "Switch":
-                el.set_value(True)
-        a_ops["trigger_task"](tasks[0])
-        assert ran_tasks == ["Nightly Suite"]
-        a_ops["delete_task"](tid)
-        assert tasks == []
+        render_schedule_unavailable(a_box)
+        from magitech_ui.automations import AutomationsHost
 
-        # Cover trigger_task with on_run_task=None and card clicks
-        a_box_bare = ui.column()
-        bare_tasks = [
-            {
-                "id": "b1",
-                "title": "Bare",
-                "schedule": "0 * * * *",
-                "workspace": "default",
-                "enabled": True,
-            }
-        ]
-        a_bare = render_automations_view(a_box_bare, bare_tasks)
-        a_bare["trigger_task"](bare_tasks[0])
-        a_bare["delete_task"]("b1")
+        failing_schedule = HostContract(_ParityTransport(fail_on={"schedule/list"}))
+        a_model = AutomationsHost(failing_schedule, Principal("owner", "p"))
+        await render_host_automations_view(a_box, a_model).get("refresh")()
+        assert a_model.tasks is None
 
         # Inline Liveshare unavailable error branch & Remove action
         failing_ls = HostContract(_ParityTransport(fail_on={"liveshare/shares/list"}))
