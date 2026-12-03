@@ -142,15 +142,27 @@ def register_pages(
     event_feed: SessionEventFeed | None = None,
     viewer_client: ViewerRelayClient | None = None,
     web_auth: WebAuth | None = None,
+    ui_profile: str | None = None,
 ) -> None:
     """Register the Web frontend routes on the active NiceGUI app."""
     root = prefix.rstrip("/")
     shared_projection = projector or (
         event_feed.projector if event_feed else EventProjector()
     )
+    enabled_ui_bundles: tuple[str, ...] = ("mth-base-ui", "magitech-ui-host")
+    if ui_profile:
+        from magitech_harness.profiles.launcher import (
+            read_components,
+        )
+
+        enabled_ui_bundles = (
+            "mth-base-ui",
+            "magitech-ui-host",
+            *read_components(ui_profile),
+        )
 
     @ui.page(root or "/")
-    def _shell(request: Request) -> Response | None:
+    async def _shell(request: Request) -> Response | None:
         auth_response = _check_web_auth(request, web_auth, root or "/")
         if auth_response is not None:
             return auth_response
@@ -161,14 +173,18 @@ def register_pages(
             projector=shared_projection,
             marketplace=marketplace,
             mcp_accounts=mcp_accounts,
+            event_feed=event_feed,
             root=root,
+            enabled_ui_bundles=enabled_ui_bundles,
         )
+        await controller.load_model_catalog()
         ui.keyboard(
             on_key=lambda e: (
                 controller.handle_key(
                     e.key.name,
                     ctrl=bool(e.modifiers.ctrl or e.modifiers.meta),
                     shift=bool(e.modifiers.shift),
+                    alt=bool(getattr(e.modifiers, "alt", False)),
                 )
                 if e.action.keydown
                 else None

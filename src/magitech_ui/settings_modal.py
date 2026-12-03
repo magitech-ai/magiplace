@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from nicegui import ui
+from nicegui_ai.mth.state import MthModelOption
 
 APPEARANCE_MODES = ("light", "dark", "system")
 PERMISSION_PRESETS = ("auto", "workspace-write", "read-only", "full-access")
@@ -28,12 +29,6 @@ BUILTIN_PLUGINS: tuple[tuple[str, str], ...] = (
     ("Web Search", "Live documentation lookup and URL retrieval"),
     ("Automation Scheduler", "Recurring cron tasks anchored to a workspace"),
     ("MCP Bridge", "Connect external tools via Model Context Protocol"),
-)
-PROVIDER_SUMMARIES: tuple[tuple[str, str, str], ...] = (
-    ("Anthropic", "Claude Sonnet / Opus", "Connected"),
-    ("OpenAI", "GPT-4o / o-series", "Connected"),
-    ("DeepSeek", "Chat / Reasoner", "Configured"),
-    ("Ollama", "Local models", "Local"),
 )
 
 
@@ -72,19 +67,14 @@ class SettingsModal(ui.dialog):
         self,
         settings: UiSettingsState,
         *,
-        available_models: list[str] | None = None,
+        available_models: list[MthModelOption] | None = None,
         on_apply: Callable[[UiSettingsState], Any] | None = None,
         on_open_shortcuts: Callable[[], Any] | None = None,
         on_open_config: Callable[[], Any] | None = None,
     ) -> None:
         super().__init__()
         self.settings = settings
-        self.available_models = available_models or [
-            "default-chat",
-            "reasoner-pro",
-            "gpt-4o",
-            "claude-3-5-sonnet",
-        ]
+        self.available_models: list[MthModelOption] = list(available_models or [])
         self.on_apply = on_apply
         self.on_open_shortcuts = on_open_shortcuts
         self.on_open_config = on_open_config
@@ -325,12 +315,25 @@ class SettingsModal(ui.dialog):
                 ui.label("Default Model & Reasoning").classes(
                     "text-xs font-semibold mth-ink-primary"
                 )
-                self._select_row(
-                    "Default model",
-                    self.available_models,
-                    self.settings.default_model,
-                    lambda v: self._set_field("default_model", v),
-                )
+                if self.available_models:
+                    model_options = {
+                        opt.id: opt.label() for opt in self.available_models
+                    }
+                    selected_id = (
+                        self.settings.default_model
+                        if self.settings.default_model in model_options
+                        else self.available_models[0].id
+                    )
+                    self._select_row(
+                        "Default model",
+                        model_options,
+                        selected_id,
+                        lambda v: self._set_field("default_model", v),
+                    )
+                else:
+                    ui.label("No model providers configured").classes(
+                        "text-xs mth-ink-muted"
+                    )
                 self._select_row(
                     "Reasoning effort",
                     ["low", "medium", "high"],
@@ -341,19 +344,45 @@ class SettingsModal(ui.dialog):
             ui.label("Configured Providers").classes(
                 "text-xs font-semibold mth-ink-primary pt-1"
             )
-            with ui.row().classes("w-full grid grid-cols-2 gap-3"):
-                for provider, family, status in PROVIDER_SUMMARIES:
-                    with ui.card().classes(
-                        "mth-recessed rounded-2xl p-3 gap-1 shadow-none"
-                    ):
-                        with ui.row().classes("w-full items-center justify-between"):
-                            ui.label(provider).classes(
-                                "text-xs font-semibold mth-ink-primary"
+            grouped: dict[str, list[MthModelOption]] = {}
+            for opt in self.available_models:
+                grouped.setdefault(opt.provider, []).append(opt)
+            if grouped:
+                with ui.row().classes("w-full grid grid-cols-2 gap-3"):
+                    for route, models in grouped.items():
+                        display = models[0].provider_name or route
+                        preview = ", ".join(m.label() for m in models[:2])
+                        if len(models) > 2:
+                            preview = f"{preview} (+{len(models) - 2} more)"
+                        with ui.card().classes(
+                            "mth-recessed rounded-2xl p-3 gap-1 shadow-none"
+                        ):
+                            with ui.row().classes(
+                                "w-full items-center justify-between"
+                            ):
+                                ui.label(display).classes(
+                                    "text-xs font-semibold mth-ink-primary"
+                                )
+                                count = len(models)
+                                ui.label(
+                                    f"{count} model"
+                                    if count == 1
+                                    else f"{count} models"
+                                ).classes("text-[10px] mth-font-mono mth-ink-pass")
+                            ui.label(preview).classes(
+                                "text-[11px] mth-ink-secondary truncate"
                             )
-                            ui.label(status).classes(
-                                "text-[10px] mth-font-mono mth-ink-pass"
-                            )
-                        ui.label(family).classes("text-[11px] mth-ink-secondary")
+            else:
+                with ui.card().classes(
+                    "w-full mth-recessed rounded-2xl p-3.5 gap-1 shadow-none"
+                ):
+                    ui.label("No model providers configured").classes(
+                        "text-xs font-semibold mth-ink-primary"
+                    )
+                    ui.label(
+                        "Configure a provider API key (e.g. OPENROUTER_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY) "
+                        "or install a local provider component."
+                    ).classes("text-[11px] mth-ink-secondary")
 
     def _render_presets(self) -> None:
         all_presets = list(AGENT_PRESETS) + [
@@ -532,7 +561,7 @@ class SettingsModal(ui.dialog):
     def _select_row(
         self,
         label: str,
-        options: list[str],
+        options: list[str] | dict[str, str],
         value: str,
         on_change: Callable[[str], None],
     ) -> None:

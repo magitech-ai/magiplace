@@ -79,31 +79,113 @@ def trigger_account_action(model: PluginsPageModel, action: str, server: str) ->
     ui.timer(0.01, _run, once=True)
 
 
-def liveshare_create_action(model: OwnerSharesModel, principal: Principal) -> None:
+def liveshare_create_action(
+    model: OwnerSharesModel,
+    principal: Principal,
+    *,
+    payload: dict[str, Any] | None = None,
+    on_done: Callable[[], Any] | None = None,
+) -> None:
     """Schedule creating a new owner liveshare session."""
+    req = payload or {
+        "session_title": "New Share",
+        "session_ids": ["web-session"],
+        "access_mode": "open",
+        "session_mode": "view",
+        "allows_fork": False,
+    }
 
     async def _run() -> None:
         try:
-            result = await model.create(
-                principal.as_dict(),
-                {
-                    "session_title": "New Share",
-                    "session_ids": ["web-session"],
-                    "access_mode": "open",
-                    "session_mode": "view",
-                    "allows_fork": False,
-                },
-            )
+            result = await model.create(principal.as_dict(), req)
         except Exception as exc:
             ui.notify(str(exc), type="negative")
         else:
             ui.notify(f"created {result.get('shareId', '?')}", type="positive")
+            if on_done is not None:
+                on_done()
 
     ui.timer(0.01, _run, once=True)
 
 
+def open_create_share_dialog(
+    model: OwnerSharesModel,
+    principal: Principal,
+    *,
+    default_session_id: str = "web-session",
+    on_done: Callable[[], Any] | None = None,
+) -> ui.dialog:
+    """Open DSH-parity Create Liveshare dialog with title, access, tier, and fork options."""
+    with (
+        ui.dialog() as dlg,
+        ui.card().classes("mth-elevated rounded-2xl p-5 w-[440px] max-w-[92vw] gap-3"),
+    ):
+        with ui.row().classes("w-full items-center justify-between"):
+            ui.label("Create Liveshare").classes(
+                "text-sm font-semibold mth-ink-primary"
+            )
+            ui.button(icon="close", on_click=dlg.close).props(
+                "dense flat round size=xs"
+            ).classes("mth-ink-muted")
+        title_in = (
+            ui.input(value="Shared Session", placeholder="Share title")
+            .props("dense outlined autofocus")
+            .classes("w-full text-xs")
+        )
+        sess_in = (
+            ui.input(
+                value=default_session_id, placeholder="Session IDs (comma-separated)"
+            )
+            .props("dense outlined")
+            .classes("w-full text-xs mth-font-mono")
+        )
+        access_sel = (
+            ui.select(options=["open", "authenticated"], value="open", label="Access")
+            .props("dense outlined")
+            .classes("w-full text-xs")
+        )
+        mode_sel = (
+            ui.select(options=["view", "interactive"], value="view", label="Tier")
+            .props("dense outlined")
+            .classes("w-full text-xs")
+        )
+        fork_sw = ui.switch("Allow viewers to fork", value=False).props(
+            "dense color=deep-orange"
+        )
+
+        def _submit() -> None:
+            ids = [s.strip() for s in str(sess_in.value or "").split(",") if s.strip()]
+            dlg.close()
+            liveshare_create_action(
+                model,
+                principal,
+                payload={
+                    "session_title": str(title_in.value or "Shared Session").strip(),
+                    "session_ids": ids or [default_session_id],
+                    "access_mode": str(access_sel.value or "open"),
+                    "session_mode": str(mode_sel.value or "view"),
+                    "allows_fork": bool(fork_sw.value),
+                },
+                on_done=on_done,
+            )
+
+        with ui.row().classes("w-full justify-end gap-2 pt-1"):
+            ui.button("Cancel", on_click=dlg.close).props(
+                "dense flat no-caps size=sm"
+            ).classes("mth-ink-secondary")
+            ui.button("Publish Share", on_click=_submit).props(
+                "dense unelevated no-caps size=sm"
+            ).classes("mth-btn-accent px-4")
+    dlg.open()
+    return dlg
+
+
 def liveshare_remove_action(
-    model: OwnerSharesModel, principal: Principal, share_id: str
+    model: OwnerSharesModel,
+    principal: Principal,
+    share_id: str,
+    *,
+    on_done: Callable[[], Any] | None = None,
 ) -> None:
     """Schedule removing an existing owner liveshare session."""
 
@@ -114,6 +196,8 @@ def liveshare_remove_action(
             ui.notify(str(exc), type="negative")
         else:
             ui.notify(f"removed {share_id}", type="positive")
+            if on_done is not None:
+                on_done()
 
     ui.timer(0.01, _run, once=True)
 
@@ -364,11 +448,16 @@ def render_plugins_view(
                                     "mth-font-mono text-[11px] mth-ink-pass mth-recessed px-2.5 py-1 rounded-lg"
                                 )
                             else:
+
+                                def _install_and_refresh(
+                                    cid: str = str(row["id"]),
+                                ) -> None:
+                                    on_install(model, cid)
+                                    _render_plugins()
+
                                 ui.button(
                                     "Install",
-                                    on_click=lambda component_id=str(row["id"]): (
-                                        on_install(model, component_id)
-                                    ),
+                                    on_click=_install_and_refresh,
                                 ).props("dense unelevated no-caps size=sm").classes(
                                     "mth-btn-accent px-4 text-xs"
                                 )
@@ -474,78 +563,143 @@ def render_plugins_view(
     }
 
 
+SCHEDULE_PRESETS: dict[str, str] = {
+    "Weekdays 09:00": "0 9 * * 1-5",
+    "Daily 09:00": "0 9 * * *",
+    "Hourly": "0 * * * *",
+    "Weekly Mon 09:00": "0 9 * * 1",
+    "Custom cron": "",
+}
+
+
 def render_automations_view(
     container: ui.column,
     tasks: list[dict[str, Any]],
     *,
     workspace_default: str = "default",
     on_run_task: Callable[[dict[str, Any]], Any] | None = None,
+    on_persist: Callable[[list[dict[str, Any]]], Any] | None = None,
 ) -> dict[str, Any]:
     """Render DSH-parity Automation tasks management view inside *container*."""
     with container:
         root_col = ui.column().classes("w-full max-w-4xl mx-auto gap-5 pb-10")
 
-    def _open_new_task_dialog() -> None:
+    def _notify_persist() -> None:
+        if on_persist is not None:
+            on_persist(list(tasks))
+
+    def _open_new_task_dialog(existing: dict[str, Any] | None = None) -> None:
         with (
             ui.dialog() as dlg,
             ui.card().classes(
-                "mth-elevated rounded-2xl p-5 w-[440px] max-w-[92vw] gap-3"
+                "mth-elevated rounded-2xl p-5 w-[460px] max-w-[92vw] gap-3"
             ),
         ):
             with ui.row().classes("w-full items-center justify-between"):
-                ui.label("New automation task").classes(
-                    "text-sm font-semibold mth-ink-primary"
-                )
+                ui.label(
+                    "Edit automation task" if existing else "New automation task"
+                ).classes("text-sm font-semibold mth-ink-primary")
                 ui.button(icon="close", on_click=dlg.close).props(
                     "dense flat round size=xs"
                 ).classes("mth-ink-muted")
             title_in = (
-                ui.input(placeholder="Task title (e.g. Nightly test sweep)")
+                ui.input(
+                    value=str(existing["title"]) if existing else "",
+                    placeholder="Task title (e.g. Nightly test sweep)",
+                )
                 .props("dense outlined autofocus")
                 .classes("w-full text-xs")
             )
+            prompt_in = (
+                ui.textarea(
+                    value=str(existing.get("prompt", "")) if existing else "",
+                    placeholder="Prompt instruction to execute on schedule...",
+                )
+                .props("dense outlined autogrow")
+                .classes("w-full text-xs")
+            )
             cron_in = (
-                ui.input(value="0 9 * * 1-5", placeholder="Cron expression")
+                ui.input(
+                    value=str(existing["schedule"]) if existing else "0 9 * * 1-5",
+                    placeholder="Cron expression",
+                )
                 .props("dense outlined")
                 .classes("w-full text-xs mth-font-mono")
             )
-            ws_in = (
-                ui.input(value=workspace_default, placeholder="Workspace")
-                .props("dense outlined")
-                .classes("w-full text-xs mth-font-mono")
-            )
+            ui.select(
+                options=list(SCHEDULE_PRESETS),
+                value="Weekdays 09:00",
+                label="Frequency preset",
+                on_change=lambda e: (
+                    cron_in.set_value(SCHEDULE_PRESETS[str(e.value)])
+                    if SCHEDULE_PRESETS.get(str(e.value))
+                    else None
+                ),
+            ).props("dense outlined").classes("w-full text-xs")
+            with ui.row().classes("w-full gap-2 flex-nowrap"):
+                ws_in = (
+                    ui.input(
+                        value=str(existing["workspace"])
+                        if existing
+                        else workspace_default,
+                        placeholder="Workspace",
+                    )
+                    .props("dense outlined")
+                    .classes("flex-grow text-xs mth-font-mono")
+                )
+                tz_in = (
+                    ui.input(
+                        value=str(existing.get("timezone", "UTC"))
+                        if existing
+                        else "UTC",
+                        placeholder="Timezone",
+                    )
+                    .props("dense outlined")
+                    .classes("w-28 text-xs mth-font-mono")
+                )
 
             def _create() -> None:
                 title = str(title_in.value or "").strip()
                 dlg.close()
                 if title:
-                    tasks.append(
-                        {
-                            "id": str(uuid.uuid4())[:8],
-                            "title": title,
-                            "schedule": str(cron_in.value or "0 9 * * *").strip(),
-                            "workspace": str(ws_in.value or workspace_default).strip(),
-                            "enabled": True,
-                        }
-                    )
+                    record = {
+                        "id": str(existing["id"])
+                        if existing
+                        else str(uuid.uuid4())[:8],
+                        "title": title,
+                        "prompt": str(prompt_in.value or "").strip(),
+                        "schedule": str(cron_in.value or "0 9 * * *").strip(),
+                        "workspace": str(ws_in.value or workspace_default).strip(),
+                        "timezone": str(tz_in.value or "UTC").strip(),
+                        "enabled": bool(existing["enabled"]) if existing else True,
+                    }
+                    if existing is not None:
+                        existing.update(record)
+                    else:
+                        tasks.append(record)
+                    _notify_persist()
                     _render()
 
             with ui.row().classes("w-full justify-end gap-2"):
                 ui.button("Cancel", on_click=dlg.close).props(
                     "dense flat no-caps size=sm"
                 ).classes("mth-ink-secondary")
-                ui.button("Create task", on_click=_create).props(
-                    "dense unelevated no-caps size=sm"
-                ).classes("mth-btn-accent px-4")
+                ui.button(
+                    "Save task" if existing else "Create task", on_click=_create
+                ).props("dense unelevated no-caps size=sm").classes(
+                    "mth-btn-accent px-4"
+                )
         dlg.open()
 
     def _toggle_task(task_id: str, enabled: bool) -> None:
         for task in tasks:
             if task["id"] == task_id:
                 task["enabled"] = enabled
+        _notify_persist()
 
     def _delete_task(task_id: str) -> None:
         tasks[:] = [t for t in tasks if t["id"] != task_id]
+        _notify_persist()
         _render()
 
     def _trigger_task(task: dict[str, Any]) -> None:
@@ -608,6 +762,10 @@ def render_automations_view(
                             ),
                         ).props("color=deep-orange")
                         ui.button(
+                            icon="edit",
+                            on_click=lambda _, t=task: _open_new_task_dialog(t),
+                        ).props("dense flat round size=xs").classes("mth-ink-secondary")
+                        ui.button(
                             "Run now",
                             on_click=lambda _, t=task: _trigger_task(t),
                         ).props("dense flat no-caps size=xs").classes(
@@ -667,14 +825,24 @@ async def render_liveshare_cards(
                     ui.label(f"{share.session_title} ({share.share_id})").classes(
                         "text-sm font-semibold mth-ink-primary"
                     )
-                    ui.button(
-                        "Remove",
-                        on_click=lambda sid=share.share_id: on_remove(
-                            model, principal, sid
-                        ),
-                    ).props("dense flat no-caps size=xs").classes(
-                        "mth-btn-neutral mth-ink-danger px-3 py-1 text-xs"
-                    )
+                    with ui.row().classes("items-center gap-1.5"):
+                        ui.button(
+                            "Open",
+                            icon="open_in_new",
+                            on_click=lambda sid=share.share_id: ui.navigate.to(
+                                f"/share/{sid}"
+                            ),
+                        ).props("dense flat no-caps size=xs").classes(
+                            "mth-btn-neutral px-2.5 py-1 text-xs"
+                        )
+                        ui.button(
+                            "Remove",
+                            on_click=lambda sid=share.share_id: on_remove(
+                                model, principal, sid
+                            ),
+                        ).props("dense flat no-caps size=xs").classes(
+                            "mth-btn-neutral mth-ink-danger px-3 py-1 text-xs"
+                        )
                 with ui.column().classes(
                     "gap-0.5 text-xs mth-font-mono mth-ink-secondary"
                 ):

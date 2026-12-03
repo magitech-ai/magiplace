@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -131,13 +132,48 @@ class ShortcutsRegistry:
         """Count how many shortcuts differ from their defaults."""
         return sum(1 for entry in self.entries if entry.is_overridden)
 
+    def resolve_action(
+        self,
+        key: str,
+        *,
+        ctrl: bool = False,
+        shift: bool = False,
+        alt: bool = False,
+    ) -> str | None:
+        """Match a pressed key + modifiers against live (customized) shortcut bindings."""
+        parts: list[str] = []
+        if ctrl:
+            parts.append("ctrl")
+        if alt:
+            parts.append("alt")
+        if shift:
+            parts.append("shift")
+        normalized_key = key.strip().lower()
+        if normalized_key == "escape":
+            normalized_key = "esc"
+        parts.append(normalized_key)
+        pressed = "+".join(parts)
+        for entry in self.entries:
+            combo_parts = [
+                p.strip().lower() for p in entry.combo.split("+") if p.strip()
+            ]
+            if "+".join(combo_parts) == pressed:
+                return entry.action_id
+        return None
+
 
 class ShortcutsModal(ui.dialog):
     """480x600px DSH-parity Keyboard Shortcuts modal with split keycap chips."""
 
-    def __init__(self, registry: ShortcutsRegistry | None = None) -> None:
+    def __init__(
+        self,
+        registry: ShortcutsRegistry | None = None,
+        *,
+        on_change: Callable[[ShortcutsRegistry], Any] | None = None,
+    ) -> None:
         super().__init__()
         self.registry = registry or ShortcutsRegistry()
+        self.on_change = on_change
         self.search_query: str = ""
         self._build_ui()
 
@@ -189,7 +225,7 @@ class ShortcutsModal(ui.dialog):
         with self.list_container:
             if not matches:
                 ui.label("No matching shortcuts").classes(
-                    "text-xs mth-ink-muted mth-font-mono py-6 text-center w-full"
+                    "text-xs mth-ink-muted py-6 text-center w-full"
                 )
             else:
                 groups: dict[str, list[ShortcutEntry]] = {}
@@ -233,18 +269,24 @@ class ShortcutsModal(ui.dialog):
         with self.footer_row:
             ui.label(
                 f"{overrides} customized" if overrides else "Default bindings"
-            ).classes("text-[11px] mth-font-mono mth-ink-muted")
+            ).classes("text-[11px] mth-ink-muted")
             ui.button(
                 "Restore All Defaults",
                 on_click=self._restore_all,
             ).props("dense flat no-caps size=xs").classes("text-xs mth-ink-accent")
 
+    def _emit_change(self) -> None:
+        if self.on_change is not None:
+            self.on_change(self.registry)
+
     def _restore_one(self, action_id: str) -> None:
         self.registry.restore_default(action_id)
+        self._emit_change()
         self._render_list()
 
     def _restore_all(self) -> None:
         self.registry.restore_all()
+        self._emit_change()
         self._render_list()
 
     def _open_edit_dialog(self, entry: ShortcutEntry) -> ui.dialog:
@@ -256,13 +298,14 @@ class ShortcutsModal(ui.dialog):
                 "text-xs font-semibold mth-ink-primary"
             )
             inp = (
-                ui.input(value=entry.combo, placeholder="e.g. Alt+B")
+                ui.input(value=entry.combo, placeholder="Press keys or type e.g. Alt+B")
                 .props("dense outlined autofocus")
                 .classes("w-full mth-font-mono text-xs")
             )
 
             def _save() -> None:
                 self.registry.set_binding(entry.action_id, str(inp.value or ""))
+                self._emit_change()
                 self._render_list()
                 dialog.close()
 

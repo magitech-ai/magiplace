@@ -15,6 +15,7 @@ from magitech_ui.events import EventProjector, SessionEventFeed
 from magitech_ui.marketplace import InMemoryMarketplace, Marketplace
 from magitech_ui.mcp_accounts import McpContractAccounts
 from magitech_ui.pages import register_pages
+from magitech_ui.providers import mount_configured_providers
 from magitech_ui.startup import (
     DesktopStartup,
     WebStartup,
@@ -26,12 +27,27 @@ from magitech_ui.web_app import WebApp, WebEntryUrl
 RunFn = Callable[..., None]
 
 
-def default_contract() -> HostContract:
-    """Build the contract over a freshly created harness context."""
+def default_contract(profile: str | None = None) -> HostContract:
+    """Build the contract over a freshly created harness context.
+
+    Configured provider components mount before the transport wraps the
+    controllers, so the composer's model picker lists only models discovered
+    from routes the host actually serves (dsh picker parity).
+    """
     from magitech_harness import create_harness
     from magitech_harness.remote.controllers import RemoteControllers
 
-    ctx = create_harness()
+    if profile:
+        from magitech_harness.profiles.launcher import (
+            PROFILE_FILE,
+            prepare_profile,
+        )
+
+        profile_directory = prepare_profile(profile)
+        ctx = create_harness(profile=profile_directory / PROFILE_FILE)
+    else:
+        ctx = create_harness()
+    mount_configured_providers(ctx)
     return HostContract(InProcessTransport(RemoteControllers(ctx)))
 
 
@@ -47,7 +63,7 @@ def serve_web(
     """Parse, announce and serve the Web GUI."""
     args = list(sys.argv[1:] if argv is None else argv)
     startup = parse_web_args(args)
-    host_contract = contract or default_contract()
+    host_contract = contract or default_contract(startup.profile)
     caller = principal or Principal("owner", "web")
     components = marketplace or InMemoryMarketplace()
     feed = SessionEventFeed(host_contract, caller, "web-session", EventProjector())
@@ -62,6 +78,14 @@ def serve_web(
             web_auth.entry_url(entry.url) if web_auth is not None else entry.url
         )
         print(f"{entry.label}: {printed_url}", file=stream)
+    browser_url = next(
+        (
+            web_auth.entry_url(entry.url) if web_auth is not None else entry.url
+            for entry in web_app.collect_entry_urls()
+            if entry.open
+        ),
+        None,
+    )
     register_pages(
         host_contract,
         principal=caller,
@@ -70,6 +94,7 @@ def serve_web(
         projector=feed.projector,
         event_feed=feed,
         web_auth=web_auth,
+        ui_profile=startup.profile,
     )
     options: dict[str, Any] = {
         "host": startup.host,
@@ -77,7 +102,9 @@ def serve_web(
         "title": "Magitech Harness",
         "dark": True,
         "reload": False,
-        "show": startup.open_browser,
+        "show": (
+            browser_url if startup.open_browser and browser_url is not None else False
+        ),
     }
     if startup.tls_cert is not None and startup.tls_key is not None:
         options["ssl_certfile"] = startup.tls_cert

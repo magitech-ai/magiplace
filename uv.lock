@@ -1225,11 +1225,15 @@ name = "nicegui-ai"
 version = "0.2.0"
 source = { editable = "../nicegui-ai" }
 dependencies = [
+    { name = "animas" },
     { name = "nicegui" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "nicegui", specifier = ">=3.18.0" }]
+requires-dist = [
+    { name = "animas", editable = "../animas" },
+    { name = "nicegui", specifier = ">=3.18.0" },
+]
 
 [package.metadata.requires-dev]
 dev = [
