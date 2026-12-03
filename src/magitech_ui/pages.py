@@ -193,6 +193,7 @@ def register_pages(
             )
         )
         controller.ingest_new_events()
+        controller.start_terminal_stream()
         view = ShellEventView(shared_projection)
         timeline = ui.column().classes("hidden")
         view.render_new(timeline)

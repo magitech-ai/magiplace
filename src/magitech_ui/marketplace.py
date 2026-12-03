@@ -7,8 +7,9 @@ connectors stay explicit exclusions and are never offered for installation.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Protocol
+from typing import Any, Protocol
 
+from magitech_ui.contract import HostContract, Principal
 from magitech_ui.mcp_accounts import AccountView, McpAccounts
 
 PORTED_CONNECTORS = frozenset({"notion"})
@@ -99,23 +100,100 @@ class InMemoryMarketplace:
         }
 
 
+class HostMarketplace:
+    """Host-backed marketplace over the contract's ``plugins/*`` surface.
+
+    Active only when the transport exposes controllers with a mounted plugin
+    manager (an ``mth_components.plugin_manager.component:apply`` profile row);
+    otherwise the page keeps its deterministic in-memory marketplace.
+    """
+
+    def __init__(self, contract: HostContract, principal: Principal) -> None:
+        self.contract = contract
+        self.principal = principal
+        self.bundles: tuple[dict[str, Any], ...] = ()
+
+    async def refresh(self) -> tuple[dict[str, Any], ...]:
+        result = await self.contract.invoke(self.principal, "plugins.list")
+        bundles = result.get("bundles", []) if isinstance(result, dict) else []
+        self.bundles = tuple(row for row in bundles if isinstance(row, dict))
+        return self.bundles
+
+    async def install(self, spec: str) -> dict[str, Any]:
+        result = await self.contract.invoke(
+            self.principal, "plugins.install", {"spec": spec}
+        )
+        return dict(result) if isinstance(result, dict) else {}
+
+    async def set_enabled(self, name: str, enabled: bool) -> dict[str, Any]:
+        method = "plugins.enable" if enabled else "plugins.disable"
+        result = await self.contract.invoke(self.principal, method, {"name": name})
+        return dict(result) if isinstance(result, dict) else {}
+
+    async def remove(self, name: str) -> dict[str, Any]:
+        result = await self.contract.invoke(
+            self.principal, "plugins.remove", {"name": name}
+        )
+        return dict(result) if isinstance(result, dict) else {}
+
+    async def detail(self, name: str) -> dict[str, Any]:
+        result = await self.contract.invoke(
+            self.principal, "plugins.detail", {"name": name}
+        )
+        return dict(result) if isinstance(result, dict) else {}
+
+    def rows(self) -> list[dict[str, object]]:
+        """Page rows derived from the last host refresh."""
+        return [
+            {
+                "id": str(bundle.get("name", "")),
+                "name": str(bundle.get("title") or bundle.get("name", "")),
+                "version": str(bundle.get("version", "") or ""),
+                "kind": str(bundle.get("kind", "extension")),
+                "installed": bool(bundle.get("installed")),
+                "enabled": bool(bundle.get("enabled")),
+                "removable": bool(bundle.get("removable")),
+                "managed": True,
+            }
+            for bundle in self.bundles
+        ]
+
+
+def host_marketplace_from_transport(
+    contract: HostContract, principal: Principal
+) -> HostMarketplace | None:
+    """Build a host marketplace when the transport owns a plugin manager."""
+    controllers = getattr(contract.transport, "controllers", None)
+    ctx = getattr(controllers, "ctx", None)
+    if ctx is None or ctx.get("pluginManager", None, strict=False) is None:
+        return None
+    return HostMarketplace(contract, principal)
+
+
 class PluginsPageModel:
     """Presentation and permission rules for the Plugins page."""
 
     def __init__(
         self,
-        marketplace: Marketplace,
+        marketplace: Marketplace | None = None,
         *,
         ported_connectors: frozenset[str] = PORTED_CONNECTORS,
         accounts: McpAccounts | None = None,
+        host: HostMarketplace | None = None,
     ) -> None:
         self.marketplace = marketplace
         self.ported_connectors = ported_connectors
         self.accounts = accounts
+        self.host = host
+        self.host_rows: list[dict[str, object]] | None = None
         self.notices: list[str] = []
 
     def rows(self) -> list[dict[str, object]]:
         """Rows the page may render: only ported connectors plus other kinds."""
+        if self.host is not None:
+            return list(self.host_rows or [])
+        if self.marketplace is None:
+            return []
         rows: list[dict[str, object]] = []
         for record in self.marketplace.discover():
             if record.kind == "connector" and record.id not in self.ported_connectors:
@@ -133,6 +211,11 @@ class PluginsPageModel:
 
     def install(self, component_id: str) -> dict[str, object]:
         """Install a component, refusing non-ported connectors."""
+        if self.marketplace is None:
+            raise MarketplaceError(
+                "PLUGIN_MANAGER_UNAVAILABLE",
+                "no marketplace or plugin manager is mounted",
+            )
         record = next(
             (row for row in self.marketplace.discover() if row.id == component_id), None
         )
@@ -152,6 +235,58 @@ class PluginsPageModel:
         """Re-read the marketplace and append the refresh notice."""
         self.notices.append("refreshed")
         return self.rows()
+
+    async def refresh_host(self) -> list[dict[str, object]]:
+        """Re-read the host plugin manager and refresh the cached rows."""
+        if self.host is None:
+            raise MarketplaceError(
+                "PLUGIN_MANAGER_UNAVAILABLE", "no plugin manager is mounted"
+            )
+        await self.host.refresh()
+        self.host_rows = self.host.rows()
+        self.notices.append("refreshed")
+        return self.host_rows
+
+    async def install_host(self, spec: str) -> dict[str, object]:
+        """Install one bundle spec through the host plugin manager."""
+        if self.host is None:
+            raise MarketplaceError(
+                "PLUGIN_MANAGER_UNAVAILABLE", "no plugin manager is mounted"
+            )
+        result = await self.host.install(spec)
+        self.notices.append(f"installed {spec}")
+        await self.refresh_host()
+        return result
+
+    async def set_host_enabled(self, name: str, enabled: bool) -> dict[str, object]:
+        """Enable or disable one host bundle."""
+        if self.host is None:
+            raise MarketplaceError(
+                "PLUGIN_MANAGER_UNAVAILABLE", "no plugin manager is mounted"
+            )
+        result = await self.host.set_enabled(name, enabled)
+        self.notices.append(f"{'enabled' if enabled else 'disabled'} {name}")
+        await self.refresh_host()
+        return result
+
+    async def remove_host(self, name: str) -> dict[str, object]:
+        """Remove one host bundle."""
+        if self.host is None:
+            raise MarketplaceError(
+                "PLUGIN_MANAGER_UNAVAILABLE", "no plugin manager is mounted"
+            )
+        result = await self.host.remove(name)
+        self.notices.append(f"removed {name}")
+        await self.refresh_host()
+        return result
+
+    async def host_detail(self, name: str) -> dict[str, object]:
+        """Read one host bundle detail document."""
+        if self.host is None:
+            raise MarketplaceError(
+                "PLUGIN_MANAGER_UNAVAILABLE", "no plugin manager is mounted"
+            )
+        return await self.host.detail(name)
 
     async def account_rows(self) -> list[dict[str, object]]:
         """Redacted account cards for the Plugins page."""

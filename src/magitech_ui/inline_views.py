@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import Callable
 from typing import Any
 
 from nicegui import ui
 
+from magitech_ui.automations import AutomationsHost
 from magitech_ui.contract import Principal
 from magitech_ui.liveshare import OwnerSharesModel
 from magitech_ui.marketplace import MarketplaceError, PluginsPageModel
@@ -75,6 +75,130 @@ def trigger_account_action(model: PluginsPageModel, action: str, server: str) ->
             ui.notify(exc.code, type="negative")
         else:
             ui.notify(f"{action} {view['server']}: {view['state']}", type="positive")
+
+    ui.timer(0.01, _run, once=True)
+
+
+def refresh_host_plugins(
+    model: PluginsPageModel, *, on_done: Callable[[], Any] | None = None
+) -> None:
+    """Schedule a host plugin-manager refresh, then re-render."""
+
+    async def _run() -> None:
+        try:
+            await model.refresh_host()
+        except MarketplaceError as exc:
+            ui.notify(exc.code, type="negative")
+            return
+        except Exception as exc:  # noqa: BLE001 - surfaced as a toast
+            ui.notify(str(exc), type="negative")
+            return
+        if on_done is not None:
+            on_done()
+
+    ui.timer(0.01, _run, once=True)
+
+
+def install_host_plugin(
+    model: PluginsPageModel, spec: str, *, on_done: Callable[[], Any] | None = None
+) -> None:
+    """Schedule one host bundle install by spec, then re-render."""
+
+    async def _run() -> None:
+        try:
+            await model.install_host(spec)
+        except MarketplaceError as exc:
+            ui.notify(exc.code, type="negative")
+        except Exception as exc:  # noqa: BLE001 - surfaced as a toast
+            ui.notify(str(exc), type="negative")
+        else:
+            ui.notify(f"installed {spec}", type="positive")
+        if on_done is not None:
+            on_done()
+
+    ui.timer(0.01, _run, once=True)
+
+
+def set_host_plugin_enabled(
+    model: PluginsPageModel,
+    name: str,
+    enabled: bool,
+    *,
+    on_done: Callable[[], Any] | None = None,
+) -> None:
+    """Schedule one host bundle enable/disable, then re-render."""
+
+    async def _run() -> None:
+        try:
+            await model.set_host_enabled(name, enabled)
+        except MarketplaceError as exc:
+            ui.notify(exc.code, type="negative")
+        except Exception as exc:  # noqa: BLE001 - surfaced as a toast
+            ui.notify(str(exc), type="negative")
+        else:
+            ui.notify(f"{'enabled' if enabled else 'disabled'} {name}", type="positive")
+        if on_done is not None:
+            on_done()
+
+    ui.timer(0.01, _run, once=True)
+
+
+def remove_host_plugin(
+    model: PluginsPageModel, name: str, *, on_done: Callable[[], Any] | None = None
+) -> None:
+    """Schedule one host bundle removal, then re-render."""
+
+    async def _run() -> None:
+        try:
+            await model.remove_host(name)
+        except MarketplaceError as exc:
+            ui.notify(exc.code, type="negative")
+        except Exception as exc:  # noqa: BLE001 - surfaced as a toast
+            ui.notify(str(exc), type="negative")
+        else:
+            ui.notify(f"removed {name}", type="positive")
+        if on_done is not None:
+            on_done()
+
+    ui.timer(0.01, _run, once=True)
+
+
+def show_host_plugin_detail(model: PluginsPageModel, name: str) -> None:
+    """Fetch one host bundle detail document into a dialog."""
+
+    async def _run() -> None:
+        try:
+            detail = await model.host_detail(name)
+        except MarketplaceError as exc:
+            ui.notify(exc.code, type="negative")
+            return
+        except Exception as exc:  # noqa: BLE001 - surfaced as a toast
+            ui.notify(str(exc), type="negative")
+            return
+        with (
+            ui.dialog() as dlg,
+            ui.card().classes(
+                "mth-elevated rounded-2xl p-5 w-[420px] max-w-[92vw] gap-3"
+            ),
+        ):
+            with ui.row().classes("w-full items-center justify-between"):
+                ui.label(str(detail.get("name", name))).classes(
+                    "text-sm font-semibold mth-ink-primary"
+                )
+                ui.button(icon="close", on_click=dlg.close).props(
+                    "dense flat round size=xs"
+                ).classes("mth-ink-muted")
+            ui.label(str(detail.get("description", ""))).classes(
+                "text-xs mth-ink-secondary"
+            )
+            ui.label(f"version {detail.get('version', '?')}").classes(
+                "text-[11px] mth-font-mono mth-ink-muted"
+            )
+            with ui.row().classes("w-full justify-end pt-1"):
+                ui.button("Close", on_click=dlg.close).props(
+                    "dense unelevated no-caps size=sm"
+                ).classes("mth-btn-neutral px-4")
+        dlg.open()
 
     ui.timer(0.01, _run, once=True)
 
@@ -265,8 +389,11 @@ def render_plugins_view(
                 target = str(src_input.value or "").strip()
                 dlg.close()
                 if target:
-                    on_install(model, target)
-                    _render_plugins()
+                    if model.host is not None:
+                        install_host_plugin(model, target, on_done=_render_plugins)
+                    else:
+                        on_install(model, target)
+                        _render_plugins()
 
             with ui.row().classes("w-full justify-end gap-2"):
                 ui.button("Cancel", on_click=dlg.close).props(
@@ -444,16 +571,60 @@ def render_plugins_view(
                                         "mth-font-mono text-[10px] uppercase mth-recessed mth-ink-muted px-2 py-0.5 rounded"
                                     )
                             if installed:
-                                ui.label("Installed").classes(
-                                    "mth-font-mono text-[11px] mth-ink-pass mth-recessed px-2.5 py-1 rounded-lg"
-                                )
+                                if row.get("managed"):
+                                    cid = str(row["id"])
+                                    enabled = bool(row.get("enabled"))
+                                    with ui.row().classes("items-center gap-1.5"):
+                                        ui.button(
+                                            "Disable" if enabled else "Enable",
+                                            on_click=lambda _, n=cid, e=enabled: (
+                                                set_host_plugin_enabled(
+                                                    model,
+                                                    n,
+                                                    not e,
+                                                    on_done=_render_plugins,
+                                                )
+                                            ),
+                                        ).props("dense flat no-caps size=sm").classes(
+                                            "mth-btn-neutral px-3 text-xs"
+                                        )
+                                        if row.get("removable"):
+                                            ui.button(
+                                                "Remove",
+                                                on_click=lambda _, n=cid: (
+                                                    remove_host_plugin(
+                                                        model,
+                                                        n,
+                                                        on_done=_render_plugins,
+                                                    )
+                                                ),
+                                            ).props(
+                                                "dense flat no-caps size=sm"
+                                            ).classes("mth-ink-danger px-3 text-xs")
+                                        ui.button(
+                                            "Details",
+                                            on_click=lambda _, n=cid: (
+                                                show_host_plugin_detail(model, n)
+                                            ),
+                                        ).props("dense flat no-caps size=sm").classes(
+                                            "mth-ink-muted px-3 text-xs"
+                                        )
+                                else:
+                                    ui.label("Installed").classes(
+                                        "mth-font-mono text-[11px] mth-ink-pass mth-recessed px-2.5 py-1 rounded-lg"
+                                    )
                             else:
 
                                 def _install_and_refresh(
                                     cid: str = str(row["id"]),
                                 ) -> None:
-                                    on_install(model, cid)
-                                    _render_plugins()
+                                    if model.host is not None:
+                                        install_host_plugin(
+                                            model, cid, on_done=_render_plugins
+                                        )
+                                    else:
+                                        on_install(model, cid)
+                                        _render_plugins()
 
                                 ui.button(
                                     "Install",
@@ -471,10 +642,16 @@ def render_plugins_view(
                 _render_plugins()
 
             def _refresh_plugins() -> None:
-                model.refresh()
-                _render_plugins()
+                if model.host is not None:
+                    refresh_host_plugins(model, on_done=_render_plugins)
+                else:
+                    model.refresh()
+                    _render_plugins()
 
             _render_plugins()
+
+            if model.host is not None and model.host_rows is None:
+                refresh_host_plugins(model, on_done=_render_plugins)
 
             accounts_section = ui.column().classes("w-full gap-3 pt-2")
 
@@ -563,32 +740,29 @@ def render_plugins_view(
     }
 
 
-SCHEDULE_PRESETS: dict[str, str] = {
-    "Weekdays 09:00": "0 9 * * 1-5",
-    "Daily 09:00": "0 9 * * *",
-    "Hourly": "0 * * * *",
-    "Weekly Mon 09:00": "0 9 * * 1",
-    "Custom cron": "",
-}
-
-
-def render_automations_view(
-    container: ui.column,
-    tasks: list[dict[str, Any]],
-    *,
-    workspace_default: str = "default",
-    on_run_task: Callable[[dict[str, Any]], Any] | None = None,
-    on_persist: Callable[[list[dict[str, Any]]], Any] | None = None,
+def render_host_automations_view(
+    container: ui.column, model: AutomationsHost
 ) -> dict[str, Any]:
-    """Render DSH-parity Automation tasks management view inside *container*."""
-    with container:
-        root_col = ui.column().classes("w-full max-w-4xl mx-auto gap-5 pb-10")
+    """Render the Automations view over the host schedule service."""
 
-    def _notify_persist() -> None:
-        if on_persist is not None:
-            on_persist(list(tasks))
+    def _row(task: dict[str, Any]) -> dict[str, Any]:
+        timing = task.get("timing") or {}
+        schedule = (
+            str(timing.get("expression", "") or "")
+            if timing.get("kind") == "cron"
+            else str(timing.get("kind", ""))
+        )
+        timezone = str(timing.get("time_zone", "") or "")
+        return {
+            "id": str(task.get("id", "")),
+            "title": str(task.get("title", "")),
+            "prompt": str(task.get("prompt", "")),
+            "schedule": schedule or "cron",
+            "timezone": timezone or "UTC",
+            "enabled": str(task.get("status", "")) == "active",
+        }
 
-    def _open_new_task_dialog(existing: dict[str, Any] | None = None) -> None:
+    def _open_task_dialog(existing: dict[str, Any] | None) -> None:
         with (
             ui.dialog() as dlg,
             ui.card().classes(
@@ -605,14 +779,14 @@ def render_automations_view(
             title_in = (
                 ui.input(
                     value=str(existing["title"]) if existing else "",
-                    placeholder="Task title (e.g. Nightly test sweep)",
+                    placeholder="Task name (e.g. nightly-sweep)",
                 )
                 .props("dense outlined autofocus")
                 .classes("w-full text-xs")
             )
             prompt_in = (
                 ui.textarea(
-                    value=str(existing.get("prompt", "")) if existing else "",
+                    value=str(existing["prompt"]) if existing else "",
                     placeholder="Prompt instruction to execute on schedule...",
                 )
                 .props("dense outlined autogrow")
@@ -626,164 +800,208 @@ def render_automations_view(
                 .props("dense outlined")
                 .classes("w-full text-xs mth-font-mono")
             )
-            ui.select(
-                options=list(SCHEDULE_PRESETS),
-                value="Weekdays 09:00",
-                label="Frequency preset",
-                on_change=lambda e: (
-                    cron_in.set_value(SCHEDULE_PRESETS[str(e.value)])
-                    if SCHEDULE_PRESETS.get(str(e.value))
-                    else None
-                ),
-            ).props("dense outlined").classes("w-full text-xs")
-            with ui.row().classes("w-full gap-2 flex-nowrap"):
-                ws_in = (
-                    ui.input(
-                        value=str(existing["workspace"])
-                        if existing
-                        else workspace_default,
-                        placeholder="Workspace",
-                    )
-                    .props("dense outlined")
-                    .classes("flex-grow text-xs mth-font-mono")
+            tz_in = (
+                ui.input(
+                    value=str(existing["timezone"]) if existing else "UTC",
+                    placeholder="Timezone",
                 )
-                tz_in = (
-                    ui.input(
-                        value=str(existing.get("timezone", "UTC"))
-                        if existing
-                        else "UTC",
-                        placeholder="Timezone",
-                    )
-                    .props("dense outlined")
-                    .classes("w-28 text-xs mth-font-mono")
-                )
+                .props("dense outlined")
+                .classes("w-28 text-xs mth-font-mono")
+            )
 
-            def _create() -> None:
-                title = str(title_in.value or "").strip()
+            def _save() -> None:
+                name = str(title_in.value or "").strip()
+                instruction = str(prompt_in.value or "").strip()
+                cron = str(cron_in.value or "0 9 * * *").strip()
+                timezone = str(tz_in.value or "UTC").strip()
                 dlg.close()
-                if title:
-                    record = {
-                        "id": str(existing["id"])
-                        if existing
-                        else str(uuid.uuid4())[:8],
-                        "title": title,
-                        "prompt": str(prompt_in.value or "").strip(),
-                        "schedule": str(cron_in.value or "0 9 * * *").strip(),
-                        "workspace": str(ws_in.value or workspace_default).strip(),
-                        "timezone": str(tz_in.value or "UTC").strip(),
-                        "enabled": bool(existing["enabled"]) if existing else True,
-                    }
-                    if existing is not None:
-                        existing.update(record)
-                    else:
-                        tasks.append(record)
-                    _notify_persist()
-                    _render()
+                if not name or not instruction:
+                    return
+
+                async def _run() -> None:
+                    try:
+                        if existing is not None:
+                            await model.update(
+                                existing["id"], name, instruction, cron, timezone
+                            )
+                        else:
+                            await model.create(name, instruction, cron, timezone)
+                    except Exception as exc:  # noqa: BLE001 - surfaced as a toast
+                        ui.notify(str(exc), type="negative")
+                        return
+                    ui.notify(
+                        f"{'saved' if existing is not None else 'created'} {name}",
+                        type="positive",
+                    )
+                    await refresh_tasks()
+
+                ui.timer(0.01, _run, once=True)
 
             with ui.row().classes("w-full justify-end gap-2"):
                 ui.button("Cancel", on_click=dlg.close).props(
                     "dense flat no-caps size=sm"
                 ).classes("mth-ink-secondary")
                 ui.button(
-                    "Save task" if existing else "Create task", on_click=_create
+                    "Save task" if existing else "Create task", on_click=_save
                 ).props("dense unelevated no-caps size=sm").classes(
                     "mth-btn-accent px-4"
                 )
         dlg.open()
 
-    def _toggle_task(task_id: str, enabled: bool) -> None:
-        for task in tasks:
-            if task["id"] == task_id:
-                task["enabled"] = enabled
-        _notify_persist()
-
-    def _delete_task(task_id: str) -> None:
-        tasks[:] = [t for t in tasks if t["id"] != task_id]
-        _notify_persist()
-        _render()
-
-    def _trigger_task(task: dict[str, Any]) -> None:
-        if on_run_task is not None:
-            on_run_task(task)
-        ui.notify(f"Triggered {task['title']}", type="positive")
-
-    def _render() -> None:
-        root_col.clear()
-        with root_col:
-            with ui.row().classes("w-full items-center justify-between"):
-                with ui.row().classes("items-center gap-2.5"):
-                    ui.icon("schedule", size="20px").classes("mth-ink-accent")
-                    ui.label("Automation tasks").classes(
-                        "text-lg font-semibold mth-ink-primary tracking-tight"
-                    )
-                ui.button(
-                    "New task",
-                    icon="add",
-                    on_click=_open_new_task_dialog,
-                ).props("dense unelevated no-caps size=sm").classes(
-                    "mth-btn-accent px-4 py-1 text-xs"
-                )
-
-            if not tasks:
+    async def refresh_tasks() -> None:
+        try:
+            await model.refresh()
+        except Exception as exc:  # noqa: BLE001 - surfaced in the view
+            container.clear()
+            with container:
                 with ui.card().classes(
-                    "w-full mth-elevated rounded-2xl p-10 items-center text-center gap-2.5 shadow-none"
+                    "w-full mth-elevated rounded-2xl p-8 items-center text-center gap-2 shadow-none"
                 ):
-                    ui.icon("schedule", size="34px").classes("mth-ink-accent")
-                    ui.label("No automation tasks scheduled").classes(
+                    ui.icon("schedule", size="32px").classes("mth-ink-warn")
+                    ui.label("Automations unavailable").classes(
                         "text-sm font-semibold mth-ink-primary"
                     )
-                    ui.label(
-                        "Schedule recurring prompts or repository checks anchored to a workspace."
-                    ).classes("text-xs mth-ink-secondary")
-                    ui.button(
-                        "Create your first task",
-                        on_click=_open_new_task_dialog,
-                    ).props("dense flat no-caps size=sm").classes(
-                        "mth-btn-neutral px-4 py-1.5 text-xs mt-1"
+                    ui.label(str(exc)).classes(
+                        "text-xs mth-font-mono mth-ink-secondary"
                     )
-                return
+            return
+        _render()
 
-            for task in tasks:
-                with ui.card().classes(
-                    "w-full mth-elevated rounded-2xl p-4 flex flex-row items-center justify-between gap-4 shadow-none"
-                ):
-                    with ui.column().classes("gap-0.5"):
-                        ui.label(str(task["title"])).classes(
+    def _render() -> None:
+        container.clear()
+        tasks = model.tasks or []
+        with container:
+            with ui.column().classes("w-full max-w-4xl mx-auto gap-5 pb-10"):
+                with ui.row().classes("w-full items-center justify-between"):
+                    with ui.row().classes("items-center gap-2.5"):
+                        ui.icon("schedule", size="20px").classes("mth-ink-accent")
+                        ui.label("Automation tasks").classes(
+                            "text-lg font-semibold mth-ink-primary tracking-tight"
+                        )
+                    ui.button(
+                        "New task",
+                        icon="add",
+                        on_click=lambda: _open_task_dialog(None),
+                    ).props("dense unelevated no-caps size=sm").classes(
+                        "mth-btn-accent px-4 py-1 text-xs"
+                    )
+
+                if not tasks:
+                    with ui.card().classes(
+                        "w-full mth-elevated rounded-2xl p-10 items-center text-center gap-2.5 shadow-none"
+                    ):
+                        ui.icon("schedule", size="34px").classes("mth-ink-accent")
+                        ui.label("No automation tasks scheduled").classes(
                             "text-sm font-semibold mth-ink-primary"
                         )
                         ui.label(
-                            f"{task['schedule']}  ·  workspace: {task['workspace']}"
-                        ).classes("text-xs mth-font-mono mth-ink-secondary")
-                    with ui.row().classes("items-center gap-2"):
-                        ui.switch(
-                            value=bool(task["enabled"]),
-                            on_change=lambda e, tid=str(task["id"]): _toggle_task(
-                                tid, bool(e.value)
-                            ),
-                        ).props("color=deep-orange")
+                            "Schedule recurring prompts anchored to the host workspace."
+                        ).classes("text-xs mth-ink-secondary")
                         ui.button(
-                            icon="edit",
-                            on_click=lambda _, t=task: _open_new_task_dialog(t),
-                        ).props("dense flat round size=xs").classes("mth-ink-secondary")
-                        ui.button(
-                            "Run now",
-                            on_click=lambda _, t=task: _trigger_task(t),
-                        ).props("dense flat no-caps size=xs").classes(
-                            "mth-btn-neutral px-3 py-1 text-xs"
+                            "Create your first task",
+                            on_click=lambda: _open_task_dialog(None),
+                        ).props("dense flat no-caps size=sm").classes(
+                            "mth-btn-neutral px-4 py-1.5 text-xs mt-1"
                         )
-                        ui.button(
-                            icon="delete_outline",
-                            on_click=lambda _, tid=str(task["id"]): _delete_task(tid),
-                        ).props("dense flat round size=xs").classes("mth-ink-danger")
+                    return
+
+                for task in tasks:
+                    row = _row(task)
+                    task_id = str(task.get("id", ""))
+                    with ui.card().classes(
+                        "w-full mth-elevated rounded-2xl p-4 flex flex-row items-center justify-between gap-4 shadow-none"
+                    ):
+                        with ui.column().classes("gap-0.5"):
+                            ui.label(row["title"]).classes(
+                                "text-sm font-semibold mth-ink-primary"
+                            )
+                            ui.label(
+                                f"{row['schedule']}  ·  tz: {row['timezone']}"
+                            ).classes("text-xs mth-font-mono mth-ink-secondary")
+                        with ui.row().classes("items-center gap-2"):
+                            ui.switch(
+                                value=row["enabled"],
+                                on_change=lambda e, tid=task_id: _toggle(
+                                    tid, bool(e.value)
+                                ),
+                            ).props("color=deep-orange")
+                            ui.button(
+                                icon="edit",
+                                on_click=lambda _, t=row: _open_task_dialog(t),
+                            ).props("dense flat round size=xs").classes(
+                                "mth-ink-secondary"
+                            )
+                            ui.button(
+                                "Run now",
+                                on_click=lambda _, tid=task_id: _run_now(tid),
+                            ).props("dense flat no-caps size=xs").classes(
+                                "mth-btn-neutral px-3 py-1 text-xs"
+                            )
+                            ui.button(
+                                icon="delete_outline",
+                                on_click=lambda _, tid=task_id: _delete(tid),
+                            ).props("dense flat round size=xs").classes(
+                                "mth-ink-danger"
+                            )
+
+    def _run_now(task_id: str) -> None:
+        async def _run() -> None:
+            try:
+                await model.run(task_id)
+            except Exception as exc:  # noqa: BLE001 - surfaced as a toast
+                ui.notify(str(exc), type="negative")
+            else:
+                ui.notify(f"triggered {task_id}", type="positive")
+
+        ui.timer(0.01, _run, once=True)
+
+    def _toggle(task_id: str, active: bool) -> None:
+        async def _run() -> None:
+            try:
+                await model.set_active(task_id, active)
+            except Exception as exc:  # noqa: BLE001 - surfaced as a toast
+                ui.notify(str(exc), type="negative")
+            else:
+                ui.notify(f"{'enabled' if active else 'paused'} {task_id}", type="info")
+            await refresh_tasks()
+
+        ui.timer(0.01, _run, once=True)
+
+    def _delete(task_id: str) -> None:
+        async def _run() -> None:
+            try:
+                await model.delete(task_id)
+            except Exception as exc:  # noqa: BLE001 - surfaced as a toast
+                ui.notify(str(exc), type="negative")
+            else:
+                ui.notify(f"removed {task_id}", type="positive")
+            await refresh_tasks()
+
+        ui.timer(0.01, _run, once=True)
 
     _render()
+    if model.tasks is None:
+        ui.timer(0.01, refresh_tasks, once=True)
     return {
-        "refresh": _render,
-        "open_new_task": _open_new_task_dialog,
-        "toggle_task": _toggle_task,
-        "trigger_task": _trigger_task,
-        "delete_task": _delete_task,
+        "refresh": refresh_tasks,
+        "open_new_task": lambda: _open_task_dialog(None),
     }
+
+
+def render_schedule_unavailable(container: ui.column) -> None:
+    """Honest empty state when the host has no schedule service mounted."""
+    with container:
+        with ui.card().classes(
+            "w-full max-w-4xl mx-auto mth-elevated rounded-2xl p-10 items-center text-center gap-2.5 shadow-none"
+        ):
+            ui.icon("schedule", size="34px").classes("mth-ink-warn")
+            ui.label("Schedule service not mounted").classes(
+                "text-sm font-semibold mth-ink-primary"
+            )
+            ui.label(
+                "Add a magitech_harness.schedule.engine:ScheduleService row to the "
+                "host profile to manage automation tasks."
+            ).classes("text-xs mth-ink-secondary")
 
 
 async def render_liveshare_cards(

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
 from nicegui import ui
@@ -58,6 +58,34 @@ class UiSettingsState:
     def as_dict(self) -> dict[str, Any]:
         """Serialize settings for persistence through HostContract."""
         return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> UiSettingsState:
+        """Restore settings from a persisted dict; unknown keys are ignored."""
+        restored = cls()
+        for field_def in fields(cls):
+            if field_def.name not in data or data[field_def.name] is None:
+                continue
+            value = data[field_def.name]
+            expected = field_def.type
+            name = (
+                expected
+                if isinstance(expected, str)
+                else getattr(expected, "__name__", "")
+            )
+            accepted = (
+                (name == "bool" and isinstance(value, bool))
+                or (
+                    name == "int"
+                    and isinstance(value, int)
+                    and not isinstance(value, bool)
+                )
+                or (name == "str" and isinstance(value, str))
+                or (name.startswith("list") and isinstance(value, list))
+            )
+            if accepted:
+                setattr(restored, field_def.name, value)
+        return restored
 
 
 class SettingsModal(ui.dialog):

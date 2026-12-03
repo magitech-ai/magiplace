@@ -48,7 +48,7 @@ def default_contract(profile: str | None = None) -> HostContract:
     else:
         ctx = create_harness()
     mount_configured_providers(ctx)
-    return HostContract(InProcessTransport(RemoteControllers(ctx)))
+    return HostContract(InProcessTransport(RemoteControllers(ctx, interactions=True)))
 
 
 def serve_web(

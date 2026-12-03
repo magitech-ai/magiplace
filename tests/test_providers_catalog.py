@@ -303,7 +303,6 @@ async def test_phase_b_events_shortcuts_inline_views_and_shell_actions(
         liveshare_create_action,
         liveshare_remove_action,
         open_create_share_dialog,
-        render_automations_view,
     )
     from magitech_ui.liveshare import OwnerSharesModel
     from magitech_ui.shortcuts_modal import ShortcutsModal, ShortcutsRegistry
@@ -311,29 +310,49 @@ async def test_phase_b_events_shortcuts_inline_views_and_shell_actions(
     # 1. Rich event projections (approval, question, plan, file-changed, usage)
     ev_approval = project_event(
         SimpleNamespace(
-            type="approval/request",
+            type="approval/asked",
             payload={
+                "id": "r-1",
+                "toolName": "bash",
                 "callId": "c1",
-                "name": "bash",
                 "reason": "run",
-                "command": "ls",
-                "digest": "sha256:abc",
             },
             seq=1,
         )
     )
     assert ev_approval[0].kind == "approval-request"
+    ev_decided = project_event(
+        SimpleNamespace(
+            type="approval/decided", payload={"id": "r-1", "outcome": "rejected"}, seq=2
+        )
+    )
+    assert ev_decided[0].kind == "approval-decided"
     ev_question = project_event(
         SimpleNamespace(
-            type="question/ask",
-            payload={"questionId": "q1", "question": "Proceed?", "options": ["Yes"]},
-            seq=2,
+            type="user/question",
+            payload={
+                "callId": "ask-1",
+                "questions": [{"id": "q1", "question": "Proceed?"}],
+            },
+            seq=3,
         )
     )
     assert ev_question[0].kind == "user-question"
     ev_plan = project_event(
         SimpleNamespace(
-            type="plan/review", payload={"title": "P", "summary": "S"}, seq=3
+            type="user/question",
+            payload={
+                "callId": "ask-2",
+                "questions": [
+                    {
+                        "id": "plan-review",
+                        "header": "P",
+                        "detail": "S",
+                        "intent": {"kind": "plan-review"},
+                    }
+                ],
+            },
+            seq=4,
         )
     )
     assert ev_plan[0].kind == "plan-review"
@@ -417,8 +436,12 @@ async def test_phase_b_events_shortcuts_inline_views_and_shell_actions(
         ctrl.submit_feedback("t-1", "like")
         ctrl.update_goal(MthGoalState(objective="Ship", active=True))
         ctrl.handle_approval_decision("c-1", "allow")
-        ctrl.handle_question_answer({"selected": ["Yes"], "custom": "go"})
-        ctrl.handle_question_answer({"skipped": True})
+        ctrl._pending_questions["q1"] = {"callId": "ask-1"}
+        ctrl.handle_question_answer(
+            {"questionId": "q1", "selected": ["Yes"], "custom": "go"}
+        )
+        ctrl._pending_questions["q2"] = {"callId": "ask-2"}
+        ctrl.handle_question_answer({"questionId": "q2", "skipped": True})
 
         # interrupt_terminal with None, success, and failure
         ctrl.interrupt_terminal()
@@ -437,58 +460,8 @@ async def test_phase_b_events_shortcuts_inline_views_and_shell_actions(
         ctrl.app.composer.set_running(True)
         assert ctrl.handle_key("Escape") is True
 
-        # Automations: create, edit existing, persist, run with & without prompt
-        persisted: list[list[dict[str, Any]]] = []
-        ran: list[dict[str, Any]] = []
-        tasks: list[dict[str, Any]] = [
-            {
-                "id": "a1",
-                "title": "Sweep",
-                "prompt": "Run pytest",
-                "schedule": "0 9 * * *",
-                "workspace": ".",
-                "timezone": "UTC",
-                "enabled": True,
-            }
-        ]
-        auto_ops = render_automations_view(
-            ui.column(),
-            tasks,
-            on_run_task=lambda t: ran.append(t),
-            on_persist=lambda items: persisted.append(items),
-        )
-        auto_ops["open_new_task"](tasks[0])
-        for btn in list(catalog_gui.find(ui.button).elements):
-            if btn.text == "Save task":
-                for listener in list(btn._event_listeners.values()):
-                    listener.handler(None)
-        auto_ops["toggle_task"]("a1", False)
-        assert persisted
-
-        # Exercise ShellController._run_automation (with & without prompt)
-        ctrl.automations = [
-            {
-                "id": "t1",
-                "title": "WithPrompt",
-                "prompt": "Check CI",
-                "schedule": "0 * * * *",
-                "workspace": ".",
-                "enabled": True,
-            },
-            {
-                "id": "t2",
-                "title": "NoPrompt",
-                "prompt": "",
-                "schedule": "0 * * * *",
-                "workspace": ".",
-                "enabled": True,
-            },
-        ]
+        # Automations page without a mounted schedule shows the honest state.
         ctrl.navigate("automations")
-        for btn in list(catalog_gui.find(ui.button).elements):
-            if btn.text == "Run now":
-                for listener in list(btn._event_listeners.values()):
-                    listener.handler(None)
 
         # Exercise _install_and_refresh button inside Plugins inline view
         ctrl.navigate("plugins")
