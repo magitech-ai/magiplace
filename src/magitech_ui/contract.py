@@ -56,6 +56,7 @@ _METHOD_MAP = {
     "goal.apply": "goal/apply",
     "permission.catalog": "permission/catalog",
     "permission.set": "permission/set",
+    "host.capabilities": "host/capabilities",
     "approval.decide": "approval/decide",
     "question.answer": "question/answer",
     "interactions.list": "interactions/list",

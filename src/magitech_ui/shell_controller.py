@@ -14,6 +14,7 @@ from nicegui_ai.mth.app import MthApp
 from nicegui_ai.mth.plugins import MthUiPlugin
 from nicegui_ai.mth.state import (
     MthAppState,
+    MthCapabilities,
     MthDiffItem,
     MthGoalState,
     MthJobItem,
@@ -175,6 +176,29 @@ class ShellController:
 
     async def _hydrate_startup(self) -> None:
         """Load persisted UI settings, host sessions and pending asks."""
+        try:
+            capabilities = await self.contract.invoke(
+                self.principal, "host.capabilities"
+            )
+        except Exception:
+            capabilities = None
+        if isinstance(capabilities, dict):
+            self.app.set_browser_app_origin(
+                str(capabilities.get("appOrigin", "") or "")
+            )
+            self.app.apply_capabilities(
+                MthCapabilities(
+                    liveshare=bool(capabilities.get("liveshare", False)),
+                    automations=bool(capabilities.get("automations", True)),
+                    browser=bool(capabilities.get("browser", False)),
+                    subagents=bool(capabilities.get("subagents", True)),
+                    agent_team=bool(capabilities.get("agentTeam", False)),
+                    trajectory=bool(capabilities.get("trajectory", True)),
+                    jobs=bool(capabilities.get("jobs", True)),
+                    terminal=bool(capabilities.get("terminal", True)),
+                    plugins=bool(capabilities.get("pluginManager", True)),
+                )
+            )
         try:
             stored = await self.contract.invoke(
                 self.principal, "settings.get", {"key": "ui.preferences"}
