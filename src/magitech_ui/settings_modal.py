@@ -74,7 +74,9 @@ class SettingsModal(ui.dialog):
     ) -> None:
         super().__init__()
         self.settings = settings
-        self.available_models: list[MthModelOption] = list(available_models or [])
+        self.available_models: list[MthModelOption] = list(
+            available_models or []
+        )
         self.on_apply = on_apply
         self.on_open_shortcuts = on_open_shortcuts
         self.on_open_config = on_open_config
@@ -316,9 +318,7 @@ class SettingsModal(ui.dialog):
                     "text-xs font-semibold mth-ink-primary"
                 )
                 if self.available_models:
-                    model_options = {
-                        opt.id: opt.label() for opt in self.available_models
-                    }
+                    model_options = {opt.id: opt.label() for opt in self.available_models}
                     selected_id = (
                         self.settings.default_model
                         if self.settings.default_model in model_options
@@ -357,18 +357,16 @@ class SettingsModal(ui.dialog):
                         with ui.card().classes(
                             "mth-recessed rounded-2xl p-3 gap-1 shadow-none"
                         ):
-                            with ui.row().classes(
-                                "w-full items-center justify-between"
-                            ):
+                            with ui.row().classes("w-full items-center justify-between"):
                                 ui.label(display).classes(
                                     "text-xs font-semibold mth-ink-primary"
                                 )
                                 count = len(models)
                                 ui.label(
-                                    f"{count} model"
-                                    if count == 1
-                                    else f"{count} models"
-                                ).classes("text-[10px] mth-font-mono mth-ink-pass")
+                                    f"{count} model" if count == 1 else f"{count} models"
+                                ).classes(
+                                    "text-[10px] mth-font-mono mth-ink-pass"
+                                )
                             ui.label(preview).classes(
                                 "text-[11px] mth-ink-secondary truncate"
                             )

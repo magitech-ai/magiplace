@@ -118,12 +118,12 @@ def open_create_share_dialog(
     """Open DSH-parity Create Liveshare dialog with title, access, tier, and fork options."""
     with (
         ui.dialog() as dlg,
-        ui.card().classes("mth-elevated rounded-2xl p-5 w-[440px] max-w-[92vw] gap-3"),
+        ui.card().classes(
+            "mth-elevated rounded-2xl p-5 w-[440px] max-w-[92vw] gap-3"
+        ),
     ):
         with ui.row().classes("w-full items-center justify-between"):
-            ui.label("Create Liveshare").classes(
-                "text-sm font-semibold mth-ink-primary"
-            )
+            ui.label("Create Liveshare").classes("text-sm font-semibold mth-ink-primary")
             ui.button(icon="close", on_click=dlg.close).props(
                 "dense flat round size=xs"
             ).classes("mth-ink-muted")
@@ -133,9 +133,7 @@ def open_create_share_dialog(
             .classes("w-full text-xs")
         )
         sess_in = (
-            ui.input(
-                value=default_session_id, placeholder="Session IDs (comma-separated)"
-            )
+            ui.input(value=default_session_id, placeholder="Session IDs (comma-separated)")
             .props("dense outlined")
             .classes("w-full text-xs mth-font-mono")
         )
@@ -448,7 +446,6 @@ def render_plugins_view(
                                     "mth-font-mono text-[11px] mth-ink-pass mth-recessed px-2.5 py-1 rounded-lg"
                                 )
                             else:
-
                                 def _install_and_refresh(
                                     cid: str = str(row["id"]),
                                 ) -> None:
@@ -639,9 +636,7 @@ def render_automations_view(
             with ui.row().classes("w-full gap-2 flex-nowrap"):
                 ws_in = (
                     ui.input(
-                        value=str(existing["workspace"])
-                        if existing
-                        else workspace_default,
+                        value=str(existing["workspace"]) if existing else workspace_default,
                         placeholder="Workspace",
                     )
                     .props("dense outlined")
@@ -649,9 +644,7 @@ def render_automations_view(
                 )
                 tz_in = (
                     ui.input(
-                        value=str(existing.get("timezone", "UTC"))
-                        if existing
-                        else "UTC",
+                        value=str(existing.get("timezone", "UTC")) if existing else "UTC",
                         placeholder="Timezone",
                     )
                     .props("dense outlined")
@@ -663,9 +656,7 @@ def render_automations_view(
                 dlg.close()
                 if title:
                     record = {
-                        "id": str(existing["id"])
-                        if existing
-                        else str(uuid.uuid4())[:8],
+                        "id": str(existing["id"]) if existing else str(uuid.uuid4())[:8],
                         "title": title,
                         "prompt": str(prompt_in.value or "").strip(),
                         "schedule": str(cron_in.value or "0 9 * * *").strip(),

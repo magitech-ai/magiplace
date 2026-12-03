@@ -154,9 +154,7 @@ class ShortcutsRegistry:
         parts.append(normalized_key)
         pressed = "+".join(parts)
         for entry in self.entries:
-            combo_parts = [
-                p.strip().lower() for p in entry.combo.split("+") if p.strip()
-            ]
+            combo_parts = [p.strip().lower() for p in entry.combo.split("+") if p.strip()]
             if "+".join(combo_parts) == pressed:
                 return entry.action_id
         return None
