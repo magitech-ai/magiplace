@@ -111,6 +111,7 @@ def test_startup_parsing() -> None:
     assert web.public_url == "https://app.example/ui/"
     assert web.protocol == "https:"
     assert web.trusted_hosts == ("app.example", "backup.example:8443")
+    assert parse_web_args(["--profile", "web"]).profile == "web"
     assert parse_web_args([]).protocol == "http:"
 
     with pytest.raises(SystemExit):

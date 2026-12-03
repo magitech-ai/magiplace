@@ -23,6 +23,33 @@ def test_default_contract() -> None:
     assert "session.list" in contract.methods
 
 
+def test_default_contract_named_web_profile(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: object,
+) -> None:
+    monkeypatch.setenv("MTH_HOME", str(tmp_path))
+    contract = cli.default_contract("web")
+    assert isinstance(contract, HostContract)
+
+
+def test_serve_web_surfaces_invalid_profile_ui_bundles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from magitech_harness.profiles import launcher
+
+    def fail_read(_profile: str) -> list[str]:
+        raise ValueError("invalid profile bundle list")
+
+    monkeypatch.setattr(launcher, "read_components", fail_read)
+    with pytest.raises(ValueError, match="invalid profile bundle list"):
+        cli.serve_web(
+            ["--profile", "web"],
+            contract=HostContract(_Transport()),
+            run=lambda **kwargs: None,
+            out=io.StringIO(),
+        )
+
+
 def test_serve_web(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -56,7 +83,8 @@ def test_serve_web(
     assert seen["port"] == 9999
     assert seen["ssl_certfile"] == "c.pem"
     assert seen["ssl_keyfile"] == "k.pem"
-    assert seen["show"] is True
+    assert isinstance(seen["show"], str)
+    assert seen["show"].startswith("https://app.example/ui/?token=")
 
     seen.clear()
     cli.serve_web(

@@ -33,6 +33,7 @@ class WebStartup:
     tls_cert: str | None = None
     tls_key: str | None = None
     no_auth: bool = False
+    profile: str | None = None
 
     @property
     def protocol(self) -> str:
@@ -88,6 +89,7 @@ def parse_web_args(argv: list[str]) -> WebStartup:
     parser.add_argument("--tls-cert", default=None)
     parser.add_argument("--tls-key", default=None)
     parser.add_argument("--no-auth", action="store_true")
+    parser.add_argument("--profile", default=None)
     options = parser.parse_args(argv)
     host = _validate_host(options.host)
     port = _parse_port(options.port)
@@ -107,6 +109,7 @@ def parse_web_args(argv: list[str]) -> WebStartup:
         tls_cert=options.tls_cert,
         tls_key=options.tls_key,
         no_auth=options.no_auth,
+        profile=options.profile,
     )
 
 

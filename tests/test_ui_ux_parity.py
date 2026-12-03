@@ -8,7 +8,8 @@ from typing import Any
 
 import httpx
 import pytest
-from nicegui import app
+from animas import Context
+from nicegui import app, ui
 from nicegui.testing import User
 
 from magitech_ui.contract import HostContract, InProcessTransport, Principal
@@ -106,6 +107,50 @@ async def test_in_process_transport_slash_resolution() -> None:
     # Unknown handler stays as-is so the controller can raise its own error
     res3 = await contract.invoke(Principal("owner", "u"), "job.list")
     assert res3["method"] == "job_list"
+
+
+async def test_shell_controller_mounts_profile_ui_bundles(
+    gui: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Controllers:
+        def __init__(self, ctx: Context) -> None:
+            self.ctx = ctx
+            self.handlers: dict[str, object] = {}
+
+        async def call(self, method: str, params: object) -> object:
+            del method, params
+            return {}
+
+    await gui.open("/parity-ui")
+    ctx = Context()
+    with gui:
+        controller = ShellController(
+            HostContract(InProcessTransport(_Controllers(ctx))),
+            Principal("owner", "bundle-probe"),
+            session_id="bundle-session",
+            projector=EventProjector(),
+        )
+        service = controller.app.ui_bundle_service
+        assert service is not None
+        await ctx.flush()
+        assert set(service.mounted_ids()) == {
+            "mth-base-ui",
+            "magitech-ui-host",
+        }
+        assert controller.app.ui_plugins.get("plugins") is not None
+        assert controller.app.ui_plugins.get("automations") is not None
+        navigated: list[str] = []
+        monkeypatch.setattr(controller, "navigate", navigated.append)
+        with ui.column() as container:
+            for plugin_id in ("plugins", "automations", "liveshare"):
+                plugin = controller.app.ui_plugins.get(plugin_id)
+                assert plugin is not None
+                plugin.render(controller.app, container)
+        assert navigated == ["plugins", "automations", "liveshare"]
+        await service.unmount("magitech-ui-host")
+        await service.unmount("mth-base-ui")
+        await ctx.flush()
 
 
 async def test_shortcuts_registry_and_modal(gui: User) -> None:
@@ -236,6 +281,7 @@ async def test_shell_controller_full_lifecycle(gui: User) -> None:
         assert ctrl.ingest_new_events() == []
 
         ctrl.send_prompt("hello harness")
+        ctrl.abort_turn()
         ctrl.select_session("s-other")
         assert ctrl.session_id == "s-other"
         ctrl.new_session("default")
@@ -269,6 +315,7 @@ async def test_shell_controller_full_lifecycle(gui: User) -> None:
 
     called_methods = [m for m, _ in transport.calls]
     assert "session_prompt" in called_methods
+    assert "session_cancel" in called_methods
     assert "session_create" in called_methods
     assert "session/fork" in called_methods
     assert "session_close" in called_methods
@@ -301,6 +348,7 @@ async def test_shell_controller_error_and_fallback_branches(gui: User) -> None:
     failing = _ParityTransport(
         fail_on={
             "session_prompt",
+            "session_cancel",
             "session_create",
             "session/fork",
             "session_close",
@@ -318,6 +366,7 @@ async def test_shell_controller_error_and_fallback_branches(gui: User) -> None:
             projector=EventProjector(),
         )
         ctrl_err.send_prompt("fail")
+        ctrl_err.abort_turn()
         ctrl_err.new_session()
         ctrl_err.fork_session("s2")
         ctrl_err.close_session("s2")
@@ -390,6 +439,38 @@ async def test_shell_keyboard_listener_wired(gui: User) -> None:
             )
 
 
+async def test_shell_controller_workspace_change(gui: User) -> None:
+    """Header workspace chooser updates workspace root and refreshes autocomplete."""
+    transport = _ParityTransport()
+    contract = HostContract(transport)
+    await gui.open("/parity-ui")
+    with gui:
+        ctrl = ShellController(
+            contract,
+            Principal("owner", "ws"),
+            session_id="s-ws",
+            projector=EventProjector(),
+        )
+        ctrl._handle_workspace_change("/tmp/new-ws")
+        assert ctrl.state.workspace_root == "/tmp/new-ws"
+
+
+async def test_shell_controller_mode_change(gui: User) -> None:
+    """Header mode chooser applies the work-details mode to state."""
+    transport = _ParityTransport()
+    contract = HostContract(transport)
+    await gui.open("/parity-ui")
+    with gui:
+        ctrl = ShellController(
+            contract,
+            Principal("owner", "md"),
+            session_id="s-md",
+            projector=EventProjector(),
+        )
+        ctrl._handle_mode_change("detailed")
+        assert ctrl.state.work_details_mode == "detailed"
+
+
 WEB_AUTH = None
 
 
@@ -444,6 +525,17 @@ async def test_web_auth_startup_and_gated_routes() -> None:
         out=None,
     )
     assert seen["port"] == 8080
+    assert seen["show"] is False
+
+    seen_auth: dict[str, Any] = {}
+    cli.serve_web(
+        [],
+        contract=HostContract(_ParityTransport()),
+        run=lambda **kw: seen_auth.update(kw),
+        out=None,
+    )
+    assert isinstance(seen_auth["show"], str)
+    assert "?token=" in seen_auth["show"]
 
     async with app.router.lifespan_context(app):
         for route in ("/web-gated", "/web-gated/plugins", "/web-gated/liveshare"):

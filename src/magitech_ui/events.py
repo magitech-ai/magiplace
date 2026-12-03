@@ -68,6 +68,70 @@ def project_event(event: Any) -> list[UiEvent]:
         ]
     if kind == "turn/end":
         return [UiEvent("turn-end", {"reason": payload.get("reason")}, raw)]
+    if kind == "approval/request":
+        return [
+            UiEvent(
+                "approval-request",
+                {
+                    "callId": str(payload.get("callId", payload.get("call_id", ""))),
+                    "name": str(payload.get("name", "tool")),
+                    "reason": str(payload.get("reason", "")),
+                    "command": str(payload.get("command", "")),
+                    "digest": str(payload.get("digest", "")),
+                },
+                raw,
+            )
+        ]
+    if kind == "question/ask":
+        return [
+            UiEvent(
+                "user-question",
+                {
+                    "questionId": str(
+                        payload.get("questionId", payload.get("question_id", ""))
+                    ),
+                    "question": str(payload.get("question", "")),
+                    "options": payload.get("options", []),
+                },
+                raw,
+            )
+        ]
+    if kind == "plan/review":
+        return [
+            UiEvent(
+                "plan-review",
+                {
+                    "title": str(payload.get("title", "Execution Plan")),
+                    "summary": str(payload.get("summary", "")),
+                },
+                raw,
+            )
+        ]
+    if kind == "file/changed":
+        return [
+            UiEvent(
+                "file-changed",
+                {
+                    "path": str(payload.get("path", "")),
+                    "added": int(payload.get("added", 0)),
+                    "removed": int(payload.get("removed", 0)),
+                    "diff": str(payload.get("diff", "")),
+                },
+                raw,
+            )
+        ]
+    if kind == "turn/usage":
+        return [
+            UiEvent(
+                "usage",
+                {
+                    "inputTokens": int(payload.get("inputTokens", 0)),
+                    "outputTokens": int(payload.get("outputTokens", 0)),
+                    "totalTokens": int(payload.get("totalTokens", 0)),
+                },
+                raw,
+            )
+        ]
     return [UiEvent("raw", {}, raw)]
 
 
@@ -99,6 +163,12 @@ class SessionEventFeed:
         self.projector = projector or EventProjector()
         self.since_seq = 0
         self.seen: set[int] = set()
+
+    def switch_session(self, session_id: str) -> None:
+        """Rebind this feed to *session_id* and reset cursor state."""
+        self.session_id = session_id
+        self.since_seq = 0
+        self.seen.clear()
 
     async def poll(self) -> list[UiEvent]:
         """Read newly published events and project each once."""

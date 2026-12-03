@@ -19,6 +19,7 @@ _METHOD_MAP = {
     "session.create": "session_create",
     "session.close": "session_close",
     "session.prompt": "session_prompt",
+    "session.cancel": "session_cancel",
     "session.events": "session_events",
     "session.fork": "session/fork",
     "session.history": "session/history",
@@ -46,6 +47,8 @@ _METHOD_MAP = {
     "liveshare.shares.update": "liveshare/shares/update",
     "liveshare.shares.remove": "liveshare/shares/remove",
     "liveshare.shares.access": "liveshare/shares/access",
+    "llm.providers.list": "llm/providers/list",
+    "llm.models.list": "llm/models/list",
 }
 
 
@@ -85,6 +88,7 @@ class InProcessTransport:
 
     def __init__(self, controllers: Any) -> None:
         self.controllers = controllers
+        self.context = getattr(controllers, "ctx", None)
 
     async def call(self, method: str, params: Mapping[str, Any]) -> Any:
         handlers = getattr(self.controllers, "handlers", None)
