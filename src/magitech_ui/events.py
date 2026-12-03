@@ -131,6 +131,26 @@ def project_event(event: Any) -> list[UiEvent]:
                 raw,
             )
         ]
+    if kind == "deliverables/presented":
+        files = payload.get("files", [])
+        rows = (
+            [row for row in files if isinstance(row, dict)]
+            if isinstance(files, list)
+            else []
+        )
+        return [
+            UiEvent(
+                "deliverables-presented",
+                {
+                    "turn": payload.get("turn"),
+                    "callId": str(payload.get("callId", "")),
+                    "files": [
+                        str(row.get("path", "")) for row in rows if row.get("path")
+                    ],
+                },
+                raw,
+            )
+        ]
     if kind == "file/changed":
         return [
             UiEvent(
