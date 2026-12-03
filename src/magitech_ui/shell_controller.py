@@ -41,6 +41,7 @@ from magitech_ui.inline_views import (
     render_liveshare_cards,
     render_plugins_view,
     render_schedule_unavailable,
+    render_workflow_view,
     trigger_account_action,
 )
 from magitech_ui.liveshare import OwnerSharesModel
@@ -116,6 +117,9 @@ class ShellController:
             on_new_session=self.new_session,
             on_fork_session=self.fork_session,
             on_delete_session=self.close_session,
+            on_pin_session=self.pin_session,
+            on_rename_session=self.rename_session,
+            on_archive_session=self.archive_session,
             on_kill_job=self.kill_job,
             on_refresh_jobs=self.refresh_jobs,
             on_model_change=self.set_model,
@@ -129,6 +133,9 @@ class ShellController:
             on_question_answer=self.handle_question_answer,
             on_refresh_changes=self.refresh_changes,
             on_terminal_interrupt=self.interrupt_terminal,
+            on_list_dir=self.list_workspace_dir,
+            on_read_file=self.read_workspace_file,
+            on_export_session=self.export_session,
         )
         if self.app.ui_bundle_service is not None:
 
@@ -154,6 +161,12 @@ class ShellController:
                         "Automations",
                         "schedule",
                         _navigate_automations,
+                    ),
+                    MthUiPlugin(
+                        "workflow",
+                        "Workflow",
+                        "account_tree",
+                        lambda app, box: self.navigate("workflow"),
                     ),
                     MthUiPlugin(
                         "liveshare",
@@ -363,6 +376,8 @@ class ShellController:
                 self._pending_plans[call_id] = {
                     "questionId": str(event.payload.get("questionId", "plan-review"))
                 }
+        elif event.kind == "deliverables-presented":
+            _schedule(self.refresh_deliverables)
         elif event.kind == "turn-end":
             # Asks never survive their turn: drop stale tracking entries.
             self._pending_questions.clear()
@@ -643,6 +658,140 @@ class ShellController:
 
         _schedule(_run)
 
+    def refresh_workflow(self) -> None:
+        """Read the host workflow jobs and repaint the view."""
+
+        async def _run() -> None:
+            try:
+                result = await self.contract.invoke(self.principal, "workflow.list")
+            except Exception:
+                return
+            jobs = result.get("jobs", []) if isinstance(result, dict) else []
+            rows = [job for job in jobs if isinstance(job, dict)]
+            self.app.set_shell_view(
+                "workflow",
+                lambda box: render_workflow_view(
+                    box,
+                    rows,
+                    on_refresh=self.refresh_workflow,
+                    on_cancel=self.cancel_workflow,
+                ),
+            )
+
+        _schedule(_run)
+
+    def cancel_workflow(self, job_id: str) -> None:
+        """Cancel one host workflow job."""
+
+        async def _run() -> None:
+            try:
+                await self.contract.invoke(
+                    self.principal,
+                    "workflow.cancel",
+                    {"jobId": job_id, "reason": "user"},
+                )
+            except Exception as exc:
+                ui.notify(f"Failed to cancel workflow: {exc}", type="negative")
+                return
+            ui.notify(f"Cancelled {job_id}", type="positive")
+            self.refresh_workflow()
+
+        _schedule(_run)
+
+    def refresh_deliverables(self) -> None:
+        """Fold durable deliverables events into the timeline."""
+
+        async def _run() -> None:
+            session_id = self.state.active_session_id or self.session_id
+            try:
+                result = await self.contract.invoke(
+                    self.principal,
+                    "deliverables.list",
+                    {"sessionId": session_id},
+                )
+            except Exception:
+                return
+            rows = result.get("deliverables", []) if isinstance(result, dict) else []
+            from nicegui_ai.mth.state import MthDeliverableItem
+
+            timeline = self.app.timeline
+            turn = self.app.state.get_active_turn()
+            if turn is None:
+                # The timeline owns turn rendering; without one there is no
+                # card to attach to. The durable event flow creates it.
+                return
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                path = str(row.get("path", ""))
+                if not path:
+                    continue
+                item = MthDeliverableItem(
+                    file_path=path,
+                    description=str(row.get("description", "")),
+                )
+                timeline.add_deliverable(turn.turn_id, item)
+
+        _schedule(_run)
+
+    def export_session(self) -> None:
+        """Download the active session's bounded event trace as NDJSON."""
+
+        async def _run() -> None:
+            session_id = self.state.active_session_id or self.session_id
+            try:
+                result = await self.contract.invoke(
+                    self.principal,
+                    "session.export",
+                    {"sessionId": session_id},
+                )
+            except Exception as exc:
+                ui.notify(f"Export failed: {exc}", type="negative")
+                return
+            ndjson = result.get("ndjson", "") if isinstance(result, dict) else ""
+            if not isinstance(ndjson, str):
+                ndjson = ""
+            ui.download(ndjson.encode("utf-8"), f"mth-session-{session_id}.jsonl")
+            ui.notify("Session trace exported", type="positive")
+
+        _schedule(_run)
+
+    def list_workspace_dir(self, path: str) -> None:
+        """Populate the file tree from the host workspace API."""
+
+        async def _run() -> None:
+            try:
+                result = await self.contract.invoke(
+                    self.principal, "workspace.list", {"path": path}
+                )
+            except Exception as exc:
+                self.app.inspector_drawer.file_tree.set_loading_error(str(exc))
+                return
+            entries = result.get("entries", []) if isinstance(result, dict) else []
+            rows = [row for row in entries if isinstance(row, dict)]
+            self.app.inspector_drawer.file_tree.set_entries(path, rows)
+
+        _schedule(_run)
+
+    def read_workspace_file(self, path: str) -> None:
+        """Open a workspace file through the host, not local filesystem I/O."""
+
+        async def _run() -> None:
+            try:
+                result = await self.contract.invoke(
+                    self.principal,
+                    "workspace.read",
+                    {"path": path, "offset": 1, "limit": 1000},
+                )
+            except Exception as exc:
+                self.app.inspector_drawer.show_file_text(path, f"Error: {exc}")
+                return
+            text = str(result.get("text", "")) if isinstance(result, dict) else ""
+            eof = bool(result.get("eof", True)) if isinstance(result, dict) else True
+            self.app.inspector_drawer.show_file_text(path, text, eof=eof)
+
+        _schedule(_run)
+
     def refresh_changes(self) -> None:
         """Fetch changed workspace files via workspace.changes into Inspector."""
 
@@ -708,6 +857,66 @@ class ShellController:
                 )
             except Exception as exc:
                 ui.notify(str(exc), type="negative")
+
+        _schedule(_run)
+
+    def pin_session(self, session_id: str) -> None:
+        """Pin a session in the durable host registry."""
+
+        async def _run() -> None:
+            try:
+                result = await self.contract.invoke(
+                    self.principal, "workspace.pinSession", {"sessionId": session_id}
+                )
+            except Exception as exc:
+                ui.notify(f"Failed to pin session: {exc}", type="negative")
+                return
+            if isinstance(result, dict):
+                pinned = result.get("pinnedSessionIds", [])
+                if isinstance(pinned, list):
+                    for item in self.state.sessions:
+                        item.pinned = str(item.id) in pinned
+
+        _schedule(_run)
+
+    def rename_session(self, session_id: str, title: str) -> None:
+        """Rename a session with a durable, user-sourced title event."""
+
+        async def _run() -> None:
+            try:
+                result = await self.contract.invoke(
+                    self.principal,
+                    "session.rename",
+                    {"sessionId": session_id, "title": title},
+                )
+            except Exception as exc:
+                ui.notify(f"Failed to rename session: {exc}", type="negative")
+                return
+            if isinstance(result, dict) and isinstance(result.get("title"), str):
+                for item in self.state.sessions:
+                    if str(item.id) == session_id:
+                        item.title = str(result["title"])
+
+        _schedule(_run)
+
+    def archive_session(self, session_id: str) -> None:
+        """Archive a session in the durable host registry."""
+
+        async def _run() -> None:
+            try:
+                result = await self.contract.invoke(
+                    self.principal,
+                    "workspace.archiveSession",
+                    {"sessionId": session_id},
+                )
+            except Exception as exc:
+                ui.notify(f"Failed to archive session: {exc}", type="negative")
+                return
+            if isinstance(result, dict):
+                archived = result.get("archivedSessionIds", [])
+                if isinstance(archived, list):
+                    for item in self.state.sessions:
+                        item.archived = str(item.id) in archived
 
         _schedule(_run)
 
@@ -974,6 +1183,19 @@ class ShellController:
                 render_host_automations_view(box, schedule_host)
 
             self.app.set_shell_view("automations", _render_host_automations)
+            return
+        if target == "workflow":
+
+            def _render_workflow(box: ui.column) -> None:
+                render_workflow_view(
+                    box,
+                    [],
+                    on_refresh=self.refresh_workflow,
+                    on_cancel=self.cancel_workflow,
+                )
+                self.refresh_workflow()
+
+            self.app.set_shell_view("workflow", _render_workflow)
             return
         if target == "liveshare":
             shares_model = OwnerSharesModel(self.contract.transport)

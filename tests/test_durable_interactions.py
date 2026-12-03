@@ -485,6 +485,8 @@ async def test_pending_hydration(interactions_gui: User) -> None:
 
         controller.select_session("s-2")
         assert controller.session_id == "s-2"
+        # Drive hydration explicitly so the assertion does not race the timer.
+        await controller.hydrate_pending()
 
         # Hydration failures and non-dict snapshots are swallowed, not raised.
         failing = _BridgeTransport(fail_on={"interactions/list"})

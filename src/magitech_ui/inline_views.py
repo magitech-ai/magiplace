@@ -740,6 +740,49 @@ def render_plugins_view(
     }
 
 
+def render_workflow_view(
+    container: ui.column,
+    jobs: list[dict[str, Any]],
+    *,
+    on_cancel: Callable[[str], Any] | None = None,
+    on_refresh: Callable[[], Any] | None = None,
+) -> None:
+    """Render the host's workflow runs with an owner-gated cancel action."""
+    with container:
+        with ui.column().classes("w-full max-w-4xl mx-auto gap-3 pb-10"):
+            with ui.row().classes("w-full items-center justify-between"):
+                ui.label("Workflow runs").classes(
+                    "text-lg font-semibold mth-ink-primary"
+                )
+                ui.button(icon="refresh", on_click=on_refresh or (lambda: None)).props(
+                    "dense flat round size=xs"
+                ).classes("mth-ink-secondary").tooltip("Refresh")
+            if not jobs:
+                ui.label("No workflow runs recorded").classes(
+                    "text-xs mth-ink-secondary"
+                )
+                return
+            for job in jobs:
+                job_id = str(job.get("id", ""))
+                with ui.card().classes(
+                    "w-full mth-elevated rounded-2xl p-3 flex flex-row items-center justify-between gap-3 shadow-none"
+                ):
+                    with ui.column().classes("gap-0.5"):
+                        ui.label(str(job.get("label", job_id))).classes(
+                            "text-sm font-semibold mth-ink-primary"
+                        )
+                        ui.label(str(job.get("status", ""))).classes(
+                            "text-[10px] mth-font-mono mth-ink-muted"
+                        )
+                    if on_cancel is not None and str(job.get("status", "")) not in (
+                        "settled",
+                        "cancelled",
+                    ):
+                        ui.button(
+                            "Cancel", on_click=lambda _, jid=job_id: on_cancel(jid)
+                        ).props("dense flat no-caps size=sm").classes("mth-ink-danger")
+
+
 def render_host_automations_view(
     container: ui.column, model: AutomationsHost
 ) -> dict[str, Any]:

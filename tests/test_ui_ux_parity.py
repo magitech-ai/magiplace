@@ -24,6 +24,23 @@ from magitech_ui.shortcuts_modal import (
     default_shortcuts,
 )
 
+app.config.add_run_config(
+    reload=False,
+    title="probe",
+    viewport="width=device-width",
+    favicon=None,
+    dark=True,
+    language=None,
+    binding_refresh_interval=0.1,
+    reconnect_timeout=3.0,
+    message_history_length=100,
+    tailwind=True,
+    unocss="mini",
+    prod_js=True,
+    show_welcome_message=False,
+    markdown=False,
+)
+
 
 class _ParityTransport:
     """In-memory host transport exercising all shell controller methods."""
@@ -728,6 +745,6 @@ async def test_settings_extensions_and_inline_views(
 
     await asyncio.sleep(0.55)
     page_missing = await gui.open("/poll-missing")
-    for el in page_missing.elements.values():
+    for el in list(page_missing.elements.values()):
         if el.__class__.__name__ == "Timer":
             await el.callback()
