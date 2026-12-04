@@ -6,6 +6,7 @@ import sys
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from dotenv import load_dotenv
 from nicegui import ui
 
 from magitech_ui.auth import WebAuth
@@ -25,6 +26,11 @@ from magitech_ui.startup import (
 from magitech_ui.web_app import WebApp, WebEntryUrl
 
 RunFn = Callable[..., None]
+
+
+def load_host_env() -> None:
+    """Load the host's `.env` before provider configuration is read."""
+    load_dotenv(".env")
 
 
 def default_contract(profile: str | None = None) -> HostContract:
@@ -61,6 +67,7 @@ def serve_web(
     out: Any = None,
 ) -> WebStartup:
     """Parse, announce and serve the Web GUI."""
+    load_host_env()
     args = list(sys.argv[1:] if argv is None else argv)
     startup = parse_web_args(args)
     host_contract = contract or default_contract(startup.profile)
@@ -122,6 +129,7 @@ def serve_desktop(
     run: RunFn | None = None,
 ) -> DesktopApplication:
     """Parse, assemble and serve the Desktop GUI."""
+    load_host_env()
     args = list(sys.argv[1:] if argv is None else argv)
     startup: DesktopStartup = parse_desktop_args(args)
     host_contract = contract or default_contract()

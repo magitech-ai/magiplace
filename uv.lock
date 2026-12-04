@@ -845,6 +845,7 @@ dependencies = [
     { name = "mth-components" },
     { name = "nicegui" },
     { name = "nicegui-ai" },
+    { name = "python-dotenv" },
 ]
 
 [package.dev-dependencies]
@@ -864,6 +865,7 @@ requires-dist = [
     { name = "mth-components", editable = "../mth-components" },
     { name = "nicegui", specifier = ">=3.18.0" },
     { name = "nicegui-ai", editable = "../nicegui-ai" },
+    { name = "python-dotenv", specifier = ">=1.0" },
 ]
 
 [package.metadata.requires-dev]
