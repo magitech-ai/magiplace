@@ -407,3 +407,36 @@ async def test_account_view_without_callbacks(account_user: User) -> None:
     await account_user.open("/account-user-probe")
     with account_user, ui.column() as box:
         render_account_view(box, VIEW)
+
+
+@pytest.mark.asyncio
+async def test_account_menu_item_is_rendered(account_user: User) -> None:
+    from animas import Context
+
+    from magitech_ui.contract import InProcessTransport
+
+    class _Controllers:
+        def __init__(self, ctx: Context) -> None:
+            self.ctx = ctx
+            self.handlers: dict[str, object] = {}
+
+        async def call(self, method: str, params: object) -> object:
+            del method, params
+            return {}
+
+    ctx = Context()
+    await account_user.open("/account-user-probe")
+    with account_user:
+        ShellController(
+            HostContract(InProcessTransport(_Controllers(ctx))),
+            Principal("owner", "menu-render"),
+            session_id="menu-session",
+            projector=EventProjector(),
+        )
+        await ctx.flush()
+    items = [
+        str(getattr(child, "_text", ""))
+        for item in account_user.find(ui.menu_item).elements
+        for child in item.default_slot.children
+    ]
+    assert "Account" in items
