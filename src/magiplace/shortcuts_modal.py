@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -99,6 +99,16 @@ class ShortcutsRegistry:
             or needle in entry.action_id.lower()
             or needle in entry.combo.lower()
         ]
+
+    def apply_bindings(self, bindings: Mapping[str, Any]) -> int:
+        """Restore persisted overrides; unknown, blank or non-string values are ignored."""
+        applied = 0
+        for entry in self.entries:
+            combo = bindings.get(entry.action_id)
+            if entry.editable and isinstance(combo, str) and combo.strip():
+                entry.combo = combo.strip()
+                applied += 1
+        return applied
 
     def set_binding(self, action_id: str, combo: str) -> bool:
         """Override an editable shortcut's key combination."""

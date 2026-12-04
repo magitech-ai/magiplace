@@ -30,6 +30,35 @@ BUILTIN_PLUGINS: tuple[tuple[str, str], ...] = (
     ("Automation Scheduler", "Recurring cron tasks anchored to a workspace"),
     ("MCP Bridge", "Connect external tools via Model Context Protocol"),
 )
+# dsh exposes these as separate built-in settings pages. MTH surfaces the same
+# user-facing seams with the limits it actually owns, and says so where the
+# host has no dedicated service mounted.
+SERVICE_SECTIONS: tuple[tuple[str, str, str], ...] = (
+    ("shell", "Shell", "terminal"),
+    ("agent-loop", "Agent Loop", "account_tree"),
+    ("subagents", "Subagent", "smart_toy"),
+    ("web-search", "Web Search", "search"),
+    ("session-log", "Session Log", "description"),
+)
+SERVICE_LIMIT_FIELDS: dict[str, tuple[str, str, int, int, int, str]] = {
+    "shell": ("shell_timeout_ms", "Shell timeout (seconds)", 10000, 600000, 10000, "s"),
+    "agent-loop": (
+        "agent_loop_parallel_cap",
+        "Agent loop parallel cap",
+        1,
+        16,
+        1,
+        "",
+    ),
+    "subagents": (
+        "subagent_max_concurrent",
+        "Subagent max concurrent",
+        1,
+        16,
+        1,
+        "",
+    ),
+}
 
 
 @dataclass
@@ -140,6 +169,7 @@ class SettingsModal(ui.dialog):
                             ("models", "Models", "memory"),
                             ("presets", "Agent Presets", "smart_toy"),
                             ("plugins", "Built-in Plugins", "extension"),
+                            *SERVICE_SECTIONS,
                         ):
                             btn = (
                                 ui.button(
@@ -194,8 +224,10 @@ class SettingsModal(ui.dialog):
                 self._render_models()
             elif self.active_section == "presets":
                 self._render_presets()
-            else:
+            elif self.active_section == "plugins":
                 self._render_builtin_plugins()
+            else:
+                self._render_service_section(self.active_section)
 
     def _render_general(self) -> None:
         # Configuration file bar
@@ -478,6 +510,42 @@ class SettingsModal(ui.dialog):
         self.settings.active_preset = pid
         self._emit_apply()
         self._render_section()
+
+    def _render_service_section(self, section: str) -> None:
+        """Render the dsh-style built-in service pages with truthful host state."""
+        labels = {sid: label for sid, label, _icon in SERVICE_SECTIONS}
+        ui.label(labels.get(section, section)).classes(
+            "text-sm font-semibold mth-ink-primary pb-2"
+        )
+        if section in SERVICE_LIMIT_FIELDS:
+            field, label, minimum, maximum, step, unit = SERVICE_LIMIT_FIELDS[section]
+            current = int(getattr(self.settings, field))
+            divisor = 1000 if unit == "s" else 1
+            self._font_row(
+                label,
+                current // divisor,
+                lambda d: self._adjust_font(field, d * step, minimum, maximum),
+                unit=unit,
+            )
+            return
+        if section == "web-search":
+            ui.label(
+                f"{len(self.available_models)} configured model route(s) are visible to this host."
+            ).classes("text-xs mth-ink-secondary")
+            ui.label(
+                "Web search and fetch run on the host's provider-neutral web service; "
+                "no separate search-provider settings are mounted here."
+            ).classes("text-[11px] mth-ink-muted")
+            return
+        ui.label("Session events are append-only in the host log.").classes(
+            "text-xs mth-ink-secondary"
+        )
+        ui.label(
+            "Export a session from the composer when you need a local copy."
+        ).classes("text-[11px] mth-ink-muted")
+        ui.button("View configuration file", on_click=self._open_config_viewer).props(
+            "dense flat no-caps size=sm"
+        ).classes("mth-btn-neutral px-3 text-xs")
 
     def _render_builtin_plugins(self) -> None:
         with ui.row().classes(
