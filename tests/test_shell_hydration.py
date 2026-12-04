@@ -183,7 +183,10 @@ async def test_startup_hydration(hydration_gui: User) -> None:
     assert controller.settings.text_font_size == 16
     assert [s.id for s in controller.state.sessions[:2]] == ["s-1", "persisted-1"]
     assert controller.state.goal.paused is True
-    assert _calls(transport, "settings/get") == [{"key": "ui.preferences"}]
+    assert _calls(transport, "settings/get") == [
+        {"key": "ui.preferences"},
+        {"key": "ui.shortcuts"},
+    ]
 
     # A controller whose initial session is already persisted skips the insert.
     with hydration_gui:
