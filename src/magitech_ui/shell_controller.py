@@ -205,7 +205,8 @@ class ShellController:
             # host bundle is mounted here. Refresh its snapshot so host-only
             # plugins (Account, Workflow) appear in navigation.
             self.app.session_drawer.ui_plugins = self.app.ui_plugins.navigation()
-            self.app.session_drawer._render_sessions()
+            self.app.session_drawer.clear()
+            self.app.session_drawer._build_ui()
         self._sync_autocomplete_sources()
         _schedule(self._hydrate_startup)
 
