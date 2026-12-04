@@ -201,6 +201,11 @@ class ShellController:
             )
             self.app.ui_bundle_service.register(host_bundle)
             self.app.ui_bundle_service.mount("magitech-ui-host")
+            # The sidebar copies the plugin list when it is built, before the
+            # host bundle is mounted here. Refresh its snapshot so host-only
+            # plugins (Account, Workflow) appear in navigation.
+            self.app.session_drawer.ui_plugins = self.app.ui_plugins.navigation()
+            self.app.session_drawer._render_sessions()
         self._sync_autocomplete_sources()
         _schedule(self._hydrate_startup)
 
