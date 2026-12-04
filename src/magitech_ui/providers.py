@@ -15,6 +15,7 @@ from collections.abc import Callable
 from typing import Any
 
 from magitech_harness.llm.pi_ai.component import apply as _apply_pi_ai
+from mth_components.oidc_account.component import apply as _apply_oidc_account
 from mth_components.providers.kilo.component import apply as _apply_kilo
 
 #: Keyless anonymous providers: always configured when shipped.
@@ -85,4 +86,27 @@ def mount_configured_providers(ctx: Any) -> list[str]:
     mounted.extend(
         name for name, env_var in PI_AI_PROVIDERS.items() if os.getenv(env_var)
     )
+    oidc_config = _oidc_account_config()
+    if oidc_config is not None:
+        ctx.use(_apply_oidc_account, oidc_config)
+        mounted.append("oidc-account")
     return mounted
+
+
+def _oidc_account_config() -> dict[str, str] | None:
+    """Read the optional relying-party config; missing vars keep it unmounted."""
+    names = (
+        "MTH_OIDC_ISSUER",
+        "MTH_OIDC_CLIENT_ID",
+        "MTH_OIDC_CLIENT_SECRET",
+        "MTH_OIDC_REDIRECT_URI",
+    )
+    values = {name: (os.getenv(name) or "").strip() for name in names}
+    if any(not value for value in values.values()):
+        return None
+    return {
+        "issuer": values["MTH_OIDC_ISSUER"],
+        "client_id": values["MTH_OIDC_CLIENT_ID"],
+        "client_secret": values["MTH_OIDC_CLIENT_SECRET"],
+        "redirect_uri": values["MTH_OIDC_REDIRECT_URI"],
+    }

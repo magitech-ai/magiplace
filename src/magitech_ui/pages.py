@@ -210,6 +210,24 @@ def register_pages(
             ui.timer(0.5, _poll)
         return None
 
+    @ui.page(f"{root}/account/callback")
+    async def _account_callback(request: Request) -> Response:
+        """Complete the OIDC authorization-code callback and return to the shell."""
+        auth_response = _check_web_auth(request, web_auth, f"{root}/account/callback")
+        if auth_response is not None:
+            return auth_response
+        state = request.query_params.get("state")
+        code = request.query_params.get("code")
+        if not state or not code:
+            return Response("Invalid sign-in callback", status_code=400)
+        try:
+            await contract.invoke(
+                principal, "account.complete", {"state": state, "code": code}
+            )
+        except Exception:
+            return Response("Sign-in failed", status_code=400)
+        return RedirectResponse(url=root or "/", status_code=303)
+
     @ui.page(f"{root}/plugins")
     def _plugins(request: Request) -> Response | None:
         auth_response = _check_web_auth(request, web_auth, f"{root}/plugins")

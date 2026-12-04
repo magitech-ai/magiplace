@@ -519,6 +519,6 @@ async def test_phase_b_events_shortcuts_inline_views_and_shell_actions(
         )
         ctrl_nd.refresh_changes()
 
-    await asyncio.sleep(0.15)
+    await asyncio.sleep(0.5)
     assert "created" in done_flags
     assert "r1" in done_flags

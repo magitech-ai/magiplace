@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 import uuid
 from collections.abc import Callable
 from dataclasses import replace
@@ -37,6 +38,7 @@ from magitech_ui.inline_views import (
     install_component,
     liveshare_remove_action,
     open_create_share_dialog,
+    render_account_view,
     render_host_automations_view,
     render_liveshare_cards,
     render_plugins_view,
@@ -101,6 +103,8 @@ class ShellController:
 
         initial_session = MthSession(id=session_id, title=session_id)
         self.state = MthAppState(sessions=[initial_session])
+        self.account: dict[str, Any] | None = None
+        self.account_state: str | None = None
         animas_context = getattr(contract.transport, "context", None)
         self.app = MthApp(
             state=self.state,
@@ -156,6 +160,10 @@ class ShellController:
                     del app, box
                     self.navigate("liveshare")
 
+                def _navigate_account(app: MthApp, box: ui.column) -> None:
+                    del app, box
+                    self.navigate("account")
+
                 return (
                     MthUiPlugin("plugins", "Plugins", "extension", _navigate_plugins),
                     MthUiPlugin(
@@ -175,6 +183,13 @@ class ShellController:
                         "Liveshare",
                         "share",
                         _navigate_liveshare,
+                        "more",
+                    ),
+                    MthUiPlugin(
+                        "account",
+                        "Account",
+                        "person",
+                        _navigate_account,
                         "more",
                     ),
                 )
@@ -295,6 +310,15 @@ class ShellController:
             if isinstance(current_preset, str) and current_preset:
                 self.state.agent_preset = current_preset
             self.app.set_agent_presets(presets, current=self.state.agent_preset)
+        try:
+            account_status = await self.contract.invoke(
+                self.principal, "account.status"
+            )
+        except Exception:
+            account_status = None
+        if isinstance(account_status, dict) and account_status.get("signedIn") is True:
+            account = account_status.get("account")
+            self.account = dict(account) if isinstance(account, dict) else None
         await self.hydrate_pending()
 
     async def load_model_catalog(self) -> list[MthModelOption]:
@@ -1307,6 +1331,19 @@ class ShellController:
 
             self.app.set_shell_view("workflow", _render_workflow)
             return
+        if target == "account":
+
+            def _render_account(box: ui.column) -> None:
+                render_account_view(
+                    box,
+                    self.account,
+                    on_sign_in=self.account_sign_in,
+                    on_refresh=self.account_refresh,
+                    on_sign_out=self.account_sign_out,
+                )
+
+            self.app.set_shell_view("account", _render_account)
+            return
         if target == "liveshare":
             shares_model = OwnerSharesModel(self.contract.transport)
 
@@ -1392,3 +1429,39 @@ class ShellController:
             self.app._handle_abort()
             return True
         return False
+
+    async def account_sign_in(self) -> None:
+        """Begin a PKCE sign-in and hand the browser to the issuer."""
+        state = secrets.token_urlsafe(24)
+        result = await self.contract.invoke(
+            self.principal, "account.authorizeUrl", {"state": state}
+        )
+        url = result.get("url") if isinstance(result, dict) else None
+        if not isinstance(url, str) or not url:
+            ui.notify("Sign-in is unavailable", type="negative")
+            return
+        self.account_state = state
+        ui.navigate.to(url)
+
+    async def account_refresh(self) -> None:
+        """Refresh the durable credential and replace the redacted seat view."""
+        previous = self.account
+        try:
+            result = await self.contract.invoke(self.principal, "account.refresh")
+        except Exception:
+            ui.notify("Could not refresh the account", type="negative")
+            self.account = previous
+            return
+        view = result.get("account") if isinstance(result, dict) else None
+        self.account = dict(view) if isinstance(view, dict) else previous
+
+    async def account_sign_out(self) -> None:
+        """Sign out through the host; restore the seat if the host refuses."""
+        previous = self.account
+        try:
+            await self.contract.invoke(self.principal, "account.signOut")
+        except Exception:
+            ui.notify("Could not sign out", type="negative")
+            self.account = previous
+            return
+        self.account = None
