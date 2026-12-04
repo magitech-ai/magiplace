@@ -212,10 +212,12 @@ def register_pages(
 
     @ui.page(f"{root}/account/callback")
     async def _account_callback(request: Request) -> Response:
-        """Complete the OIDC authorization-code callback and return to the shell."""
-        auth_response = _check_web_auth(request, web_auth, f"{root}/account/callback")
-        if auth_response is not None:
-            return auth_response
+        """Complete the OIDC authorization-code callback and return to the shell.
+
+        Deliberately not gated by ``WebAuth``: the browser returns to the
+        registered redirect host, which may differ from the host-cookie scope,
+        and the PKCE ``state`` binding is the authorization check here.
+        """
         state = request.query_params.get("state")
         code = request.query_params.get("code")
         if not state or not code:

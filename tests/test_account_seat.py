@@ -337,13 +337,19 @@ async def test_sign_in_rejects_missing_url(account_user: User) -> None:
 
 
 @pytest.mark.asyncio
-async def test_gated_callback_requires_host_cookie(
+async def test_callback_works_without_host_cookie(
     account_gui: httpx.AsyncClient,
 ) -> None:
+    """The OAuth callback is bound by PKCE state, not the host web cookie.
+
+    The browser returns to the redirect URI host (localhost) while the host
+    token cookie may be scoped to a different host (127.0.0.1).
+    """
     from magitech_ui.auth import WebAuth
 
+    transport = _Transport()
     register_pages(
-        HostContract(_Transport()),
+        HostContract(transport),
         principal=Principal("owner", "gated-account"),
         marketplace=None,  # type: ignore[arg-type]
         prefix="/gated-account",
@@ -353,7 +359,8 @@ async def test_gated_callback_requires_host_cookie(
     response = await account_gui.get(
         "/gated-account/account/callback?state=s&code=c", follow_redirects=False
     )
-    assert response.status_code == 401
+    assert response.status_code == 303
+    assert ("account/complete", {"state": "s", "code": "c"}) in transport.calls
 
 
 @pytest.mark.asyncio
