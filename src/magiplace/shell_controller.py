@@ -56,6 +56,22 @@ from magiplace.mcp_accounts import McpAccounts
 from magiplace.settings_modal import SettingsModal, UiSettingsState
 from magiplace.shortcuts_modal import ShortcutsModal, ShortcutsRegistry
 
+# Suffixes the Inspector can render from a bounded host binary read.
+PREVIEWABLE_SUFFIXES = frozenset(
+    {
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".webp",
+        ".svg",
+        ".pdf",
+        ".docx",
+        ".xlsx",
+        ".pptx",
+    }
+)
+
 
 def _schedule(coro_fn: Callable[[], Any]) -> None:
     """Run an async controller action on the NiceGUI event loop."""
@@ -893,6 +909,31 @@ class ShellController:
 
     def read_workspace_file(self, path: str) -> None:
         """Open a workspace file through the host, not local filesystem I/O."""
+        if Path(path).suffix.lower() in PREVIEWABLE_SUFFIXES:
+
+            async def _run_binary() -> None:
+                try:
+                    result = await self.contract.invoke(
+                        self.principal,
+                        "workspace.readBinary",
+                        {"path": path},
+                    )
+                except Exception as exc:
+                    ui.notify(
+                        f"Cannot preview {Path(path).name}: {exc}", type="negative"
+                    )
+                    return
+                if not isinstance(result, dict) or not isinstance(
+                    result.get("base64"), str
+                ):
+                    ui.notify("Preview returned an invalid payload", type="negative")
+                    return
+                mime = str(result.get("mimeType", "application/octet-stream"))
+                data_url = f"data:{mime};base64,{result['base64']}"
+                self.app.inspector_drawer.show_binary_preview(path, mime, data_url)
+
+            _schedule(_run_binary)
+            return
 
         async def _run() -> None:
             try:
@@ -1228,10 +1269,29 @@ class ShellController:
         _schedule(_run)
 
     def _handle_workspace_change(self, path: str) -> None:
-        """Persist a workspace change from the header chooser and refresh autocomplete."""
+        """Verify a chosen directory with the host, then persist and refresh."""
         self.state.workspace_root = path
         self._sync_autocomplete_sources()
-        ui.notify(f"Workspace: {path}", type="positive")
+
+        async def _verify() -> None:
+            try:
+                stat = await self.contract.invoke(
+                    self.principal, "workspace.stat", {"path": path}
+                )
+            except Exception as exc:
+                ui.notify(f"Workspace not verified: {exc}", type="warning")
+                return
+            if (
+                not isinstance(stat, dict)
+                or stat.get("exists") is not True
+                or stat.get("type") != "directory"
+            ):
+                ui.notify(f"Workspace not available: {path}", type="negative")
+                return
+            self._persist_setting("ui.workspaceRoot", path)
+            ui.notify(f"Workspace: {path}", type="positive")
+
+        _schedule(_verify)
 
     def _handle_mode_change(self, mode: str) -> None:
         """Apply a work-details mode change from the header chooser without resetting other settings."""
