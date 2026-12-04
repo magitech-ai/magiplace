@@ -9,10 +9,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from magitech_ui.auth import COOKIE_NAME, SECRET_RE, DesktopAuth, make_secret
-from magitech_ui.contract import HostContract, Principal
-from magitech_ui.events import EventProjector, project_event
-from magitech_ui.startup import StartupError, parse_desktop_args, parse_web_args
+from magiplace.auth import COOKIE_NAME, SECRET_RE, DesktopAuth, make_secret
+from magiplace.contract import HostContract, Principal
+from magiplace.events import EventProjector, project_event
+from magiplace.startup import StartupError, parse_desktop_args, parse_web_args
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -180,7 +180,7 @@ async def test_session_event_feed() -> None:
             ]
         }
     )
-    from magitech_ui.events import SessionEventFeed
+    from magiplace.events import SessionEventFeed
 
     feed = SessionEventFeed(
         HostContract(contract),

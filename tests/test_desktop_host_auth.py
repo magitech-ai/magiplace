@@ -6,16 +6,16 @@ from pathlib import Path
 
 import pytest
 
-from magitech_ui.auth import COOKIE_NAME, SECRET_RE, DesktopAuth, make_secret
-from magitech_ui.contract import HostContract, HostError, Principal
-from magitech_ui.desktop import (
+from magiplace.auth import COOKIE_NAME, SECRET_RE, DesktopAuth, make_secret
+from magiplace.contract import HostContract, HostError, Principal
+from magiplace.desktop import (
     DEFAULT_KEYBINDINGS,
     DesktopApplication,
     UpdateSchedule,
 )
-from magitech_ui.host import DesktopHost
-from magitech_ui.marketplace import InMemoryMarketplace
-from magitech_ui.startup import parse_desktop_args
+from magiplace.host import DesktopHost
+from magiplace.marketplace import InMemoryMarketplace
+from magiplace.startup import parse_desktop_args
 
 
 class _Transport:

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from magitech_ui.startup import StartupError, WebStartup
+from magiplace.startup import StartupError, WebStartup
 
 EntryProvider = Callable[[str, list["WebEntryUrl"]], None]
 
@@ -61,13 +61,13 @@ class WebApp:
     def exposure_warning(self) -> str | None:
         """Warn when plain HTTP binds a non-loopback interface."""
         if self.startup.protocol == "http:" and not is_loopback_host(self.startup.host):
-            return "mth web: listening on a non-loopback host over plain HTTP"
+            return "magi web: listening on a non-loopback host over plain HTTP"
         return None
 
     def collect_entry_urls(self) -> list[WebEntryUrl]:
         """Collect complete entry URLs in provider order."""
         base = self.get_advertised_url()
-        entries: list[WebEntryUrl] = [WebEntryUrl("mth web", base, True)]
+        entries: list[WebEntryUrl] = [WebEntryUrl("magi web", base, True)]
         for provider in self.entry_providers:
             provider(base, entries)
         return entries

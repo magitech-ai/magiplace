@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from magitech_ui.boot import BootError, BootKernel, BootPage, ModuleEntry
-from magitech_ui.marketplace import (
+from magiplace.boot import BootError, BootKernel, BootPage, ModuleEntry
+from magiplace.marketplace import (
     DEFAULT_COMPONENTS,
     InMemoryMarketplace,
     MarketplaceError,

@@ -7,11 +7,11 @@ from typing import Any
 
 from nicegui import ui
 
-from magitech_ui.automations import AutomationsHost
-from magitech_ui.contract import Principal
-from magitech_ui.liveshare import OwnerSharesModel
-from magitech_ui.marketplace import MarketplaceError, PluginsPageModel
-from magitech_ui.settings_modal import UiSettingsState
+from magiplace.automations import AutomationsHost
+from magiplace.contract import Principal
+from magiplace.liveshare import OwnerSharesModel
+from magiplace.marketplace import MarketplaceError, PluginsPageModel
+from magiplace.settings_modal import UiSettingsState
 
 BUILTIN_CAPABILITIES: tuple[tuple[str, str, str], ...] = (
     (
@@ -359,7 +359,7 @@ def render_plugins_view(
                 ).classes("mth-ink-muted")
             ui.label(desc).classes("text-xs mth-ink-secondary")
             ui.label(
-                "Managed automatically by Magitech Harness for active workspaces."
+                "Managed automatically by Magimoire for active workspaces."
             ).classes("text-[11px] mth-ink-muted")
             with ui.row().classes("w-full justify-end pt-1"):
                 ui.button("Close", on_click=dlg.close).props(
@@ -1042,7 +1042,7 @@ def render_schedule_unavailable(container: ui.column) -> None:
                 "text-sm font-semibold mth-ink-primary"
             )
             ui.label(
-                "Add a magitech_harness.schedule.engine:ScheduleService row to the "
+                "Add a magimoire.schedule.engine:ScheduleService row to the "
                 "host profile to manage automation tasks."
             ).classes("text-xs mth-ink-secondary")
 

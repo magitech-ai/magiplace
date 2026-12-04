@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
 
-from magitech_ui.contract import HostContract, Principal
+from magiplace.contract import HostContract, Principal
 
 
 @dataclass(frozen=True)

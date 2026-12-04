@@ -1,4 +1,4 @@
-"""Desktop and Web credential verification helpers for magitech-ui."""
+"""Desktop and Web credential verification helpers for magiplace."""
 
 from __future__ import annotations
 

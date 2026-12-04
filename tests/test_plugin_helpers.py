@@ -11,15 +11,15 @@ import pytest
 from nicegui import app, ui
 from nicegui.testing import User
 
-from magitech_ui.contract import HostContract, Principal
-from magitech_ui.inline_views import (
+from magiplace.contract import HostContract, Principal
+from magiplace.inline_views import (
     install_host_plugin,
     refresh_host_plugins,
     remove_host_plugin,
     set_host_plugin_enabled,
     show_host_plugin_detail,
 )
-from magitech_ui.marketplace import (
+from magiplace.marketplace import (
     HostMarketplace,
     InMemoryMarketplace,
     PluginsPageModel,

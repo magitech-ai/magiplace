@@ -17,11 +17,11 @@ import pytest
 from nicegui import app, ui
 from nicegui.testing import User
 
-from magitech_ui.automations import AutomationsHost, automations_host_from_transport
-from magitech_ui.contract import HostContract, Principal
-from magitech_ui.events import EventProjector
-from magitech_ui.marketplace import MarketplaceError, PluginsPageModel
-from magitech_ui.shell_controller import ShellController
+from magiplace.automations import AutomationsHost, automations_host_from_transport
+from magiplace.contract import HostContract, Principal
+from magiplace.events import EventProjector
+from magiplace.marketplace import MarketplaceError, PluginsPageModel
+from magiplace.shell_controller import ShellController
 
 app.config.add_run_config(
     reload=False,
@@ -422,7 +422,7 @@ async def test_automations_page_fallback(automations_gui: User) -> None:
     failing = _ScheduleTransport()
     failing.fail_on.add("schedule/list")
     with automations_gui:
-        from magitech_ui.inline_views import render_host_automations_view
+        from magiplace.inline_views import render_host_automations_view
 
         await render_host_automations_view(
             ui.column(), AutomationsHost(_contract(failing), Principal("owner", "web"))
@@ -441,7 +441,7 @@ def test_demo_marketplace_is_explicit_only() -> None:
 
 def test_settings_round_trip() -> None:
     """UiSettingsState restores typed fields and ignores unknown junk."""
-    from magitech_ui.settings_modal import UiSettingsState
+    from magiplace.settings_modal import UiSettingsState
 
     restored = UiSettingsState.from_dict(
         {

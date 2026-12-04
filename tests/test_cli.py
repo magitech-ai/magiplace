@@ -7,9 +7,9 @@ from typing import Any
 
 import pytest
 
-from magitech_ui import cli
-from magitech_ui.contract import HostContract, Principal
-from magitech_ui.marketplace import InMemoryMarketplace
+from magiplace import cli
+from magiplace.contract import HostContract, Principal
+from magiplace.marketplace import InMemoryMarketplace
 
 
 class _Transport:
@@ -35,7 +35,7 @@ def test_default_contract_named_web_profile(
 def test_serve_web_surfaces_invalid_profile_ui_bundles(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from magitech_harness.profiles import launcher
+    from magimoire.profiles import launcher
 
     def fail_read(_profile: str) -> list[str]:
         raise ValueError("invalid profile bundle list")
@@ -79,7 +79,7 @@ def test_serve_web(
         out=stream,
     )
     assert startup.public_url == "https://app.example/ui/"
-    assert "mth web: https://app.example/ui/" in stream.getvalue()
+    assert "magi web: https://app.example/ui/" in stream.getvalue()
     assert seen["port"] == 9999
     assert seen["ssl_certfile"] == "c.pem"
     assert seen["ssl_keyfile"] == "k.pem"

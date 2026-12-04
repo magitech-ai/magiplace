@@ -11,11 +11,11 @@ import pytest
 from nicegui import app, ui
 from nicegui.testing import User
 
-from magitech_ui import providers
-from magitech_ui.contract import HostContract, Principal
-from magitech_ui.events import EventProjector
-from magitech_ui.pages import register_pages
-from magitech_ui.shell_controller import ShellController
+from magiplace import providers
+from magiplace.contract import HostContract, Principal
+from magiplace.events import EventProjector
+from magiplace.pages import register_pages
+from magiplace.shell_controller import ShellController
 
 app.config.add_run_config(
     reload=False,
@@ -249,7 +249,7 @@ def test_provider_mounts_only_when_configured(monkeypatch: Any) -> None:
 
 @pytest.mark.asyncio
 async def test_account_view_renders_signed_in_state(account_user: User) -> None:
-    from magitech_ui.inline_views import render_account_view
+    from magiplace.inline_views import render_account_view
 
     await account_user.open("/account-user-probe")
     with account_user, ui.column() as box:
@@ -288,7 +288,7 @@ async def test_shell_account_plugin_navigates(
 ) -> None:
     from animas import Context
 
-    from magitech_ui.contract import InProcessTransport
+    from magiplace.contract import InProcessTransport
 
     class _Controllers:
         def __init__(self, ctx: Context) -> None:
@@ -345,7 +345,7 @@ async def test_callback_works_without_host_cookie(
     The browser returns to the redirect URI host (localhost) while the host
     token cookie may be scoped to a different host (127.0.0.1).
     """
-    from magitech_ui.auth import WebAuth
+    from magiplace.auth import WebAuth
 
     transport = _Transport()
     register_pages(
@@ -399,7 +399,7 @@ async def test_session_actions_with_unrelated_results(account_user: User) -> Non
 
 @pytest.mark.asyncio
 async def test_account_view_renders_signed_out_state(account_user: User) -> None:
-    from magitech_ui.inline_views import render_account_view
+    from magiplace.inline_views import render_account_view
 
     await account_user.open("/account-user-probe")
     with account_user, ui.column() as box:
@@ -415,7 +415,7 @@ async def test_account_view_renders_signed_out_state(account_user: User) -> None
 
 @pytest.mark.asyncio
 async def test_account_view_without_callbacks(account_user: User) -> None:
-    from magitech_ui.inline_views import render_account_view
+    from magiplace.inline_views import render_account_view
 
     await account_user.open("/account-user-probe")
     with account_user, ui.column() as box:
@@ -426,7 +426,7 @@ async def test_account_view_without_callbacks(account_user: User) -> None:
 async def test_account_menu_item_is_rendered(account_user: User) -> None:
     from animas import Context
 
-    from magitech_ui.contract import InProcessTransport
+    from magiplace.contract import InProcessTransport
 
     class _Controllers:
         def __init__(self, ctx: Context) -> None:

@@ -4,20 +4,20 @@ from __future__ import annotations
 
 import pytest
 
-from magitech_ui.contract import (
+from magiplace.contract import (
     API_VERSION,
     HostContract,
     HostError,
     InProcessTransport,
     Principal,
 )
-from magitech_ui.startup import (
+from magiplace.startup import (
     StartupError,
     parse_desktop_args,
     parse_public_url,
     parse_web_args,
 )
-from magitech_ui.web_app import WebApp, WebEntryUrl, bind_url_host, is_loopback_host
+from magiplace.web_app import WebApp, WebEntryUrl, bind_url_host, is_loopback_host
 
 
 async def test_principal_and_contract() -> None:
@@ -177,5 +177,5 @@ def test_web_app_service() -> None:
     )
     assert published.get_advertised_url() == "https://app.example/ui/"
     entries = published.collect_entry_urls()
-    assert entries[0] == WebEntryUrl("mth web", "https://app.example/ui/", True)
+    assert entries[0] == WebEntryUrl("magi web", "https://app.example/ui/", True)
     assert entries[1].open is False

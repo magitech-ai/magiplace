@@ -12,17 +12,17 @@ from nicegui import app
 from nicegui.testing import User
 from nicegui_ai.mth.app import MthApp
 
-from magitech_ui.boot import BootPage
-from magitech_ui.contract import HostContract, Principal
-from magitech_ui.events import EventProjector, SessionEventFeed, project_event
-from magitech_ui.liveshare import LiveshareError, OwnerSharesModel, OwnerSharesTransport
-from magitech_ui.marketplace import (
+from magiplace.boot import BootPage
+from magiplace.contract import HostContract, Principal
+from magiplace.events import EventProjector, SessionEventFeed, project_event
+from magiplace.liveshare import LiveshareError, OwnerSharesModel, OwnerSharesTransport
+from magiplace.marketplace import (
     InMemoryMarketplace,
     MarketplaceError,
     PluginsPageModel,
 )
-from magitech_ui.mcp_accounts import AccountView, InMemoryMcpAccounts
-from magitech_ui.pages import (
+from magiplace.mcp_accounts import AccountView, InMemoryMcpAccounts
+from magiplace.pages import (
     _account_action,
     _install,
     _liveshare_create,
@@ -332,7 +332,7 @@ async def test_shell_consumes_projection(gui: User) -> None:
 
 
 def test_shell_event_text_uses_lossless_raw() -> None:
-    from magitech_ui.pages import ShellEventView
+    from magiplace.pages import ShellEventView
 
     event = project_event(
         type("Ev", (), {"type": "turn/end", "payload": {"reason": "stop"}, "seq": 9})()

@@ -806,9 +806,9 @@ wheels = [
 ]
 
 [[package]]
-name = "magitech-harness"
+name = "magimoire"
 version = "0.3.0"
-source = { editable = "../magitech-harness" }
+source = { editable = "../magimoire" }
 dependencies = [
     { name = "animas" },
     { name = "httpx" },
@@ -835,14 +835,14 @@ dev = [
 ]
 
 [[package]]
-name = "magitech-ui"
+name = "magiplace"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "animas" },
     { name = "httpx" },
-    { name = "magitech-harness" },
-    { name = "mth-components" },
+    { name = "magimoire" },
+    { name = "magirunes" },
     { name = "nicegui" },
     { name = "nicegui-ai" },
     { name = "python-dotenv" },
@@ -861,11 +861,43 @@ dev = [
 requires-dist = [
     { name = "animas", editable = "../animas" },
     { name = "httpx", specifier = ">=0.27.0" },
-    { name = "magitech-harness", editable = "../magitech-harness" },
-    { name = "mth-components", editable = "../mth-components" },
+    { name = "magimoire", editable = "../magimoire" },
+    { name = "magirunes", editable = "../magirunes" },
     { name = "nicegui", specifier = ">=3.18.0" },
     { name = "nicegui-ai", editable = "../nicegui-ai" },
     { name = "python-dotenv", specifier = ">=1.0" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "mypy", specifier = ">=1.15.0" },
+    { name = "pytest", specifier = ">=9.2.0" },
+    { name = "pytest-asyncio", specifier = ">=1.4.1.post1" },
+    { name = "pytest-cov", specifier = ">=7.1.0" },
+    { name = "ruff", specifier = ">=0.17.4" },
+]
+
+[[package]]
+name = "magirunes"
+version = "0.3.0"
+source = { editable = "../magirunes" }
+dependencies = [
+    { name = "animas" },
+    { name = "httpx" },
+    { name = "magimoire" },
+    { name = "pillow" },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "animas", editable = "../animas" },
+    { name = "httpx", specifier = ">=0.27.0" },
+    { name = "magimoire", editable = "../magimoire" },
+    { name = "pillow", specifier = ">=13.0.0" },
+    { name = "pydantic", specifier = ">=2.0.0" },
+    { name = "pyyaml", specifier = ">=6.0.0" },
 ]
 
 [package.metadata.requires-dev]
@@ -982,38 +1014,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/81/99/157e10966b033b363aeda5263e82596ee232a0b1d082fdbf90aa417ff083/markupsafe-3.0.4-cp315-cp315t-win32.whl", hash = "sha256:e49fb0d1ce92cfa0cb198cc5b1b11cdf9d0638658e2a2db2687e39db7c87fc78", size = 14300, upload-time = "2026-10-02T23:06:53.241Z" },
     { url = "https://files.pythonhosted.org/packages/33/05/55884815414c9706a23deca150b72c25a62109e65b0b6ce232077802c719/markupsafe-3.0.4-cp315-cp315t-win_amd64.whl", hash = "sha256:4f6e0852a0283b1b1fd776eeb7b766a5f440b3e2bd31ab51af3b400585f3965c", size = 14522, upload-time = "2026-10-02T23:06:54.729Z" },
     { url = "https://files.pythonhosted.org/packages/92/f9/ecbde7149e95b8a0f18e16d5d747f7dc06049d5da2e4f77f6f5e4a1f46a8/markupsafe-3.0.4-cp315-cp315t-win_arm64.whl", hash = "sha256:39dbacefc411633db5b4378b066a9aca70a3d7e2922c9e578d825f844026eeba", size = 14417, upload-time = "2026-10-02T23:06:56.246Z" },
-]
-
-[[package]]
-name = "mth-components"
-version = "0.3.0"
-source = { editable = "../mth-components" }
-dependencies = [
-    { name = "animas" },
-    { name = "httpx" },
-    { name = "magitech-harness" },
-    { name = "pillow" },
-    { name = "pydantic" },
-    { name = "pyyaml" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "animas", editable = "../animas" },
-    { name = "httpx", specifier = ">=0.27.0" },
-    { name = "magitech-harness", editable = "../magitech-harness" },
-    { name = "pillow", specifier = ">=13.0.0" },
-    { name = "pydantic", specifier = ">=2.0.0" },
-    { name = "pyyaml", specifier = ">=6.0.0" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "mypy", specifier = ">=1.15.0" },
-    { name = "pytest", specifier = ">=9.2.0" },
-    { name = "pytest-asyncio", specifier = ">=1.4.1.post1" },
-    { name = "pytest-cov", specifier = ">=7.1.0" },
-    { name = "ruff", specifier = ">=0.17.4" },
 ]
 
 [[package]]

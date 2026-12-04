@@ -9,8 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
-from magitech_ui.contract import HostContract, Principal
-from magitech_ui.mcp_accounts import AccountView, McpAccounts
+from magiplace.contract import HostContract, Principal
+from magiplace.mcp_accounts import AccountView, McpAccounts
 
 PORTED_CONNECTORS = frozenset({"notion"})
 
@@ -35,7 +35,7 @@ class ComponentRecord:
 
 
 class Marketplace(Protocol):
-    """Read/write seam over the official mth-components marketplace."""
+    """Read/write seam over the official magirunes marketplace."""
 
     def discover(self) -> tuple[ComponentRecord, ...]: ...  # pragma: no cover
 
@@ -104,7 +104,7 @@ class HostMarketplace:
     """Host-backed marketplace over the contract's ``plugins/*`` surface.
 
     Active only when the transport exposes controllers with a mounted plugin
-    manager (an ``mth_components.plugin_manager.component:apply`` profile row);
+    manager (an ``magirunes.plugin_manager.component:apply`` profile row);
     otherwise the page keeps its deterministic in-memory marketplace.
     """
 

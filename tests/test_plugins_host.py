@@ -17,15 +17,15 @@ import pytest
 from nicegui import app, ui
 from nicegui.testing import User
 
-from magitech_ui.contract import HostContract, Principal
-from magitech_ui.events import EventProjector
-from magitech_ui.marketplace import (
+from magiplace.contract import HostContract, Principal
+from magiplace.events import EventProjector
+from magiplace.marketplace import (
     HostMarketplace,
     InMemoryMarketplace,
     PluginsPageModel,
     host_marketplace_from_transport,
 )
-from magitech_ui.shell_controller import ShellController
+from magiplace.shell_controller import ShellController
 
 app.config.add_run_config(
     reload=False,
@@ -361,7 +361,7 @@ async def test_plugins_page_demo_fallback(plugins_gui: User) -> None:
 
         # The demo seam is available when explicitly injected (tests and
         # standalone UIs); installing flips the injected model, not the host.
-        from magitech_ui.marketplace import InMemoryMarketplace, PluginsPageModel
+        from magiplace.marketplace import InMemoryMarketplace, PluginsPageModel
 
         demo = PluginsPageModel(InMemoryMarketplace())
         controller.marketplace = demo.marketplace
