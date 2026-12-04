@@ -398,6 +398,12 @@ async def test_account_view_renders_signed_out_state(account_user: User) -> None
     with account_user, ui.column() as box:
         render_account_view(box, None)
         render_account_view(box, None, on_sign_in=lambda: None)
+        buttons = [b for b in account_user.find(ui.button).elements]
+        sign_in = next(
+            b for b in buttons if "Sign in with Magitech" in getattr(b, "text", "")
+        )
+        assert "mth-btn-accent" in sign_in._classes
+        assert "mth-ink-primary" not in sign_in._classes
 
 
 @pytest.mark.asyncio

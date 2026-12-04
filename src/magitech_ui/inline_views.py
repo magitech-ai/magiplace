@@ -1133,7 +1133,7 @@ def render_account_view(
                 ui.label("Not signed in").classes("text-sm mth-ink-secondary")
                 if on_sign_in is not None:
                     ui.button("Sign in with Magitech", on_click=on_sign_in).classes(
-                        "mth-ink-primary"
+                        "mth-btn-accent px-4"
                     )
                 return
             ui.label(str(account.get("email") or account.get("sub", ""))).classes(
