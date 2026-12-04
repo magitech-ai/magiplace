@@ -13,11 +13,11 @@ from nicegui_ai.mth.brand import spark_mark_html
 from nicegui_ai.mth.icons import install_coolicons
 from nicegui_ai.mth.theme import setup_mth_theme
 
-from magitech_ui.auth import WEB_COOKIE_NAME, WebAuth
-from magitech_ui.boot import BootPage
-from magitech_ui.contract import HostContract, Principal
-from magitech_ui.events import EventProjector, SessionEventFeed, UiEvent
-from magitech_ui.inline_views import (
+from magiplace.auth import WEB_COOKIE_NAME, WebAuth
+from magiplace.boot import BootPage
+from magiplace.contract import HostContract, Principal
+from magiplace.events import EventProjector, SessionEventFeed, UiEvent
+from magiplace.inline_views import (
     install_component,
     liveshare_create_action,
     liveshare_remove_action,
@@ -25,11 +25,11 @@ from magitech_ui.inline_views import (
     render_plugins_view,
     trigger_account_action,
 )
-from magitech_ui.liveshare import OwnerSharesModel
-from magitech_ui.liveshare_viewer import ViewerPageModel, ViewerRelayClient
-from magitech_ui.marketplace import Marketplace, PluginsPageModel
-from magitech_ui.mcp_accounts import McpAccounts
-from magitech_ui.shell_controller import ShellController
+from magiplace.liveshare import OwnerSharesModel
+from magiplace.liveshare_viewer import ViewerPageModel, ViewerRelayClient
+from magiplace.marketplace import Marketplace, PluginsPageModel
+from magiplace.mcp_accounts import McpAccounts
+from magiplace.shell_controller import ShellController
 
 
 def prompt_sender(
@@ -151,15 +151,15 @@ def register_pages(
     shared_projection = projector or (
         event_feed.projector if event_feed else EventProjector()
     )
-    enabled_ui_bundles: tuple[str, ...] = ("mth-base-ui", "magitech-ui-host")
+    enabled_ui_bundles: tuple[str, ...] = ("mth-base-ui", "magiplace-host")
     if ui_profile:
-        from magitech_harness.profiles.launcher import (
+        from magimoire.profiles.launcher import (
             read_components,
         )
 
         enabled_ui_bundles = (
             "mth-base-ui",
-            "magitech-ui-host",
+            "magiplace-host",
             *read_components(ui_profile),
         )
 

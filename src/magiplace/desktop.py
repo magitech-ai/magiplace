@@ -6,14 +6,14 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from magitech_ui.auth import DesktopAuth, make_secret
-from magitech_ui.contract import HostContract, Principal
-from magitech_ui.events import EventProjector, SessionEventFeed
-from magitech_ui.host import DesktopHost
-from magitech_ui.marketplace import Marketplace
-from magitech_ui.mcp_accounts import McpContractAccounts
-from magitech_ui.pages import register_pages
-from magitech_ui.startup import DesktopStartup
+from magiplace.auth import DesktopAuth, make_secret
+from magiplace.contract import HostContract, Principal
+from magiplace.events import EventProjector, SessionEventFeed
+from magiplace.host import DesktopHost
+from magiplace.marketplace import Marketplace
+from magiplace.mcp_accounts import McpContractAccounts
+from magiplace.pages import register_pages
+from magiplace.startup import DesktopStartup
 
 
 @dataclass(frozen=True)
@@ -35,7 +35,7 @@ DEFAULT_KEYBINDINGS = (
 class DesktopWindow:
     """Window geometry owned by the Desktop entry point."""
 
-    title: str = "Magitech Harness"
+    title: str = "Magimoire"
     width: int = 1280
     height: int = 800
     frameless: bool = True
@@ -58,7 +58,7 @@ class UpdateSchedule:
 
 
 class DesktopApplication:
-    """`mth-desktop` entry point assembled from shared NiceGUI primitives."""
+    """`magi-desktop` entry point assembled from shared NiceGUI primitives."""
 
     def __init__(
         self,

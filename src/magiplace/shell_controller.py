@@ -24,17 +24,17 @@ from nicegui_ai.mth.state import (
 )
 from nicegui_ai.mth.ui_bundles import MthUiBundle
 
-from magitech_ui.automations import (
+from magiplace.automations import (
     automations_host_from_transport,
 )
-from magitech_ui.contract import HostContract, Principal
-from magitech_ui.events import (
+from magiplace.contract import HostContract, Principal
+from magiplace.events import (
     EventProjector,
     SessionEventFeed,
     UiEvent,
     project_event,
 )
-from magitech_ui.inline_views import (
+from magiplace.inline_views import (
     install_component,
     liveshare_remove_action,
     open_create_share_dialog,
@@ -46,15 +46,15 @@ from magitech_ui.inline_views import (
     render_workflow_view,
     trigger_account_action,
 )
-from magitech_ui.liveshare import OwnerSharesModel
-from magitech_ui.marketplace import (
+from magiplace.liveshare import OwnerSharesModel
+from magiplace.marketplace import (
     Marketplace,
     PluginsPageModel,
     host_marketplace_from_transport,
 )
-from magitech_ui.mcp_accounts import McpAccounts
-from magitech_ui.settings_modal import SettingsModal, UiSettingsState
-from magitech_ui.shortcuts_modal import ShortcutsModal, ShortcutsRegistry
+from magiplace.mcp_accounts import McpAccounts
+from magiplace.settings_modal import SettingsModal, UiSettingsState
+from magiplace.shortcuts_modal import ShortcutsModal, ShortcutsRegistry
 
 
 def _schedule(coro_fn: Callable[[], Any]) -> None:
@@ -195,12 +195,12 @@ class ShellController:
                 )
 
             host_bundle = MthUiBundle(
-                id="magitech-ui-host",
-                title="Magitech UI Host",
+                id="magiplace-host",
+                title="Magiplace Host",
                 providers=(_host_ui_provider,),
             )
             self.app.ui_bundle_service.register(host_bundle)
-            self.app.ui_bundle_service.mount("magitech-ui-host")
+            self.app.ui_bundle_service.mount("magiplace-host")
             # The sidebar copies the plugin list when it is built, before the
             # host bundle is mounted here. Refresh its snapshot so host-only
             # plugins (Account, Workflow) appear in navigation.

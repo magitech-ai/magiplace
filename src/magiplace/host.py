@@ -10,8 +10,8 @@ import asyncio
 import contextlib
 from dataclasses import dataclass
 
-from magitech_ui.auth import DesktopAuth
-from magitech_ui.contract import HostContract, HostError, Principal
+from magiplace.auth import DesktopAuth
+from magiplace.contract import HostContract, HostError, Principal
 
 
 @dataclass(frozen=True)

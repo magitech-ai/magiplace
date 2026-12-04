@@ -1,7 +1,7 @@
 """Host-backed automations over the contract's ``schedule/*`` surface.
 
 Active only when the transport exposes controllers with a mounted schedule
-service (a ``magitech_harness.schedule.engine:ScheduleService`` profile row);
+service (a ``magimoire.schedule.engine:ScheduleService`` profile row);
 otherwise the Automations page shows an honest unavailable state instead of a
 local-only list that silently persists to UI settings.
 """
@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from magitech_ui.contract import HostContract, Principal
+from magiplace.contract import HostContract, Principal
 
 
 class AutomationsHost:

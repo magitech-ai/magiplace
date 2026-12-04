@@ -1,5 +1,5 @@
 {
-  "source": "dsh 4b399c39a6d1479cd84ca591b4d7c88e24d38a96:packages/workflow/tool-workflow/src/types.ts + magitech-harness session events",
+  "source": "dsh 4b399c39a6d1479cd84ca591b4d7c88e24d38a96:packages/workflow/tool-workflow/src/types.ts + magimoire session events",
   "raw_event": {
     "type": "tool-workflow/run-start",
     "payload": {"runId": "wf-1", "name": "audit"},

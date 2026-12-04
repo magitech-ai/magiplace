@@ -11,14 +11,14 @@ import pytest
 from nicegui import app
 from nicegui.testing import User
 
-from magitech_ui.contract import HostContract, Principal
-from magitech_ui.liveshare_viewer import (
+from magiplace.contract import HostContract, Principal
+from magiplace.liveshare_viewer import (
     HttpViewerRelayClient,
     ViewerPageModel,
     ViewerRelayError,
 )
-from magitech_ui.marketplace import InMemoryMarketplace
-from magitech_ui.pages import register_pages
+from magiplace.marketplace import InMemoryMarketplace
+from magiplace.pages import register_pages
 
 app.config.add_run_config(
     reload=False,

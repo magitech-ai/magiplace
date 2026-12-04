@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from magitech_ui.marketplace import (
+from magiplace.marketplace import (
     InMemoryMarketplace,
     MarketplaceError,
     PluginsPageModel,
 )
-from magitech_ui.mcp_accounts import AccountView, InMemoryMcpAccounts
+from magiplace.mcp_accounts import AccountView, InMemoryMcpAccounts
 
 
 def test_account_view_redaction() -> None:
@@ -83,7 +83,7 @@ class RecordingContract:
 
 
 async def test_contract_accounts() -> None:
-    from magitech_ui.mcp_accounts import McpContractAccounts
+    from magiplace.mcp_accounts import McpContractAccounts
 
     contract = RecordingContract()
     principal = object()

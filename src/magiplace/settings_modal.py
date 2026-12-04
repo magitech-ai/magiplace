@@ -154,7 +154,7 @@ class SettingsModal(ui.dialog):
                             )
                             self.nav_buttons[sec_id] = btn
 
-                    ui.label("Magitech Harness · v0.1.0").classes(
+                    ui.label("Magimoire · v0.1.0").classes(
                         "text-[11px] mth-ink-muted px-3 pt-2 border-t mth-border-seam w-full"
                     )
 

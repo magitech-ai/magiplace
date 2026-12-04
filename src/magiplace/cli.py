@@ -1,4 +1,4 @@
-"""`mth-web` and `mth-desktop` entry points."""
+"""`magi-web` and `magi-desktop` entry points."""
 
 from __future__ import annotations
 
@@ -9,21 +9,21 @@ from typing import Any
 from dotenv import load_dotenv
 from nicegui import ui
 
-from magitech_ui.auth import WebAuth
-from magitech_ui.contract import HostContract, InProcessTransport, Principal
-from magitech_ui.desktop import DesktopApplication
-from magitech_ui.events import EventProjector, SessionEventFeed
-from magitech_ui.marketplace import InMemoryMarketplace, Marketplace
-from magitech_ui.mcp_accounts import McpContractAccounts
-from magitech_ui.pages import register_pages
-from magitech_ui.providers import mount_configured_providers
-from magitech_ui.startup import (
+from magiplace.auth import WebAuth
+from magiplace.contract import HostContract, InProcessTransport, Principal
+from magiplace.desktop import DesktopApplication
+from magiplace.events import EventProjector, SessionEventFeed
+from magiplace.marketplace import InMemoryMarketplace, Marketplace
+from magiplace.mcp_accounts import McpContractAccounts
+from magiplace.pages import register_pages
+from magiplace.providers import mount_configured_providers
+from magiplace.startup import (
     DesktopStartup,
     WebStartup,
     parse_desktop_args,
     parse_web_args,
 )
-from magitech_ui.web_app import WebApp, WebEntryUrl
+from magiplace.web_app import WebApp, WebEntryUrl
 
 RunFn = Callable[..., None]
 
@@ -40,11 +40,11 @@ def default_contract(profile: str | None = None) -> HostContract:
     controllers, so the composer's model picker lists only models discovered
     from routes the host actually serves (dsh picker parity).
     """
-    from magitech_harness import create_harness
-    from magitech_harness.remote.controllers import RemoteControllers
+    from magimoire import create_harness
+    from magimoire.remote.controllers import RemoteControllers
 
     if profile:
-        from magitech_harness.profiles.launcher import (
+        from magimoire.profiles.launcher import (
             PROFILE_FILE,
             prepare_profile,
         )
@@ -106,7 +106,7 @@ def serve_web(
     options: dict[str, Any] = {
         "host": startup.host,
         "port": startup.port,
-        "title": "Magitech Harness",
+        "title": "Magimoire",
         "dark": True,
         "reload": False,
         "show": (
@@ -160,12 +160,12 @@ def serve_desktop(
 
 
 def web_main() -> None:
-    """Console-script entry for ``mth-web``."""
+    """Console-script entry for ``magi-web``."""
     serve_web()
 
 
 def desktop_main() -> None:
-    """Console-script entry for ``mth-desktop``."""
+    """Console-script entry for ``magi-desktop``."""
     serve_desktop()
 
 

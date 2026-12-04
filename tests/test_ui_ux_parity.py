@@ -12,13 +12,13 @@ from animas import Context
 from nicegui import app, ui
 from nicegui.testing import User
 
-from magitech_ui.contract import HostContract, InProcessTransport, Principal
-from magitech_ui.events import EventProjector, SessionEventFeed
-from magitech_ui.marketplace import InMemoryMarketplace
-from magitech_ui.pages import register_pages
-from magitech_ui.settings_modal import SettingsModal, UiSettingsState
-from magitech_ui.shell_controller import ShellController
-from magitech_ui.shortcuts_modal import (
+from magiplace.contract import HostContract, InProcessTransport, Principal
+from magiplace.events import EventProjector, SessionEventFeed
+from magiplace.marketplace import InMemoryMarketplace
+from magiplace.pages import register_pages
+from magiplace.settings_modal import SettingsModal, UiSettingsState
+from magiplace.shell_controller import ShellController
+from magiplace.shortcuts_modal import (
     ShortcutsModal,
     ShortcutsRegistry,
     default_shortcuts,
@@ -153,7 +153,7 @@ async def test_shell_controller_mounts_profile_ui_bundles(
         await ctx.flush()
         assert set(service.mounted_ids()) == {
             "mth-base-ui",
-            "magitech-ui-host",
+            "magiplace-host",
         }
         assert controller.app.ui_plugins.get("plugins") is not None
         assert controller.app.ui_plugins.get("automations") is not None
@@ -165,7 +165,7 @@ async def test_shell_controller_mounts_profile_ui_bundles(
                 assert plugin is not None
                 plugin.render(controller.app, container)
         assert navigated == ["plugins", "automations", "liveshare"]
-        await service.unmount("magitech-ui-host")
+        await service.unmount("magiplace-host")
         await service.unmount("mth-base-ui")
         await ctx.flush()
 
@@ -494,7 +494,7 @@ WEB_AUTH = None
 
 
 def _setup_gated_routes() -> Any:
-    from magitech_ui.auth import WebAuth
+    from magiplace.auth import WebAuth
 
     auth = WebAuth(token="test-web-token-1234567890")
     register_pages(
@@ -513,9 +513,9 @@ GATED_AUTH = _setup_gated_routes()
 
 async def test_web_auth_startup_and_gated_routes() -> None:
     """Exercise WebAuth, --no-auth startup, and HTTP 401/303/200 route protection."""
-    from magitech_ui import cli
-    from magitech_ui.auth import WEB_COOKIE_NAME, WebAuth
-    from magitech_ui.startup import parse_web_args
+    from magiplace import cli
+    from magiplace.auth import WEB_COOKIE_NAME, WebAuth
+    from magiplace.startup import parse_web_args
 
     auth = WebAuth(token="secret-tok")
     assert auth.is_valid_token(None) is False
@@ -582,7 +582,7 @@ async def test_settings_extensions_and_inline_views(
 
     from nicegui import ui
 
-    from magitech_ui.inline_views import (
+    from magiplace.inline_views import (
         liveshare_create_action,
         liveshare_remove_action,
         render_host_automations_view,
@@ -590,9 +590,9 @@ async def test_settings_extensions_and_inline_views(
         render_plugins_view,
         render_schedule_unavailable,
     )
-    from magitech_ui.liveshare import OwnerSharesModel
-    from magitech_ui.marketplace import PluginsPageModel
-    from magitech_ui.mcp_accounts import InMemoryMcpAccounts
+    from magiplace.liveshare import OwnerSharesModel
+    from magiplace.marketplace import PluginsPageModel
+    from magiplace.mcp_accounts import InMemoryMcpAccounts
 
     opened_cfg: list[bool] = []
     state = UiSettingsState()
@@ -670,7 +670,7 @@ async def test_settings_extensions_and_inline_views(
         # Inline host-backed Automations view: refresh failure + empty render
         a_box = ui.column()
         render_schedule_unavailable(a_box)
-        from magitech_ui.automations import AutomationsHost
+        from magiplace.automations import AutomationsHost
 
         failing_schedule = HostContract(_ParityTransport(fail_on={"schedule/list"}))
         a_model = AutomationsHost(failing_schedule, Principal("owner", "p"))

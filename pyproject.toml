@@ -1,13 +1,13 @@
 [project]
-name = "magitech-ui"
+name = "magiplace"
 version = "0.1.0"
-description = "NiceGUI Web and Desktop hosts for Magitech Harness"
+description = "NiceGUI Web and Desktop hosts for Magimoire"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "animas>=2.1,<3",
-    "magitech-harness>=0.3.0",
-    "mth-components>=0.3.0",
+    "magimoire>=0.3.0",
+    "magirunes>=0.3.0",
     "nicegui>=3.18.0",
     "nicegui-ai>=0.2.0",
     "httpx>=0.27.0",
@@ -15,13 +15,13 @@ dependencies = [
 ]
 
 [project.scripts]
-mth-web = "magitech_ui.cli:web_main"
-mth-desktop = "magitech_ui.cli:desktop_main"
+magi-web = "magiplace.cli:web_main"
+magi-desktop = "magiplace.cli:desktop_main"
 
 [tool.uv.sources]
 animas = { path = "../animas", editable = true }
-magitech-harness = { path = "../magitech-harness", editable = true }
-mth-components = { path = "../mth-components", editable = true }
+magimoire = { path = "../magimoire", editable = true }
+magirunes = { path = "../magirunes", editable = true }
 nicegui-ai = { path = "../nicegui-ai", editable = true }
 
 [build-system]
@@ -40,7 +40,7 @@ dev = [
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "--import-mode=importlib --cov=magitech_ui --cov-branch --cov-report=term-missing --cov-fail-under=100"
+addopts = "--import-mode=importlib --cov=magiplace --cov-branch --cov-report=term-missing --cov-fail-under=100"
 
 [tool.mypy]
 python_version = "3.13"

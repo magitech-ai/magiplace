@@ -11,11 +11,11 @@ from nicegui import app, ui
 from nicegui.testing import User
 from nicegui_ai.mth.state import MthModelOption
 
-from magitech_ui.contract import HostContract, Principal
-from magitech_ui.events import EventProjector
-from magitech_ui.providers import mount_configured_providers
-from magitech_ui.settings_modal import SettingsModal, UiSettingsState
-from magitech_ui.shell_controller import ShellController
+from magiplace.contract import HostContract, Principal
+from magiplace.events import EventProjector
+from magiplace.providers import mount_configured_providers
+from magiplace.settings_modal import SettingsModal, UiSettingsState
+from magiplace.shell_controller import ShellController
 
 
 class _FakeContext:
@@ -39,7 +39,7 @@ def test_mount_configured_providers_branches(monkeypatch: pytest.MonkeyPatch) ->
         "XAI_API_KEY",
     ):
         monkeypatch.delenv(var, raising=False)
-    monkeypatch.setattr("magitech_ui.providers.shutil.which", lambda _bin: None)
+    monkeypatch.setattr("magiplace.providers.shutil.which", lambda _bin: None)
 
     ctx_min = _FakeContext()
     mounted_min = mount_configured_providers(ctx_min)
@@ -49,7 +49,7 @@ def test_mount_configured_providers_branches(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("OPENROUTER_API_KEY", "or-secret")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "ant-secret")
     monkeypatch.setattr(
-        "magitech_ui.providers.shutil.which", lambda _bin: "/usr/bin/kilo"
+        "magiplace.providers.shutil.which", lambda _bin: "/usr/bin/kilo"
     )
 
     ctx_all = _FakeContext()
@@ -87,7 +87,7 @@ async def test_mount_configured_providers_updates_loader_fiber_in_running_loop(
 
     class _Loader:
         def entries(self) -> list[Any]:
-            return [type("Entry", (), {"id": "llm-pi-ai", "fiber": _Fiber()})()]
+            return [type("Entry", (), {"id": "llm-conduit", "fiber": _Fiber()})()]
 
     class _Context(_FakeContext):
         def get(self, key: str, default: Any = None, *, strict: bool = True) -> Any:
@@ -97,7 +97,7 @@ async def test_mount_configured_providers_updates_loader_fiber_in_running_loop(
         def _schedule_task(self, coroutine: Any) -> None:
             scheduled.append(coroutine)
 
-    monkeypatch.setattr("magitech_ui.providers.shutil.which", lambda _bin: None)
+    monkeypatch.setattr("magiplace.providers.shutil.which", lambda _bin: None)
     ctx = _Context()
     assert mount_configured_providers(ctx) == ["pollinations"]
     assert len(scheduled) == 1
@@ -298,14 +298,14 @@ async def test_phase_b_events_shortcuts_inline_views_and_shell_actions(
 
     from nicegui_ai.mth.state import MthGoalState
 
-    from magitech_ui.events import SessionEventFeed, project_event
-    from magitech_ui.inline_views import (
+    from magiplace.events import SessionEventFeed, project_event
+    from magiplace.inline_views import (
         liveshare_create_action,
         liveshare_remove_action,
         open_create_share_dialog,
     )
-    from magitech_ui.liveshare import OwnerSharesModel
-    from magitech_ui.shortcuts_modal import ShortcutsModal, ShortcutsRegistry
+    from magiplace.liveshare import OwnerSharesModel
+    from magiplace.shortcuts_modal import ShortcutsModal, ShortcutsRegistry
 
     # 1. Rich event projections (approval, question, plan, file-changed, usage)
     ev_approval = project_event(

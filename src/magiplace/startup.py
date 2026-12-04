@@ -79,8 +79,8 @@ def _parse_port(value: str) -> int:
 
 
 def parse_web_args(argv: list[str]) -> WebStartup:
-    """Parse and validate the `mth-web` flag family."""
-    parser = argparse.ArgumentParser(prog="mth-web", add_help=True)
+    """Parse and validate the `magi-web` flag family."""
+    parser = argparse.ArgumentParser(prog="magi-web", add_help=True)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=str, default="8080")
     parser.add_argument("--no-open", action="store_true")
@@ -114,8 +114,8 @@ def parse_web_args(argv: list[str]) -> WebStartup:
 
 
 def parse_desktop_args(argv: list[str]) -> DesktopStartup:
-    """Parse and validate the `mth-desktop` flag family."""
-    parser = argparse.ArgumentParser(prog="mth-desktop", add_help=True)
+    """Parse and validate the `magi-desktop` flag family."""
+    parser = argparse.ArgumentParser(prog="magi-desktop", add_help=True)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=str, default="0")
     parser.add_argument(

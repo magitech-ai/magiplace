@@ -2,7 +2,7 @@
 
 Parity with dsh's model picker: the composer lists only models discovered
 from provider routes actually mounted on the host context. A shipped
-mth-components provider is "configured" when its credential is present
+magirunes provider is "configured" when its credential is present
 (keyed) or when it needs none (anonymous / keyless CLI).
 """
 
@@ -14,9 +14,9 @@ import shutil
 from collections.abc import Callable
 from typing import Any
 
-from magitech_harness.llm.pi_ai.component import apply as _apply_pi_ai
-from mth_components.oidc_account.component import apply as _apply_oidc_account
-from mth_components.providers.kilo.component import apply as _apply_kilo
+from magimoire.llm.conduit.component import apply as _apply_pi_ai
+from magirunes.oidc_account.component import apply as _apply_oidc_account
+from magirunes.providers.kilo.component import apply as _apply_kilo
 
 #: Keyless anonymous providers: always configured when shipped.
 ANONYMOUS_PROVIDERS: tuple[str, ...] = ("pollinations",)
@@ -59,7 +59,7 @@ def mount_configured_providers(ctx: Any) -> list[str]:
             (
                 entry
                 for entry in loader.entries()
-                if getattr(entry, "id", None) == "llm-pi-ai"
+                if getattr(entry, "id", None) == "llm-conduit"
             ),
             None,
         )

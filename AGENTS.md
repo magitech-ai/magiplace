@@ -1,4 +1,4 @@
-# magitech-ui
+# magiplace
 
 ## Agent skills
 

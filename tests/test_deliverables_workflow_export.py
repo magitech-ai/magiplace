@@ -11,9 +11,9 @@ import pytest
 from nicegui import app, ui
 from nicegui.testing import User
 
-from magitech_ui.contract import HostContract, Principal
-from magitech_ui.events import EventProjector, project_event
-from magitech_ui.shell_controller import ShellController
+from magiplace.contract import HostContract, Principal
+from magiplace.events import EventProjector, project_event
+from magiplace.shell_controller import ShellController
 
 app.config.add_run_config(
     reload=False,
