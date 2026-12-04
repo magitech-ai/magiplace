@@ -1113,3 +1113,37 @@ async def render_liveshare_cards(
                     ui.label(f"Revision: {share.revision}")
                     if share.expires_at:
                         ui.label(f"Expires: {share.expires_at}")
+
+
+def render_account_view(
+    container: ui.column,
+    account: dict[str, Any] | None,
+    *,
+    on_sign_in: Callable[[], Any] | None = None,
+    on_refresh: Callable[[], Any] | None = None,
+    on_sign_out: Callable[[], Any] | None = None,
+) -> None:
+    """Render the redacted Magitech identity seat with its host actions."""
+    with container:
+        with ui.column().classes("w-full max-w-3xl mx-auto gap-3 pb-10 p-6"):
+            ui.label("Magitech account").classes(
+                "text-lg font-semibold mth-ink-primary"
+            )
+            if account is None:
+                ui.label("Not signed in").classes("text-sm mth-ink-secondary")
+                if on_sign_in is not None:
+                    ui.button("Sign in with Magitech", on_click=on_sign_in).classes(
+                        "mth-ink-primary"
+                    )
+                return
+            ui.label(str(account.get("email") or account.get("sub", ""))).classes(
+                "text-sm font-semibold mth-ink-primary"
+            )
+            ui.label(str(account.get("name") or "")).classes(
+                "text-xs mth-ink-secondary"
+            )
+            with ui.row().classes("gap-2"):
+                if on_refresh is not None:
+                    ui.button("Refresh", on_click=on_refresh).props("dense flat")
+                if on_sign_out is not None:
+                    ui.button("Sign out", on_click=on_sign_out).props("dense flat")
