@@ -45,6 +45,7 @@ _METHOD_MAP = {
     "account.signOut": "account/signOut",
     "workspace.stat": "workspace_stat",
     "workspace.read": "workspace_read",
+    "workspace.readBinary": "workspace/readBinary",
     "workspace.list": "workspace_list",
     "workspace.changes": "workspace/changes",
     "workspace.changes.close": "workspace/changes/close",

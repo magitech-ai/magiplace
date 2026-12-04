@@ -1,4 +1,4 @@
-"""`mth-web` and `mth-desktop` entry-point probes."""
+"""`magi-web` and `magi-desktop` entry-point probes."""
 
 from __future__ import annotations
 

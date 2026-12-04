@@ -16,11 +16,11 @@ import pytest
 from nicegui import app, ui
 from nicegui.testing import User
 
-from magitech_ui.contract import HostContract, Principal
-from magitech_ui.events import EventProjector
-from magitech_ui.settings_modal import SERVICE_SECTIONS, SettingsModal, UiSettingsState
-from magitech_ui.shell_controller import ShellController
-from magitech_ui.shortcuts_modal import ShortcutsRegistry
+from magiplace.contract import HostContract, Principal
+from magiplace.events import EventProjector
+from magiplace.settings_modal import SERVICE_SECTIONS, SettingsModal, UiSettingsState
+from magiplace.shell_controller import ShellController
+from magiplace.shortcuts_modal import ShortcutsRegistry
 
 app.config.add_run_config(
     reload=False,
