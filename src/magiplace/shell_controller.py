@@ -245,6 +245,14 @@ class ShellController:
             self.settings = UiSettingsState.from_dict(stored["value"])
             self.apply_settings(self.settings)
         try:
+            bindings = await self.contract.invoke(
+                self.principal, "settings.get", {"key": "ui.shortcuts"}
+            )
+        except Exception:
+            bindings = None
+        if isinstance(bindings, dict) and isinstance(bindings.get("value"), dict):
+            self.shortcuts.apply_bindings(bindings["value"])
+        try:
             listed = await self.contract.invoke(self.principal, "session.list")
         except Exception:
             listed = None
