@@ -132,3 +132,31 @@ def test_entry_points(monkeypatch: pytest.MonkeyPatch) -> None:
     cli.web_main()
     cli.desktop_main()
     assert seen == ["web", "desktop"]
+
+
+def test_load_host_env_reads_dotenv(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: object
+) -> None:
+    import os
+
+    env_file = tmp_path / ".env"  # type: ignore[attr-defined]
+    env_file.write_text("MTH_OIDC_ISSUER=https://issuer.example\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("MTH_OIDC_ISSUER", raising=False)
+    cli.load_host_env()
+    assert os.getenv("MTH_OIDC_ISSUER") == "https://issuer.example"
+
+
+def test_host_entrypoints_load_env(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: object
+) -> None:
+    seen: list[str] = []
+    monkeypatch.setattr(cli, "load_host_env", lambda: seen.append("env"))
+    monkeypatch.setattr(
+        cli, "default_contract", lambda *args: HostContract(_Transport())
+    )
+    monkeypatch.setattr(cli.ui, "run", lambda **kwargs: seen.append("run"))
+    monkeypatch.setattr(cli, "register_pages", lambda *args, **kwargs: None)
+    cli.serve_web([], out=io.StringIO())
+    cli.serve_desktop([])
+    assert seen.count("env") == 2
