@@ -147,6 +147,7 @@ class ShellController:
             on_permission_change=self.set_permission,
             on_preset_change=self.select_preset,
             on_plan_toggle=self.toggle_plan_mode,
+            on_teamwork_toggle=self.set_teamwork,
             on_feedback=self.submit_feedback,
             on_workspace_change=self._handle_workspace_change,
             on_mode_change=self._handle_mode_change,
@@ -284,6 +285,7 @@ class ShellController:
                     sessions.insert(0, MthSession(id=current, title=current))
                 self.state.sessions[:] = sessions
                 self.app.session_drawer._render_sessions()
+        await self._load_agent_rows()
         try:
             current_goal = await self.contract.invoke(
                 self.principal,
@@ -1158,6 +1160,58 @@ class ShellController:
                 await self._read_terminal()
             except Exception:
                 return
+
+    async def _load_agent_rows(self) -> None:
+        """Fetch and apply host-owned subagent/task snapshots."""
+        try:
+            subs = await self.contract.invoke(self.principal, "subagent.list")
+            shared = await self.contract.invoke(
+                self.principal,
+                "team.task.list",
+                {"sessionId": self.state.active_session_id or self.session_id},
+            )
+        except Exception:
+            return
+        sub_rows = subs.get("subagents") if isinstance(subs, dict) else None
+        if isinstance(subs, dict) and subs.get("available") is True:
+            self.app.update_subagents(sub_rows if isinstance(sub_rows, list) else [])
+        task_rows = shared.get("tasks") if isinstance(shared, dict) else None
+        if isinstance(shared, dict) and shared.get("available") is True:
+            self.app.update_shared_tasks(
+                task_rows if isinstance(task_rows, list) else []
+            )
+
+    def refresh_agents(self) -> None:
+        """Refresh subagent and shared-task panels from host snapshots."""
+        _schedule(self._load_agent_rows)
+
+    def set_teamwork(self, enabled: bool) -> None:
+        """Persist the composer's teamwork switch through the host."""
+
+        async def _run() -> None:
+            try:
+                result = await self.contract.invoke(
+                    self.principal,
+                    "team.setEnabled",
+                    {
+                        "sessionId": self.state.active_session_id or self.session_id,
+                        "enabled": enabled,
+                    },
+                )
+            except Exception:
+                ui.notify("Failed to change agent teamwork", type="negative")
+                self.app.composer.teamwork_enabled = not enabled
+                return
+            if not isinstance(result, dict) or result.get("available") is not True:
+                ui.notify(
+                    "Agent teamwork is not available on this host", type="warning"
+                )
+                self.app.composer.teamwork_enabled = not enabled
+                return
+            self.app.composer.teamwork_enabled = bool(result.get("enabled", enabled))
+            self.refresh_agents()
+
+        _schedule(_run)
 
     def refresh_jobs(self) -> None:
         """Fetch live background jobs through HostContract."""
