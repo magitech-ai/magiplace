@@ -107,6 +107,7 @@ class ShellController:
             animas_context=animas_context,
             enabled_ui_bundles=enabled_ui_bundles,
             on_send_prompt=self.send_prompt,
+            on_open_deliverable_host=self.open_deliverable,
             on_send_with_attachments=self.send_prompt,
             on_abort_turn=self.abort_turn,
             on_run_terminal_command=self.run_terminal_command,
@@ -124,6 +125,7 @@ class ShellController:
             on_refresh_jobs=self.refresh_jobs,
             on_model_change=self.set_model,
             on_permission_change=self.set_permission,
+            on_preset_change=self.select_preset,
             on_plan_toggle=self.toggle_plan_mode,
             on_feedback=self.submit_feedback,
             on_workspace_change=self._handle_workspace_change,
@@ -277,6 +279,22 @@ class ShellController:
                     options,
                     current=self.state.permission_preset,
                 )
+        try:
+            preset_catalog = await self.contract.invoke(
+                self.principal, "agentPreset.catalog"
+            )
+        except Exception:
+            preset_catalog = None
+        if isinstance(preset_catalog, dict):
+            presets = [
+                dict(row)
+                for row in preset_catalog.get("presets", [])
+                if isinstance(row, dict)
+            ]
+            current_preset = preset_catalog.get("default")
+            if isinstance(current_preset, str) and current_preset:
+                self.state.agent_preset = current_preset
+            self.app.set_agent_presets(presets, current=self.state.agent_preset)
         await self.hydrate_pending()
 
     async def load_model_catalog(self) -> list[MthModelOption]:
@@ -400,6 +418,8 @@ class ShellController:
             "text": text,
             "model": self.state.current_model,
         }
+        if self.state.agent_preset:
+            params["preset"] = self.state.agent_preset
         option = self._selected_model_option()
         if option is not None and option.provider:
             params["provider"] = option.provider
@@ -471,8 +491,65 @@ class ShellController:
         self.state.plan_mode = enabled
 
     def submit_feedback(self, turn_id: str, rating: str) -> None:
-        """Record turn feedback via settings/telemetry seam."""
-        self._persist_setting("ui.last_feedback", {"turnId": turn_id, "rating": rating})
+        """Record turn feedback as a durable host session event."""
+        del turn_id  # the host records against the live session
+        rating_part, _, rest = rating.partition(":")
+        categories, _, note = rest.partition(":")
+        category = (
+            "task-result"
+            if rating_part in ("like", "dislike")
+            else "product-interaction"
+        )
+        text = note.strip() or f"{rating_part}:{categories}".strip(":")
+
+        async def _run() -> None:
+            try:
+                await self.contract.invoke(
+                    self.principal,
+                    "feedback.record",
+                    {
+                        "sessionId": self.state.active_session_id or self.session_id,
+                        "text": text,
+                        "category": category,
+                    },
+                )
+            except Exception as exc:
+                ui.notify(f"Failed to record feedback: {exc}", type="negative")
+
+        _schedule(_run)
+
+    def open_deliverable(self, item: Any) -> None:
+        """Resolve a declared deliverable through the host and download it."""
+
+        async def _run() -> None:
+            session_id = self.state.active_session_id or self.session_id
+            try:
+                opened = await self.contract.invoke(
+                    self.principal,
+                    "present.open",
+                    {
+                        "sessionId": session_id,
+                        "seq": int(getattr(item, "seq", 0)),
+                        "index": int(getattr(item, "index", 0)),
+                        "action": "open",
+                    },
+                )
+                if not isinstance(opened, dict):
+                    raise ValueError("invalid present/open response")
+                content = await self.contract.invoke(
+                    self.principal,
+                    "workspace.read",
+                    {"path": str(opened.get("path", "")), "offset": 1, "limit": 1000},
+                )
+            except Exception as exc:
+                ui.notify(f"Cannot open file: {exc}", type="negative")
+                return
+            text = str(content.get("text", "")) if isinstance(content, dict) else ""
+            name = str(opened.get("name", "deliverable"))
+            ui.download(text.encode("utf-8"), name)
+            ui.notify(f"Opened {name}", type="positive")
+
+        _schedule(_run)
 
     def update_goal(self, goal: MthGoalState) -> None:
         """Route autonomous goal changes to the harness goal service."""
@@ -729,6 +806,9 @@ class ShellController:
                 item = MthDeliverableItem(
                     file_path=path,
                     description=str(row.get("description", "")),
+                    session_id=str(row.get("sessionId", session_id)),
+                    seq=int(row.get("seq", 0)),
+                    index=int(row.get("index", 0)),
                 )
                 timeline.add_deliverable(turn.turn_id, item)
 
@@ -1047,6 +1127,36 @@ class ShellController:
         self.state.reasoning_effort = effort
         self.settings.default_model = model
         self.settings.reasoning_effort = effort
+
+    def select_preset(self, preset: str) -> None:
+        """Bind the active session to a declarative host preset."""
+        previous = self.state.agent_preset
+        self.state.agent_preset = preset
+
+        async def _run() -> None:
+            session_id = self.state.active_session_id or self.session_id
+            try:
+                result = await self.contract.invoke(
+                    self.principal,
+                    "agentPreset.select",
+                    {"sessionId": session_id, "presetId": preset},
+                )
+            except Exception as exc:
+                self.state.agent_preset = previous
+                self.app.composer.agent_preset = previous
+                ui.notify(f"Failed to select preset: {exc}", type="negative")
+                return
+            if isinstance(result, dict) and isinstance(result.get("preset"), str):
+                self.state.agent_preset = str(result["preset"])
+                self.app.composer.agent_preset = self.state.agent_preset
+            else:
+                self.state.agent_preset = previous
+                self.app.composer.agent_preset = previous
+                ui.notify("Invalid preset response", type="negative")
+                return
+            ui.notify(f"Preset: {self.state.agent_preset}", type="positive")
+
+        _schedule(_run)
 
     def set_permission(self, preset: str) -> None:
         """Settle one live session's permission preset through the host."""
