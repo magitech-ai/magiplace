@@ -311,6 +311,10 @@ async def test_shell_account_plugin_navigates(
     await ctx.flush()
     plugin = controller.app.ui_plugins.get("account")
     assert plugin is not None
+    # The sidebar snapshots its plugin list at build time; the host bundle is
+    # mounted afterwards, so it must be refreshed for Account to be visible.
+    drawer_plugins = [p.id for p in controller.app.session_drawer.ui_plugins]
+    assert "account" in drawer_plugins
     seen: list[str] = []
     monkeypatch.setattr(controller, "navigate", seen.append)
     with account_user, ui.column() as box:
