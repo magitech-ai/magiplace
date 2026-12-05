@@ -218,6 +218,11 @@ def register_pages(
         registered redirect host, which may differ from the host-cookie scope,
         and the PKCE ``state`` binding is the authorization check here.
         """
+        if request.query_params.get("error"):
+            # Clerk redirects here with an OAuth error when the user denies
+            # consent; return to the shell instead of showing a raw error page.
+            ui.notify("Sign-in was cancelled", type="warning")
+            return RedirectResponse(url=root or "/", status_code=303)
         state = request.query_params.get("state")
         code = request.query_params.get("code")
         if not state or not code:

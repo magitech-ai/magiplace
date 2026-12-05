@@ -534,3 +534,20 @@ def test_credentials_local_mounted(monkeypatch: Any) -> None:
     mounted = providers.mount_configured_providers(ctx)
     assert "credentials-local" in mounted
     assert any(isinstance(c, dict) and c.get("watch") is False for c in ctx.uses)
+
+
+@pytest.mark.asyncio
+async def test_denied_consent_returns_to_shell(account_gui: httpx.AsyncClient) -> None:
+    register_pages(
+        HostContract(_Transport()),
+        principal=Principal("owner", "deny-probe"),
+        marketplace=None,  # type: ignore[arg-type]
+        prefix="/deny-probe",
+        session_id="deny-session",
+    )
+    response = await account_gui.get(
+        "/deny-probe/account/callback?error=access_denied&error_description=nope",
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    assert response.headers["location"] == "/deny-probe"
