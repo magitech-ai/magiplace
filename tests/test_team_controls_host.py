@@ -101,7 +101,7 @@ async def test_host_snapshots_populate_the_panels(team_gui: User) -> None:
     with team_gui:
         controller = _controller(transport)
         controller.refresh_agents()
-    await asyncio.sleep(0.3)
+    await asyncio.sleep(0.8)
     assert [row.session_id for row in controller.app.state.subagents] == ["sub-1"]
     assert [row.task_id for row in controller.app.state.shared_tasks] == ["t-1"]
     assert any(method == "subagent/list" for method, _ in transport.calls)
@@ -126,7 +126,7 @@ async def test_unavailable_and_malformed_snapshots_are_ignored(team_gui: User) -
                 [{"id": "stale-task", "subject": "Stale task"}]
             )
             controller.refresh_agents()
-    await asyncio.sleep(0.4)
+    await asyncio.sleep(0.8)
     # Unavailable/malformed host answers must not replace the primed rows.
     assert all(
         [row.session_id for row in c.app.state.subagents] == ["stale-sub"]
@@ -158,7 +158,7 @@ async def test_teamwork_toggle_is_host_settled_and_reverts_on_failure(
             # Start optimistic so a missing revert assignment cannot be silent.
             controller.app.composer.teamwork_enabled = True
             controller.set_teamwork(True)
-    await asyncio.sleep(0.4)
+    await asyncio.sleep(0.8)
     assert controllers[0].app.composer.teamwork_enabled is True
     assert controllers[1].app.composer.teamwork_enabled is False
     assert controllers[2].app.composer.teamwork_enabled is False

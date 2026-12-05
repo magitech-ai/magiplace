@@ -256,7 +256,7 @@ async def test_account_view_renders_signed_in_state(account_user: User) -> None:
         render_account_view(
             box,
             VIEW,
-            on_sign_in=lambda: None,
+            on_sign_in=lambda remember: None,
             on_refresh=lambda: None,
             on_sign_out=lambda: None,
         )
@@ -404,7 +404,11 @@ async def test_account_view_renders_signed_out_state(account_user: User) -> None
     await account_user.open("/account-user-probe")
     with account_user, ui.column() as box:
         render_account_view(box, None)
-        render_account_view(box, None, on_sign_in=lambda: None)
+        render_account_view(box, None, on_sign_in=lambda remember: None)
+        checks = [c for c in account_user.find(ui.checkbox).elements]
+        assert any(
+            "Remember this device" in str(getattr(c, "text", "")) for c in checks
+        )
         buttons = [b for b in account_user.find(ui.button).elements]
         sign_in = next(
             b for b in buttons if "Sign in with Magitech" in getattr(b, "text", "")
@@ -486,3 +490,47 @@ async def test_host_plugins_survive_a_second_controller(account_user: User) -> N
     assert all(
         "account" in [p.id for p in c.app.ui_plugins.navigation()] for c in controllers
     )
+
+
+@pytest.mark.asyncio
+async def test_sign_in_passes_remember_choice(account_user: User) -> None:
+    transport = _Transport()
+    urls: list[str] = []
+    monkeypatch = __import__("pytest").MonkeyPatch()
+    monkeypatch.setattr(ui.navigate, "to", urls.append)
+    await account_user.open("/account-user-probe")
+    with account_user:
+        controller = _controller(transport)
+        await controller.account_sign_in(False)
+        monkeypatch.undo()
+    assert (
+        "account/authorizeUrl",
+        {"state": controller.account_state, "remember": False},
+    ) in transport.calls
+
+
+def test_credentials_path_is_configurable(monkeypatch: Any) -> None:
+    from pathlib import Path
+
+    monkeypatch.delenv("MAGI_CREDENTIALS_FILE", raising=False)
+    default = providers.credentials_path()
+    assert default.name == ".credentials.yaml"
+    monkeypatch.setenv("MAGI_CREDENTIALS_FILE", "/tmp/opencode/custom-creds.yaml")
+    assert providers.credentials_path() == Path("/tmp/opencode/custom-creds.yaml")
+
+
+def test_credentials_local_mounted(monkeypatch: Any) -> None:
+    class _Ctx:
+        def __init__(self) -> None:
+            self.uses: list[Any] = []
+
+        def get(self, *args: Any, **kwargs: Any) -> None:
+            return None
+
+        def use(self, fn: Any, config: Any = None) -> None:
+            self.uses.append(config)
+
+    ctx = _Ctx()
+    mounted = providers.mount_configured_providers(ctx)
+    assert "credentials-local" in mounted
+    assert any(isinstance(c, dict) and c.get("watch") is False for c in ctx.uses)

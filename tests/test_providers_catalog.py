@@ -43,8 +43,8 @@ def test_mount_configured_providers_branches(monkeypatch: pytest.MonkeyPatch) ->
 
     ctx_min = _FakeContext()
     mounted_min = mount_configured_providers(ctx_min)
-    assert mounted_min == ["pollinations"]
-    assert len(ctx_min.uses) == 1
+    assert mounted_min == ["credentials-local", "pollinations"]
+    assert len(ctx_min.uses) == 2
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "or-secret")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "ant-secret")
@@ -54,9 +54,15 @@ def test_mount_configured_providers_branches(monkeypatch: pytest.MonkeyPatch) ->
 
     ctx_all = _FakeContext()
     mounted_all = mount_configured_providers(ctx_all)
-    assert mounted_all == ["pollinations", "openrouter", "kilo", "anthropic"]
-    assert len(ctx_all.uses) == 2
-    assert ctx_all.uses[0][1] == {
+    assert mounted_all == [
+        "credentials-local",
+        "pollinations",
+        "openrouter",
+        "kilo",
+        "anthropic",
+    ]
+    assert len(ctx_all.uses) == 3
+    assert ctx_all.uses[1][1] == {
         "providers": {
             "pollinations": {},
             "openrouter": {"apiKeyEnv": "OPENROUTER_API_KEY"},
@@ -99,7 +105,7 @@ async def test_mount_configured_providers_updates_loader_fiber_in_running_loop(
 
     monkeypatch.setattr("magiplace.providers.shutil.which", lambda _bin: None)
     ctx = _Context()
-    assert mount_configured_providers(ctx) == ["pollinations"]
+    assert mount_configured_providers(ctx) == ["credentials-local", "pollinations"]
     assert len(scheduled) == 1
     await scheduled.pop()
     assert updates == [{"providers": {"pollinations": {}}}]

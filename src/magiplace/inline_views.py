@@ -1119,7 +1119,7 @@ def render_account_view(
     container: ui.column,
     account: dict[str, Any] | None,
     *,
-    on_sign_in: Callable[[], Any] | None = None,
+    on_sign_in: Callable[[bool], Any] | None = None,
     on_refresh: Callable[[], Any] | None = None,
     on_sign_out: Callable[[], Any] | None = None,
 ) -> None:
@@ -1132,9 +1132,13 @@ def render_account_view(
             if account is None:
                 ui.label("Not signed in").classes("text-sm mth-ink-secondary")
                 if on_sign_in is not None:
-                    ui.button("Sign in with Magitech", on_click=on_sign_in).classes(
-                        "mth-btn-accent px-4"
+                    remember = ui.checkbox("Remember this device", value=True).classes(
+                        "text-xs mth-ink-secondary"
                     )
+                    ui.button(
+                        "Sign in with Magitech",
+                        on_click=lambda: on_sign_in(bool(remember.value)),
+                    ).classes("mth-btn-accent px-4")
                 return
             ui.label(str(account.get("email") or account.get("sub", ""))).classes(
                 "text-sm font-semibold mth-ink-primary"
