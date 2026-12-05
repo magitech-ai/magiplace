@@ -35,6 +35,7 @@ _METHOD_MAP = {
     "present.host": "present/host",
     "present.open": "present/open",
     "feedback.record": "feedback/record",
+    "recommendations.list": "recommendations/list",
     "agentPreset.catalog": "agentPreset/catalog",
     "agentPreset.select": "agentPreset/select",
     "agentPreset.current": "agentPreset/current",

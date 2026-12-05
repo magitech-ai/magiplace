@@ -289,6 +289,7 @@ class ShellController:
                 self.state.sessions[:] = sessions
                 self.app.session_drawer._render_sessions()
         await self._load_agent_rows()
+        await self._load_recommendations()
         try:
             current_goal = await self.contract.invoke(
                 self.principal,
@@ -1183,6 +1184,20 @@ class ShellController:
             self.app.update_shared_tasks(
                 task_rows if isinstance(task_rows, list) else []
             )
+
+    async def _load_recommendations(self) -> None:
+        """Fetch and apply host-derived UI recommendations."""
+        try:
+            result = await self.contract.invoke(self.principal, "recommendations.list")
+        except Exception:
+            return
+        rows = result.get("recommendations") if isinstance(result, dict) else None
+        if isinstance(rows, list):
+            self.app.update_recommendations(rows)
+
+    def refresh_recommendations(self) -> None:
+        """Refresh the Session Panel recommendations from the host."""
+        _schedule(self._load_recommendations)
 
     def refresh_agents(self) -> None:
         """Refresh subagent and shared-task panels from host snapshots."""
