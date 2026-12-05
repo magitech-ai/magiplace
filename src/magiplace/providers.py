@@ -12,9 +12,11 @@ import asyncio
 import os
 import shutil
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from magimoire.llm.conduit.component import apply as _apply_pi_ai
+from magirunes.credentials_local.component import apply as _apply_credentials_local
 from magirunes.oidc_account.component import apply as _apply_oidc_account
 from magirunes.providers.kilo.component import apply as _apply_kilo
 
@@ -41,9 +43,24 @@ _APPLY: dict[str, Callable[[Any], None]] = {
 }
 
 
+def credentials_path() -> Path:
+    """Location of the owner-only credential document for remembered sign-ins."""
+    configured = os.getenv("MAGI_CREDENTIALS_FILE")
+    return (
+        Path(configured).expanduser()
+        if configured
+        else Path.home() / ".config" / "magi" / ".credentials.yaml"
+    )
+
+
 def mount_configured_providers(ctx: Any) -> list[str]:
     """Mount every shipped, configured provider component via Animas; return route ids."""
     mounted: list[str] = []
+    ctx.use(
+        _apply_credentials_local,
+        {"path": str(credentials_path()), "watch": False},
+    )
+    mounted.append("credentials-local")
     pi_profiles: dict[str, dict[str, str]] = {name: {} for name in ANONYMOUS_PROVIDERS}
     for name, env_var in KEYED_PROVIDERS.items():
         if os.getenv(env_var):

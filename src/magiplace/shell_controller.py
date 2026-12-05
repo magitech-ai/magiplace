@@ -1561,11 +1561,13 @@ class ShellController:
             return True
         return False
 
-    async def account_sign_in(self) -> None:
+    async def account_sign_in(self, remember: bool = True) -> None:
         """Begin a PKCE sign-in and hand the browser to the issuer."""
         state = secrets.token_urlsafe(24)
         result = await self.contract.invoke(
-            self.principal, "account.authorizeUrl", {"state": state}
+            self.principal,
+            "account.authorizeUrl",
+            {"state": state, "remember": remember},
         )
         url = result.get("url") if isinstance(result, dict) else None
         if not isinstance(url, str) or not url:
