@@ -120,10 +120,22 @@ async def test_unavailable_and_malformed_snapshots_are_ignored(team_gui: User) -
         for transport in (unavailable, malformed, failing):
             controller = _controller(transport)
             controllers.append(controller)
+            # Prime stale panels so an unguarded "replace" would be observable.
+            controller.app.update_subagents([{"id": "stale-sub", "name": "Stale sub"}])
+            controller.app.update_shared_tasks(
+                [{"id": "stale-task", "subject": "Stale task"}]
+            )
             controller.refresh_agents()
     await asyncio.sleep(0.4)
-    assert all(c.app.state.subagents == [] for c in controllers)
-    assert all(c.app.state.shared_tasks == [] for c in controllers)
+    # Unavailable/malformed host answers must not replace the primed rows.
+    assert all(
+        [row.session_id for row in c.app.state.subagents] == ["stale-sub"]
+        for c in controllers
+    )
+    assert all(
+        [row.task_id for row in c.app.state.shared_tasks] == ["stale-task"]
+        for c in controllers
+    )
     assert any(method == "subagent/list" for method, _ in failing.calls)
 
 
@@ -143,6 +155,8 @@ async def test_teamwork_toggle_is_host_settled_and_reverts_on_failure(
         for transport in (ok, unavailable, failing):
             controller = _controller(transport)
             controllers.append(controller)
+            # Start optimistic so a missing revert assignment cannot be silent.
+            controller.app.composer.teamwork_enabled = True
             controller.set_teamwork(True)
     await asyncio.sleep(0.4)
     assert controllers[0].app.composer.teamwork_enabled is True
