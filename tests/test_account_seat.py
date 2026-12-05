@@ -453,3 +453,36 @@ async def test_account_menu_item_is_rendered(account_user: User) -> None:
         for child in item.default_slot.children
     ]
     assert "Account" in items
+
+
+@pytest.mark.asyncio
+async def test_host_plugins_survive_a_second_controller(account_user: User) -> None:
+    """The post-callback page creates a second controller on the same ctx."""
+    from animas import Context
+
+    from magiplace.contract import InProcessTransport
+
+    class _Controllers:
+        def __init__(self, ctx: Context) -> None:
+            self.ctx = ctx
+            self.handlers: dict[str, object] = {}
+
+        async def call(self, method: str, params: object) -> object:
+            del method, params
+            return {}
+
+    ctx = Context()
+    await account_user.open("/account-user-probe")
+    with account_user:
+        controllers = [
+            ShellController(
+                HostContract(InProcessTransport(_Controllers(ctx))),
+                Principal("owner", f"stable-{i}"),
+                session_id=f"stable-{i}",
+                projector=EventProjector(),
+            )
+            for i in range(2)
+        ]
+    assert all(
+        "account" in [p.id for p in c.app.ui_plugins.navigation()] for c in controllers
+    )
