@@ -436,7 +436,7 @@ def test_demo_marketplace_is_explicit_only() -> None:
     model = PluginsPageModel()
     assert model.rows() == []
     with pytest.raises(MarketplaceError, match="PLUGIN_MANAGER_UNAVAILABLE"):
-        model.install("notion")
+        model.install("demo")
 
 
 def test_settings_round_trip() -> None:

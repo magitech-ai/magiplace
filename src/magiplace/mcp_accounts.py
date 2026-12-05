@@ -67,7 +67,7 @@ class McpAccounts(Protocol):
 class InMemoryMcpAccounts:
     """Deterministic account store for the UI and its probes."""
 
-    def __init__(self, servers: tuple[str, ...] = ("mcp-notion",)) -> None:
+    def __init__(self, servers: tuple[str, ...] = ()) -> None:
         self._views = {
             server: AccountView(server, "not-connected", f"mcp-client/{server}")
             for server in servers

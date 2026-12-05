@@ -1,7 +1,7 @@
 """Marketplace-backed Plugins page model.
 
-ADR 0025 decision 6: Notion is the only connector ported; the other five
-connectors stay explicit exclusions and are never offered for installation.
+D-046: dsh connectors are out of scope; Composio is the connector strategy.
+The marketplace therefore offers only provider-kind components by default.
 """
 
 from __future__ import annotations
@@ -11,8 +11,6 @@ from typing import Any, Protocol
 
 from magiplace.contract import HostContract, Principal
 from magiplace.mcp_accounts import AccountView, McpAccounts
-
-PORTED_CONNECTORS = frozenset({"notion"})
 
 
 class MarketplaceError(Exception):
@@ -49,7 +47,6 @@ class Marketplace(Protocol):
 
 
 DEFAULT_COMPONENTS = (
-    ComponentRecord("notion", "Notion", "1.2.0", "connector"),
     ComponentRecord("linear", "Linear", "0.9.0", "connector"),
     ComponentRecord("feishu", "Feishu", "0.4.0", "connector"),
     ComponentRecord("ollama", "Ollama", "1.0.1", "provider"),
@@ -177,7 +174,7 @@ class PluginsPageModel:
         self,
         marketplace: Marketplace | None = None,
         *,
-        ported_connectors: frozenset[str] = PORTED_CONNECTORS,
+        ported_connectors: frozenset[str] = frozenset(),
         accounts: McpAccounts | None = None,
         host: HostMarketplace | None = None,
     ) -> None:
