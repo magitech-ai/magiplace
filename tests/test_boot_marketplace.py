@@ -75,13 +75,13 @@ async def test_boot_kernel() -> None:
 def test_marketplace_model() -> None:
     market = InMemoryMarketplace()
     assert len(market.discover()) == len(DEFAULT_COMPONENTS)
-    assert market.install("notion").installed is True
-    assert market.versions("notion") == ("1.2.0",)
-    assert market.bundle_detail("notion") == {
-        "id": "notion",
-        "name": "Notion",
-        "version": "1.2.0",
-        "kind": "connector",
+    assert market.install("ollama").installed is True
+    assert market.versions("ollama") == ("1.0.1",)
+    assert market.bundle_detail("ollama") == {
+        "id": "ollama",
+        "name": "Ollama",
+        "version": "1.0.1",
+        "kind": "provider",
     }
     for method in (market.install, market.versions, market.bundle_detail):
         with pytest.raises(MarketplaceError, match="COMPONENT_NOT_FOUND"):
@@ -89,9 +89,9 @@ def test_marketplace_model() -> None:
 
     model = PluginsPageModel(market)
     ids = [row["id"] for row in model.rows()]
-    assert ids == ["notion", "ollama", "pollinations"]
-    assert model.install("notion")["installed"] is True
-    assert model.notices == ["installed notion 1.2.0"]
+    assert ids == ["ollama", "pollinations"]
+    assert model.install("ollama")["installed"] is True
+    assert model.notices == ["installed ollama 1.0.1"]
     with pytest.raises(MarketplaceError, match="CONNECTOR_NOT_PORTED"):
         model.install("linear")
     with pytest.raises(MarketplaceError, match="COMPONENT_NOT_FOUND"):

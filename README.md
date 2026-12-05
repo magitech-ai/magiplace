@@ -33,4 +33,4 @@ Both hosts use one explicit, versioned host-facing contract
 (`HostContract`): every call carries a `Principal`, unknown methods fail
 closed, and the Desktop host additionally requires its in-memory owner
 credential. The Plugins page is backed by the `magirunes` marketplace
-with Notion as the only ported connector.
+with provider-kind components by default; dsh connectors are out of scope under D-046 (Composio is the connector strategy).

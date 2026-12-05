@@ -61,7 +61,7 @@ class RecordingTransport:
 CONTRACT = HostContract(RecordingTransport())
 MARKET = InMemoryMarketplace()
 INSTALLED_MARKET = InMemoryMarketplace()
-INSTALLED_MARKET.install("notion")
+INSTALLED_MARKET.install("ollama")
 
 
 class LiveshareTransport:
@@ -191,7 +191,7 @@ EVENT_FEED = SessionEventFeed(
     EVENT_PROJECTOR,
 )
 ACCOUNTS = InMemoryMcpAccounts(
-    ("mcp-notion", "mcp-connecting", "mcp-error", "mcp-connected")
+    ("mcp-demo", "mcp-connecting", "mcp-error", "mcp-connected")
 )
 ACCOUNTS.set_view(
     AccountView(
@@ -249,7 +249,7 @@ async def test_pages_render(gui: User) -> None:
         if element.__class__.__name__ == "Label"
     ]
     assert "Plugins" in labels
-    assert any("Notion" in str(text) for text in labels)
+    assert any("Ollama" in str(text) for text in labels)
 
     boot = await gui.open("/probe/boot")
     boot_labels = [
@@ -266,8 +266,8 @@ async def test_pages_render(gui: User) -> None:
         for element in installed.elements.values()
         if element.__class__.__name__ == "Button"
     ]
-    # Notion is installed; the two provider rows still offer installation.
-    assert install_buttons.count("Install") == 2
+    # The connector row is gone and one provider is already installed.
+    assert install_buttons.count("Install") == 1
 
     failed_boot = await gui.open("/probe-failed-boot/boot")
     failure_labels = [
@@ -296,8 +296,8 @@ async def test_prompt_sender_and_install(gui: User) -> None:
     await gui.open("/probe/plugins")
     model = PluginsPageModel(InMemoryMarketplace())
     with gui:
-        _install(model, "notion")
-    assert model.notices == ["installed notion 1.2.0"]
+        _install(model, "ollama")
+    assert model.notices == ["installed ollama 1.0.1"]
     with pytest.raises(MarketplaceError, match="CONNECTOR_NOT_PORTED"):
         model.install("linear")
     with gui:
@@ -349,7 +349,7 @@ async def test_mcp_account_card(gui: User) -> None:
         for element in page.elements.values()
         if element.__class__.__name__ == "Label"
     ]
-    assert any("mcp-notion: not-connected" in str(text) for text in labels)
+    assert any("mcp-demo: not-connected" in str(text) for text in labels)
     for label in (
         "mcp-connecting: connecting",
         "mcp-error: error",
@@ -361,11 +361,11 @@ async def test_mcp_account_card(gui: User) -> None:
 
     model = PluginsPageModel(InMemoryMarketplace(), accounts=ACCOUNTS)
     with gui:
-        _account_action(model, "connect", "mcp-notion")
-        _account_action(model, "sign-out", "mcp-notion")
-        _account_action(model, "nope", "mcp-notion")
+        _account_action(model, "connect", "mcp-demo")
+        _account_action(model, "sign-out", "mcp-demo")
+        _account_action(model, "nope", "mcp-demo")
     await asyncio.sleep(0.2)
-    assert model.notices[-2:] == ["connect mcp-notion", "sign-out mcp-notion"]
+    assert model.notices[-2:] == ["connect mcp-demo", "sign-out mcp-demo"]
 
 
 async def test_liveshare_page(gui: User) -> None:

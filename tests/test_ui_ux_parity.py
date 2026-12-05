@@ -78,7 +78,7 @@ class _ParityTransport:
 
 
 PARITY_MARKET = InMemoryMarketplace()
-PARITY_MARKET.install("notion")
+PARITY_MARKET.install("ollama")
 PARITY_CONTRACT = HostContract(_ParityTransport())
 register_pages(
     PARITY_CONTRACT,
@@ -422,7 +422,7 @@ async def test_plugins_page_filtering_and_refresh(gui: User) -> None:
     gui.find("All").click()
     # Also trigger input event directly
     with gui:
-        inputs[0].set_value("notion")
+        inputs[0].set_value("ollama")
         for listener in inputs[0]._event_listeners.values():
             if listener.type == "input":
                 listener.handler(None)
@@ -621,7 +621,7 @@ async def test_settings_extensions_and_inline_views(
                         listener.handler(None)
 
         # Inline Plugins view: experimental, builtin detail, add plugin, non-matching search
-        accounts = InMemoryMcpAccounts(("mcp-notion",))
+        accounts = InMemoryMcpAccounts(("mcp-demo",))
         p_model = PluginsPageModel(PARITY_MARKET, accounts=accounts)
         p_box = ui.column()
         applied_exp: list[UiSettingsState] = []
@@ -721,7 +721,7 @@ async def test_settings_extensions_and_inline_views(
                 raise RuntimeError("managed MCP accounts are unavailable")
 
         p_fail_model = PluginsPageModel(
-            PARITY_MARKET, accounts=_FailAccounts(("mcp-notion",))
+            PARITY_MARKET, accounts=_FailAccounts(("mcp-demo",))
         )
         render_plugins_view(ui.column(), p_fail_model)
 
