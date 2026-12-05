@@ -159,57 +159,63 @@ class ShellController:
             on_read_file=self.read_workspace_file,
             on_export_session=self.export_session,
         )
+
+        def _host_ui_provider(ctx: Any, registry: Any) -> tuple[MthUiPlugin, ...]:
+            del ctx, registry
+
+            def _navigate_plugins(app: MthApp, box: ui.column) -> None:
+                del app
+                self.navigate("plugins")
+
+            def _navigate_automations(app: MthApp, box: ui.column) -> None:
+                del app, box
+                self.navigate("automations")
+
+            def _navigate_liveshare(app: MthApp, box: ui.column) -> None:
+                del app, box
+                self.navigate("liveshare")
+
+            def _navigate_account(app: MthApp, box: ui.column) -> None:
+                del app, box
+                self.navigate("account")
+
+            return (
+                MthUiPlugin("plugins", "Plugins", "extension", _navigate_plugins),
+                MthUiPlugin(
+                    "automations",
+                    "Automations",
+                    "schedule",
+                    _navigate_automations,
+                ),
+                MthUiPlugin(
+                    "workflow",
+                    "Workflow",
+                    "account_tree",
+                    lambda app, box: self.navigate("workflow"),
+                ),
+                MthUiPlugin(
+                    "liveshare",
+                    "Liveshare",
+                    "share",
+                    _navigate_liveshare,
+                    "more",
+                ),
+                MthUiPlugin(
+                    "account",
+                    "Account",
+                    "person",
+                    _navigate_account,
+                    "more",
+                ),
+            )
+
+        # Host plugins are registered directly as well as through the bundle
+        # service. A second controller on the same context (the page created
+        # after the OAuth callback) can see an exhausted bundle service, which
+        # previously left the sidebar with no plugins at all.
+        for plugin in _host_ui_provider(None, self.app.ui_plugins):
+            self.app.ui_plugins.register(plugin)
         if self.app.ui_bundle_service is not None:
-
-            def _host_ui_provider(ctx: Any, registry: Any) -> tuple[MthUiPlugin, ...]:
-                del ctx, registry
-
-                def _navigate_plugins(app: MthApp, box: ui.column) -> None:
-                    del app
-                    self.navigate("plugins")
-
-                def _navigate_automations(app: MthApp, box: ui.column) -> None:
-                    del app, box
-                    self.navigate("automations")
-
-                def _navigate_liveshare(app: MthApp, box: ui.column) -> None:
-                    del app, box
-                    self.navigate("liveshare")
-
-                def _navigate_account(app: MthApp, box: ui.column) -> None:
-                    del app, box
-                    self.navigate("account")
-
-                return (
-                    MthUiPlugin("plugins", "Plugins", "extension", _navigate_plugins),
-                    MthUiPlugin(
-                        "automations",
-                        "Automations",
-                        "schedule",
-                        _navigate_automations,
-                    ),
-                    MthUiPlugin(
-                        "workflow",
-                        "Workflow",
-                        "account_tree",
-                        lambda app, box: self.navigate("workflow"),
-                    ),
-                    MthUiPlugin(
-                        "liveshare",
-                        "Liveshare",
-                        "share",
-                        _navigate_liveshare,
-                        "more",
-                    ),
-                    MthUiPlugin(
-                        "account",
-                        "Account",
-                        "person",
-                        _navigate_account,
-                        "more",
-                    ),
-                )
-
             host_bundle = MthUiBundle(
                 id="magiplace-host",
                 title="Magiplace Host",
@@ -217,12 +223,9 @@ class ShellController:
             )
             self.app.ui_bundle_service.register(host_bundle)
             self.app.ui_bundle_service.mount("magiplace-host")
-            # The sidebar copies the plugin list when it is built, before the
-            # host bundle is mounted here. Refresh its snapshot so host-only
-            # plugins (Account, Workflow) appear in navigation.
-            self.app.session_drawer.ui_plugins = self.app.ui_plugins.navigation()
-            self.app.session_drawer.clear()
-            self.app.session_drawer._build_ui()
+        self.app.session_drawer.ui_plugins = self.app.ui_plugins.navigation()
+        self.app.session_drawer.clear()
+        self.app.session_drawer._build_ui()
         self._sync_autocomplete_sources()
         _schedule(self._hydrate_startup)
 
