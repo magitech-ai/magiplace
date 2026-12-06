@@ -10,6 +10,8 @@ from typing import Any
 from nicegui import ui
 from nicegui_ai.mth.state import MthModelOption
 
+from magiplace.models_settings import ModelsHostOperations, ModelsSectionView
+
 APPEARANCE_MODES = ("light", "dark", "system")
 PERMISSION_PRESETS = ("auto", "workspace-write", "read-only", "full-access")
 WORK_DETAILS_MODES = ("compact", "standard", "detailed", "verbose")
@@ -128,6 +130,8 @@ class SettingsModal(ui.dialog):
         on_apply: Callable[[UiSettingsState], Any] | None = None,
         on_open_shortcuts: Callable[[], Any] | None = None,
         on_open_config: Callable[[], Any] | None = None,
+        models_host: ModelsHostOperations | None = None,
+        on_providers_changed: Callable[[], Any] | None = None,
     ) -> None:
         super().__init__()
         self.settings = settings
@@ -135,6 +139,10 @@ class SettingsModal(ui.dialog):
         self.on_apply = on_apply
         self.on_open_shortcuts = on_open_shortcuts
         self.on_open_config = on_open_config
+        self.models_host = models_host
+        self.on_providers_changed = on_providers_changed
+        self.models_view: ModelsSectionView | None = None
+        self._default_model_container: ui.column | None = None
         self.active_section: str = "general"
         self.plugin_query: str = ""
         self._build_ui()
@@ -369,38 +377,56 @@ class SettingsModal(ui.dialog):
                     "dense flat no-caps size=sm"
                 ).classes("mth-btn-neutral px-3 py-1 text-xs")
 
+    def refresh_default_model(self) -> None:
+        """Re-render the Default Model & Reasoning header without resetting ModelsSectionView."""
+        if self._default_model_container is None:
+            return
+        self._default_model_container.clear()
+        with self._default_model_container:
+            ui.label("Default Model & Reasoning").classes(
+                "text-xs font-semibold mth-ink-primary"
+            )
+            if self.available_models:
+                model_options = {opt.id: opt.label() for opt in self.available_models}
+                selected_id = (
+                    self.settings.default_model
+                    if self.settings.default_model in model_options
+                    else self.available_models[0].id
+                )
+                self._select_row(
+                    "Default model",
+                    model_options,
+                    selected_id,
+                    lambda v: self._set_field("default_model", v),
+                )
+            elif self.models_host is None:
+                ui.label("No model providers configured").classes(
+                    "text-xs mth-ink-muted"
+                )
+            self._select_row(
+                "Reasoning effort",
+                ["low", "medium", "high"],
+                self.settings.reasoning_effort,
+                lambda v: self._set_field("reasoning_effort", v),
+            )
+
     def _render_models(self) -> None:
         with ui.column().classes("w-full gap-3"):
-            with ui.column().classes("w-full border-b mth-border-seam pb-3 gap-1"):
-                ui.label("Default Model & Reasoning").classes(
-                    "text-xs font-semibold mth-ink-primary"
-                )
-                if self.available_models:
-                    model_options = {
-                        opt.id: opt.label() for opt in self.available_models
-                    }
-                    selected_id = (
-                        self.settings.default_model
-                        if self.settings.default_model in model_options
-                        else self.available_models[0].id
-                    )
-                    self._select_row(
-                        "Default model",
-                        model_options,
-                        selected_id,
-                        lambda v: self._set_field("default_model", v),
-                    )
-                else:
-                    ui.label("No model providers configured").classes(
-                        "text-xs mth-ink-muted"
-                    )
-                self._select_row(
-                    "Reasoning effort",
-                    ["low", "medium", "high"],
-                    self.settings.reasoning_effort,
-                    lambda v: self._set_field("reasoning_effort", v),
-                )
+            self._default_model_container = ui.column().classes(
+                "w-full border-b mth-border-seam pb-3 gap-1"
+            )
+            self.refresh_default_model()
 
+            if self.models_host is not None:
+                models_box = ui.column().classes("w-full gap-2")
+                self.models_view = ModelsSectionView(
+                    models_box,
+                    self.models_host,
+                    on_providers_changed=self.on_providers_changed,
+                )
+                return
+
+            self.models_view = None
             ui.label("Configured Providers").classes(
                 "text-xs font-semibold mth-ink-primary pt-1"
             )

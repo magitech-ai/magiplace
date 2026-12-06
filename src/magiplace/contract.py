@@ -92,6 +92,13 @@ _METHOD_MAP = {
     "liveshare.shares.access": "liveshare/shares/access",
     "llm.providers.list": "llm/providers/list",
     "llm.models.list": "llm/models/list",
+    "llm.configurableProviders.list": "llm/configurable-providers/list",
+    "llm.providers.configure": "llm/providers/configure",
+    "llm.providers.remove": "llm/providers/remove",
+    "llm.discoverModels": "llm/discover-models",
+    "credentials.describe": "credentials/describe",
+    "credentials.set": "credentials/set",
+    "credentials.unset": "credentials/unset",
 }
 
 

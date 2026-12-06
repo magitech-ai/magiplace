@@ -53,6 +53,7 @@ from magiplace.marketplace import (
     host_marketplace_from_transport,
 )
 from magiplace.mcp_accounts import McpAccounts
+from magiplace.models_settings import ModelsHostOperations
 from magiplace.settings_modal import SettingsModal, UiSettingsState
 from magiplace.shortcuts_modal import ShortcutsModal, ShortcutsRegistry
 
@@ -1406,11 +1407,19 @@ class ShellController:
 
     def open_settings(self) -> SettingsModal:
         """Open the DSH-parity Settings modal."""
+
+        async def _refresh_providers() -> None:
+            updated = await self.load_model_catalog()
+            modal.available_models = updated
+            modal.refresh_default_model()
+
         modal = SettingsModal(
             self.settings,
             available_models=self.state.available_models,
             on_apply=self.apply_settings,
             on_open_shortcuts=self.open_shortcuts,
+            models_host=ModelsHostOperations(self.contract, self.principal),
+            on_providers_changed=_refresh_providers,
         )
         modal.open()
         return modal
