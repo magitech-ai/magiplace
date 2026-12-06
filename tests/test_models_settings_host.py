@@ -1325,6 +1325,7 @@ async def test_models_section_view_edge_modes_and_delete_flow(models_gui: User) 
             {"id": "openai", "name": "OpenAI"},
             {"id": "anthropic", "name": "anthropic"},
             {"id": "ext", "name": "Ext"},
+            {"id": "ambient-env", "name": "Ambient Env"},
         ]
     }
     transport.dir_result = {
@@ -1394,6 +1395,11 @@ async def test_models_section_view_edge_modes_and_delete_flow(models_gui: User) 
             container, ops, on_providers_changed=_on_changed, auto_load=False
         )
         await view.load()
+
+        # Registered non-removable provider renders Edit without Delete
+        _find_button(container, aria_label="Edit Ambient Env (ambient-env)")
+        with pytest.raises(AssertionError):
+            _find_button(container, aria_label="Delete Ambient Env (ambient-env)")
 
         # Unknown retry_mode falls back to "default" when editing ext, open nonexistent noop
         view.open_edit("missing")
