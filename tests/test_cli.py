@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import io
+from pathlib import Path
 from typing import Any
 
 import pytest
+from magimoire.profiles.launcher import PROFILE_FILE
 
 from magiplace import cli
-from magiplace.contract import HostContract, Principal
+from magiplace.contract import HostContract, InProcessTransport, Principal
 from magiplace.marketplace import InMemoryMarketplace
 
 
@@ -30,6 +32,10 @@ def test_default_contract_named_web_profile(
     monkeypatch.setenv("MTH_HOME", str(tmp_path))
     contract = cli.default_contract("web")
     assert isinstance(contract, HostContract)
+    assert isinstance(contract.transport, InProcessTransport)
+    profile_ctx = contract.transport.context.get("profileContext")
+    assert profile_ctx["name"] == "web"
+    assert Path(profile_ctx["profileFile"]).name == PROFILE_FILE
 
 
 def test_serve_web_surfaces_invalid_profile_ui_bundles(

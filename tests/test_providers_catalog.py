@@ -111,6 +111,88 @@ async def test_mount_configured_providers_updates_loader_fiber_in_running_loop(
     assert updates == [{"providers": {"pollinations": {}}}]
 
 
+async def test_mount_configured_providers_merges_existing_profile_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for var in (
+        "OPENROUTER_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "OPENAI_API_KEY",
+        "GEMINI_API_KEY",
+        "GROQ_API_KEY",
+        "XAI_API_KEY",
+    ):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "env-openai-key")
+    monkeypatch.setattr("magiplace.providers.shutil.which", lambda _bin: None)
+
+    updates: list[dict[str, Any]] = []
+    scheduled: list[Any] = []
+
+    class _Fiber:
+        async def update(self, config: dict[str, Any]) -> None:
+            updates.append(config)
+
+    class _Loader:
+        def entries(self) -> list[Any]:
+            return [
+                type(
+                    "Entry",
+                    (),
+                    {
+                        "id": "llm-conduit",
+                        "fiber": _Fiber(),
+                        "options": {
+                            "config": {
+                                "providers": {
+                                    "openai": {
+                                        "apiKeyEnv": "CUSTOM_OPENAI_KEY",
+                                        "baseURL": "https://proxy.example/v1",
+                                    },
+                                    "acme-gw": {
+                                        "api": "openai-completions",
+                                        "baseURL": "https://acme.example/v1",
+                                        "models": [{"id": "acme-1"}],
+                                    },
+                                    "ignored-non-mapping": "invalid",
+                                }
+                            }
+                        },
+                    },
+                )()
+            ]
+
+    class _Context(_FakeContext):
+        def get(self, key: str, default: Any = None, *, strict: bool = True) -> Any:
+            del key, default, strict
+            return _Loader()
+
+        def _schedule_task(self, coroutine: Any) -> None:
+            scheduled.append(coroutine)
+
+    ctx = _Context()
+    mounted = mount_configured_providers(ctx)
+    assert mounted == ["credentials-local", "pollinations", "openai"]
+    assert len(scheduled) == 1
+    await scheduled.pop()
+    assert updates == [
+        {
+            "providers": {
+                "pollinations": {},
+                "openai": {
+                    "apiKeyEnv": "CUSTOM_OPENAI_KEY",
+                    "baseURL": "https://proxy.example/v1",
+                },
+                "acme-gw": {
+                    "api": "openai-completions",
+                    "baseURL": "https://acme.example/v1",
+                    "models": [{"id": "acme-1"}],
+                },
+            }
+        }
+    ]
+
+
 @pytest.fixture
 async def catalog_gui() -> AsyncIterator[User]:
     """Provide a NiceGUI User on a clean test route."""

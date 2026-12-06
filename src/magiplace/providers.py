@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -82,9 +82,23 @@ def mount_configured_providers(ctx: Any) -> list[str]:
         )
     pi_fiber = getattr(pi_entry, "fiber", None) if pi_entry is not None else None
     if pi_fiber is not None:
+        existing_options = getattr(pi_entry, "options", None)
+        existing_cfg = (
+            existing_options.get("config")
+            if isinstance(existing_options, Mapping)
+            else None
+        )
+        existing_providers = (
+            existing_cfg.get("providers") if isinstance(existing_cfg, Mapping) else None
+        )
+        merged_providers: dict[str, Any] = dict(pi_profiles)
+        if isinstance(existing_providers, Mapping):
+            for route, cfg in existing_providers.items():
+                if isinstance(cfg, Mapping):
+                    merged_providers[str(route)] = dict(cfg)
 
         async def _update_pi_ai() -> None:
-            await pi_fiber.update({"providers": pi_profiles})
+            await pi_fiber.update({"providers": merged_providers})
 
         try:
             asyncio.get_running_loop()

@@ -51,6 +51,13 @@ def default_contract(profile: str | None = None) -> HostContract:
 
         profile_directory = prepare_profile(profile)
         ctx = create_harness(profile=profile_directory / PROFILE_FILE)
+        ctx.provide(
+            "profileContext",
+            {
+                "name": profile,
+                "profileFile": str(profile_directory / PROFILE_FILE),
+            },
+        )
     else:
         ctx = create_harness()
     mount_configured_providers(ctx)
