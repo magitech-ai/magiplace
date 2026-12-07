@@ -33,6 +33,7 @@ from magiplace.marketplace import (
     host_marketplace_from_transport,
 )
 from magiplace.mcp_accounts import McpAccounts
+from magiplace.personalized_pages import PersonalizedPagesRegistry
 from magiplace.shell_controller import ShellController
 
 
@@ -148,6 +149,7 @@ def register_pages(
     viewer_client: ViewerRelayClient | None = None,
     web_auth: WebAuth | None = None,
     ui_profile: str | None = None,
+    personalized_pages: PersonalizedPagesRegistry | None = None,
 ) -> None:
     """Register the Web frontend routes on the active NiceGUI app."""
     install_coolicons()
@@ -410,3 +412,27 @@ def register_pages(
                     ui.label(page.failure).classes(
                         "text-xs mth-font-mono mth-ink-danger mth-recessed rounded-xl px-3 py-2 w-full"
                     )
+
+    @ui.page(f"{root}/pages/{{slug}}")
+    async def _personalized_page(slug: str, request: Request) -> Response | None:
+        auth_response = _check_web_auth(request, web_auth, f"{root}/pages/{slug}")
+        if auth_response is not None:
+            return auth_response
+        setup_mth_theme()
+        registry = personalized_pages or PersonalizedPagesRegistry()
+        entry = registry.get_page(slug)
+        with ui.column().classes("w-full min-h-screen mth-canvas p-6 items-center"):
+            with ui.card().classes(
+                "w-[780px] max-w-[96vw] mth-elevated rounded-[24px] p-6 gap-4 shadow-none"
+            ):
+                if entry is None:
+                    ui.label(f"Page not found: {slug}").classes(
+                        "text-base font-semibold mth-ink-primary"
+                    )
+                    return None
+                ui.label(entry.title).classes("text-xl font-semibold mth-ink-primary")
+                if entry.format == "html":
+                    ui.html(entry.content, sanitize=True).classes("w-full")
+                else:
+                    ui.markdown(entry.content).classes("w-full")
+        return None
