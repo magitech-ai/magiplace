@@ -1565,7 +1565,7 @@ async def test_live_end_to_end_magimoire_models_lifecycle(
         "XAI_API_KEY",
     ):
         monkeypatch.delenv(var, raising=False)
-    monkeypatch.setenv("MTH_HOME", str(tmp_path / "mth_home"))
+    monkeypatch.setenv("MAGIMOIRE_HOME", str(tmp_path / "magimoire_home"))
     creds_file = tmp_path / "credentials.yaml"
     monkeypatch.setenv("MAGI_CREDENTIALS_FILE", str(creds_file))
 

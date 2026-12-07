@@ -74,4 +74,4 @@ class WebApp:
 
     def shell_variables(self) -> dict[str, str]:
         """Variables surfaced into the agent's shell environment."""
-        return {"MTH_WEB_URL": self.get_advertised_url()}
+        return {"MAGI_WEB_URL": self.get_advertised_url()}

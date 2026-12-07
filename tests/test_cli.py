@@ -29,7 +29,7 @@ def test_default_contract_named_web_profile(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: object,
 ) -> None:
-    monkeypatch.setenv("MTH_HOME", str(tmp_path))
+    monkeypatch.setenv("MAGIMOIRE_HOME", str(tmp_path))
     contract = cli.default_contract("web")
     assert isinstance(contract, HostContract)
     assert isinstance(contract.transport, InProcessTransport)

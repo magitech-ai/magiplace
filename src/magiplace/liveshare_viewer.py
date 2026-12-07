@@ -12,8 +12,8 @@ from __future__ import annotations
 from typing import Any, Protocol
 
 import httpx
-from magirunes.liveshare import read_viewer_state
-from magirunes.liveshare_protocol import (
+from magirunes.experimental.liveshare import read_viewer_state
+from magirunes.experimental.liveshare_protocol import (
     ViewerStreamValue,
     normalize_stream_value,
 )
