@@ -19,7 +19,11 @@ class _Transport:
         return None
 
 
-def test_default_contract() -> None:
+def test_default_contract(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: object,
+) -> None:
+    monkeypatch.setenv("MAGIMOIRE_HOME", str(tmp_path))
     contract = cli.default_contract()
     assert isinstance(contract, HostContract)
     assert "session.list" in contract.methods

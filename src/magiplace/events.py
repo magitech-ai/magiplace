@@ -30,38 +30,71 @@ def project_event(event: Any) -> list[UiEvent]:
     kind = str(event.type)
     if kind == "assistant/message":
         result: list[UiEvent] = []
-        for block in payload.get("content", []):
-            if not isinstance(block, dict):
-                continue
-            block_type = block.get("type")
-            if block_type in ("text", "reasoning"):
-                ui_kind = "text-delta" if block_type == "text" else "reasoning-delta"
-                result.append(
-                    UiEvent(
-                        ui_kind,
-                        {"delta": str(block.get("text", ""))},
-                        raw,
+        message = payload.get("message")
+        blocks = message.get("content", []) if isinstance(message, dict) else []
+        if isinstance(blocks, list):
+            for block in blocks:
+                if not isinstance(block, dict):
+                    continue
+                block_type = block.get("type")
+                if block_type in ("text", "reasoning"):
+                    ui_kind = (
+                        "text-delta" if block_type == "text" else "reasoning-delta"
                     )
+                    result.append(
+                        UiEvent(
+                            ui_kind,
+                            {"delta": str(block.get("text", ""))},
+                            raw,
+                        )
+                    )
+        usage = payload.get("usage")
+        if isinstance(usage, dict):
+            input_tokens = int(usage.get("inputTokens", 0))
+            output_tokens = int(usage.get("outputTokens", 0))
+            total_tokens = int(usage.get("totalTokens", input_tokens + output_tokens))
+            result.append(
+                UiEvent(
+                    "usage",
+                    {
+                        "inputTokens": input_tokens,
+                        "outputTokens": output_tokens,
+                        "totalTokens": total_tokens,
+                    },
+                    raw,
                 )
+            )
         return result
     if kind == "tool/call":
         return [
             UiEvent(
                 "tool-call",
                 {
-                    "callId": str(payload.get("callId", payload.get("call_id", ""))),
+                    "callId": str(payload.get("callId", "")),
                     "name": str(payload.get("name", "")),
                 },
                 raw,
             )
         ]
     if kind == "tool/result":
+        message = payload.get("message")
+        msg = message if isinstance(message, dict) else {}
+        raw_content = msg.get("content", "")
+        if isinstance(raw_content, list):
+            content: Any = "\n".join(
+                str(block.get("text", ""))
+                for block in raw_content
+                if isinstance(block, dict) and block.get("type") == "text"
+            )
+        else:
+            content = "" if raw_content is None else raw_content
         return [
             UiEvent(
                 "tool-result",
                 {
-                    "callId": str(payload.get("callId", payload.get("call_id", ""))),
-                    "content": payload.get("content", ""),
+                    "callId": str(msg.get("toolCallId", "")),
+                    "content": content,
+                    "isError": bool(msg.get("isError", False)),
                 },
                 raw,
             )
@@ -160,18 +193,6 @@ def project_event(event: Any) -> list[UiEvent]:
                     "added": int(payload.get("added", 0)),
                     "removed": int(payload.get("removed", 0)),
                     "diff": str(payload.get("diff", "")),
-                },
-                raw,
-            )
-        ]
-    if kind == "turn/usage":
-        return [
-            UiEvent(
-                "usage",
-                {
-                    "inputTokens": int(payload.get("inputTokens", 0)),
-                    "outputTokens": int(payload.get("outputTokens", 0)),
-                    "totalTokens": int(payload.get("totalTokens", 0)),
                 },
                 raw,
             )

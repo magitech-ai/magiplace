@@ -279,7 +279,12 @@ async def test_shell_controller_full_lifecycle(gui: User) -> None:
             (),
             {
                 "type": "assistant/message",
-                "payload": {"content": [{"type": "text", "text": "hi"}]},
+                "payload": {
+                    "message": {
+                        "role": "assistant",
+                        "content": [{"type": "text", "text": "hi"}],
+                    }
+                },
                 "seq": 1,
             },
         )()

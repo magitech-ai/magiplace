@@ -158,7 +158,12 @@ EVENT_PROJECTOR.feed(
         (),
         {
             "type": "assistant/message",
-            "payload": {"content": [{"type": "text", "text": "seeded"}]},
+            "payload": {
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "seeded"}],
+                }
+            },
             "seq": 1,
         },
     )()

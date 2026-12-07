@@ -206,7 +206,10 @@ async def test_flow_error_paths(flow_gui: User) -> None:
             controller.refresh_workflow()
             controller.export_session()
             controller.cancel_workflow("job-x")
-        await asyncio.sleep(0.25)
+        for _ in range(20):
+            await asyncio.sleep(0.05)
+            if len(transport.calls) >= 4:
+                break
         assert transport.calls
 
     # A healthy list with no active turn is a no-op for deliverables.

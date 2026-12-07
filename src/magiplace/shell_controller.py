@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import secrets
-import uuid
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -117,6 +116,10 @@ class ShellController:
         # ask callId, and plan-review callId → question id.
         self._pending_questions: dict[str, dict[str, Any]] = {}
         self._pending_plans: dict[str, dict[str, Any]] = {}
+        self._fresh_sessions: set[str] = set()
+        self._pending_options: dict[str, dict[str, Any]] = {}
+        self._pinned_ids: set[str] = set()
+        self._archived_ids: set[str] = set()
 
         initial_session = MthSession(id=session_id, title=session_id)
         self.state = MthAppState(sessions=[initial_session])
@@ -288,7 +291,7 @@ class ShellController:
                 if all(s.id != current for s in sessions):
                     sessions.insert(0, MthSession(id=current, title=current))
                 self.state.sessions[:] = sessions
-                self.app.session_drawer._render_sessions()
+                self._refresh_session_drawer()
         await self._load_agent_rows()
         await self._load_recommendations()
         try:
@@ -344,7 +347,11 @@ class ShellController:
                 if isinstance(row, dict)
             ]
             current_preset = preset_catalog.get("default")
-            if isinstance(current_preset, str) and current_preset:
+            if (
+                isinstance(current_preset, str)
+                and current_preset
+                and not self.state.agent_preset
+            ):
                 self.state.agent_preset = current_preset
             self.app.set_agent_presets(presets, current=self.state.agent_preset)
         try:
@@ -356,7 +363,57 @@ class ShellController:
         if isinstance(account_status, dict) and account_status.get("signedIn") is True:
             account = account_status.get("account")
             self.account = dict(account) if isinstance(account, dict) else None
+        try:
+            plan_status = await self.contract.invoke(
+                self.principal,
+                "plan.status",
+                {"sessionId": self.state.active_session_id or self.session_id},
+            )
+        except Exception:
+            plan_status = None
+        if isinstance(plan_status, dict) and "active" in plan_status:
+            active_plan = bool(plan_status["active"])
+            self.state.plan_mode = active_plan
+            self.app.composer.plan_mode = active_plan
         await self.hydrate_pending()
+
+    def _refresh_session_drawer(self) -> None:
+        """Synchronize the session drawer and header title with state."""
+        self.app.session_drawer.sessions = self.state.sessions
+        self.app.session_drawer.active_session_id = self.state.active_session_id
+        self.app.session_drawer._render_sessions()
+        active = self.state.get_active_session()
+        self.app.title_label.set_text(
+            active.title if active is not None else "Magimoire Session"
+        )
+        self.app._sync_header_chrome()
+
+    @staticmethod
+    def _is_missing_agent_error(exc: Exception) -> bool:
+        return "no live agent" in str(exc).lower()
+
+    async def _flush_pending_options(self, session_id: str) -> None:
+        """Apply buffered pre-prompt options once session.prompt materializes the agent."""
+        pending = self._pending_options.pop(session_id, {})
+        try:
+            if "goal" in pending:
+                await self.contract.invoke(
+                    self.principal, "goal.apply", pending["goal"]
+                )
+            if "teamwork" in pending:
+                await self.contract.invoke(
+                    self.principal,
+                    "team.setEnabled",
+                    {"sessionId": session_id, "enabled": pending["teamwork"]},
+                )
+            if "plan_mode" in pending:
+                await self.contract.invoke(
+                    self.principal,
+                    "plan.set",
+                    {"sessionId": session_id, "active": pending["plan_mode"]},
+                )
+        except Exception as exc:
+            ui.notify(f"Failed to apply session option: {exc}", type="negative")
 
     async def load_model_catalog(self) -> list[MthModelOption]:
         """Populate the composer picker from the host's mounted provider routes.
@@ -474,13 +531,15 @@ class ShellController:
     ) -> None:
         """Send a prompt for the active session through HostContract."""
         target_session = self.state.active_session_id or self.session_id
+        buffered = self._pending_options.get(target_session, {})
         params: dict[str, Any] = {
             "sessionId": target_session,
             "text": text,
             "model": self.state.current_model,
         }
-        if self.state.agent_preset:
-            params["preset"] = self.state.agent_preset
+        preset = self.state.agent_preset or buffered.get("preset")
+        if preset:
+            params["preset"] = str(preset)
         option = self._selected_model_option()
         if option is not None and option.provider:
             params["provider"] = option.provider
@@ -496,12 +555,16 @@ class ShellController:
                 self.app.composer.set_running(False)
                 self.app.timeline.stop_running_tail()
                 ui.notify(str(exc), type="negative")
+                return
+            self._fresh_sessions.discard(target_session)
+            await self._flush_pending_options(target_session)
 
         _schedule(_run)
 
     def select_session(self, session_id: str) -> None:
         """Switch active session id, rebind the live feed, and replay history."""
         self.session_id = session_id
+        self.state.active_session_id = session_id
         if self.event_feed is not None:
             self.event_feed.switch_session(session_id)
         _schedule(self._replay_history)
@@ -528,6 +591,7 @@ class ShellController:
                 )
             )
             self._deliver(projected)
+        self.ingested = len(self.projector.events)
 
     def abort_turn(self) -> None:
         """Cancel the active turn through the host session controller."""
@@ -548,8 +612,39 @@ class ShellController:
         _schedule(_run)
 
     def toggle_plan_mode(self, enabled: bool) -> None:
-        """Persist plan mode toggle."""
+        """Persist plan mode toggle through the host, buffering before first prompt."""
+        previous = self.state.plan_mode
         self.state.plan_mode = enabled
+        self.app.composer.plan_mode = enabled
+        target_session = self.state.active_session_id or self.session_id
+        if target_session in self._fresh_sessions:
+            self._pending_options.setdefault(target_session, {})["plan_mode"] = enabled
+            return
+
+        async def _run() -> None:
+            try:
+                result = await self.contract.invoke(
+                    self.principal,
+                    "plan.set",
+                    {"sessionId": target_session, "active": enabled},
+                )
+            except Exception as exc:
+                if self._is_missing_agent_error(exc):
+                    self._fresh_sessions.add(target_session)
+                    self._pending_options.setdefault(target_session, {})[
+                        "plan_mode"
+                    ] = enabled
+                    return
+                self.state.plan_mode = previous
+                self.app.composer.plan_mode = previous
+                ui.notify(f"Failed to toggle plan mode: {exc}", type="negative")
+                return
+            if isinstance(result, dict) and "active" in result:
+                active = bool(result["active"])
+                self.state.plan_mode = active
+                self.app.composer.plan_mode = active
+
+        _schedule(_run)
 
     def submit_feedback(self, turn_id: str, rating: str) -> None:
         """Record turn feedback as a durable host session event."""
@@ -616,18 +711,27 @@ class ShellController:
         """Route autonomous goal changes to the harness goal service."""
         self.state.goal = goal
         target_session = self.state.active_session_id or self.session_id
-        params: dict[str, Any] | None = None
+        params: dict[str, Any]
         if not goal.active or not goal.objective.strip():
             params = {"sessionId": target_session, "action": "clear"}
         else:
             params = {"sessionId": target_session, "objective": goal.objective.strip()}
             if goal.paused:
                 params["paused"] = True
+        if target_session in self._fresh_sessions:
+            self._pending_options.setdefault(target_session, {})["goal"] = params
+            return
 
         async def _run() -> None:
             try:
                 await self.contract.invoke(self.principal, "goal.apply", params)
             except Exception as exc:
+                if self._is_missing_agent_error(exc):
+                    self._fresh_sessions.add(target_session)
+                    self._pending_options.setdefault(target_session, {})["goal"] = (
+                        params
+                    )
+                    return
                 ui.notify(f"Failed to update goal: {exc}", type="negative")
 
         _schedule(_run)
@@ -640,7 +744,7 @@ class ShellController:
             return
         outcome = {
             "allow": "allowed-once",
-            "allow_session": "allowed-once",
+            "allow_session": "allowed-session",
             "reject": "rejected",
         }.get(decision)
         if outcome is None:
@@ -962,26 +1066,36 @@ class ShellController:
         """Fetch changed workspace files via workspace.changes into Inspector."""
 
         async def _run() -> None:
+            params: dict[str, Any] = {
+                "sessionId": self.state.active_session_id or self.session_id,
+            }
+            if self.state.workspace_root:
+                params["path"] = self.state.workspace_root
             try:
                 result = await self.contract.invoke(
                     self.principal,
                     "workspace.changes",
-                    {"path": self.state.workspace_root},
+                    params,
                 )
             except Exception as exc:
                 ui.notify(str(exc), type="negative")
                 return
             rows = result.get("changes", []) if isinstance(result, dict) else []
-            items = [
-                MthDiffItem(
-                    file_path=str(r.get("path", "")),
-                    added_lines=int(r.get("added", 0)),
-                    removed_lines=int(r.get("removed", 0)),
-                    diff_text=str(r.get("diff", "")),
+            items: list[MthDiffItem] = []
+            for r in rows:
+                if not isinstance(r, dict):
+                    continue
+                kind = str(r.get("kind", ""))
+                version = r.get("version")
+                diff_text = (
+                    f"{kind} (version {version})" if version is not None else kind
                 )
-                for r in rows
-                if isinstance(r, dict)
-            ]
+                items.append(
+                    MthDiffItem(
+                        file_path=str(r.get("absolutePath", "")),
+                        diff_text=diff_text,
+                    )
+                )
             self.app.inspector_drawer.update_changes(items)
 
         _schedule(_run)
@@ -999,40 +1113,83 @@ class ShellController:
 
         _schedule(_run)
 
-    def new_session(self, _workspace: str = "default") -> None:
+    def new_session(self, workspace: str = "default") -> None:
         """Start a fresh session: the host materializes it on first prompt.
 
         Pre-creating the session live would claim its persistence write
-        handle, so the first ``session.prompt`` creates it instead.
+        handle, so the first ``session.prompt`` creates it instead. When
+        invoked through ``MthApp._handle_new_session``, adopt the session that
+        MthApp already inserted rather than appending a second entry.
         """
-        session_id = uuid.uuid4().hex
-        self.state.sessions.append(MthSession(id=session_id, title=session_id))
+        active = self.state.get_active_session()
+        if active is not None and active.id != self.session_id and not active.turns:
+            session_id = active.id
+        else:
+            session_id = self.state.create_session(workspace=workspace).id
         self.state.active_session_id = session_id
         self.session_id = session_id
+        self._fresh_sessions.add(session_id)
+        self.state.plan_mode = False
+        self.app.composer.plan_mode = False
+        self.state.goal = MthGoalState()
         if self.event_feed is not None:
             self.event_feed.switch_session(session_id)
-        self.app.session_drawer._render_sessions()
+        self._refresh_session_drawer()
 
     def fork_session(self, session_id: str) -> None:
-        """Fork a harness session via HostContract."""
-
-        async def _run() -> None:
-            try:
-                await self.contract.invoke(
-                    self.principal, "session.fork", {"sessionId": session_id}
-                )
-            except Exception as exc:
-                ui.notify(str(exc), type="negative")
-
-        _schedule(_run)
-
-    def pin_session(self, session_id: str) -> None:
-        """Pin a session in the durable host registry."""
+        """Fork a harness session via HostContract and switch to the host fork."""
+        placeholder = (
+            self.state.get_active_session()
+            if self.state.active_session_id != self.session_id
+            else None
+        )
 
         async def _run() -> None:
             try:
                 result = await self.contract.invoke(
-                    self.principal, "workspace.pinSession", {"sessionId": session_id}
+                    self.principal, "session.fork", {"sessionId": session_id}
+                )
+            except Exception as exc:
+                if placeholder is not None and placeholder in self.state.sessions:
+                    self.state.sessions.remove(placeholder)
+                    self.state.active_session_id = self.session_id
+                    self._refresh_session_drawer()
+                ui.notify(str(exc), type="negative")
+                return
+            child_id = result.get("sessionId") if isinstance(result, dict) else None
+            if isinstance(child_id, str) and child_id:
+                if placeholder is not None:
+                    placeholder.id = child_id
+                    placeholder.turns.clear()
+                    placeholder.trajectory.clear()
+                elif self.state.get_session(child_id) is None:
+                    self.state.create_session(
+                        title=f"Fork of {session_id}", session_id=child_id
+                    )
+                self.state.active_session_id = child_id
+                self.session_id = child_id
+                if self.event_feed is not None:
+                    self.event_feed.switch_session(child_id)
+                self._refresh_session_drawer()
+                await self._replay_history()
+
+        _schedule(_run)
+
+    def pin_session(self, session_id: str) -> None:
+        """Pin or unpin a session in the durable host registry."""
+        target = self.state.get_session(session_id)
+        method = (
+            "workspace.unpinSession"
+            if session_id in self._pinned_ids
+            and target is not None
+            and not target.pinned
+            else "workspace.pinSession"
+        )
+
+        async def _run() -> None:
+            try:
+                result = await self.contract.invoke(
+                    self.principal, method, {"sessionId": session_id}
                 )
             except Exception as exc:
                 ui.notify(f"Failed to pin session: {exc}", type="negative")
@@ -1040,8 +1197,10 @@ class ShellController:
             if isinstance(result, dict):
                 pinned = result.get("pinnedSessionIds", [])
                 if isinstance(pinned, list):
+                    self._pinned_ids = {str(x) for x in pinned}
                     for item in self.state.sessions:
-                        item.pinned = str(item.id) in pinned
+                        item.pinned = str(item.id) in self._pinned_ids
+                    self._refresh_session_drawer()
 
         _schedule(_run)
 
@@ -1062,17 +1221,26 @@ class ShellController:
                 for item in self.state.sessions:
                     if str(item.id) == session_id:
                         item.title = str(result["title"])
+                self._refresh_session_drawer()
 
         _schedule(_run)
 
     def archive_session(self, session_id: str) -> None:
-        """Archive a session in the durable host registry."""
+        """Archive or unarchive a session in the durable host registry."""
+        target = self.state.get_session(session_id)
+        method = (
+            "workspace.unarchiveSession"
+            if session_id in self._archived_ids
+            and target is not None
+            and not target.archived
+            else "workspace.archiveSession"
+        )
 
         async def _run() -> None:
             try:
                 result = await self.contract.invoke(
                     self.principal,
-                    "workspace.archiveSession",
+                    method,
                     {"sessionId": session_id},
                 )
             except Exception as exc:
@@ -1081,13 +1249,15 @@ class ShellController:
             if isinstance(result, dict):
                 archived = result.get("archivedSessionIds", [])
                 if isinstance(archived, list):
+                    self._archived_ids = {str(x) for x in archived}
                     for item in self.state.sessions:
-                        item.archived = str(item.id) in archived
+                        item.archived = str(item.id) in self._archived_ids
+                    self._refresh_session_drawer()
 
         _schedule(_run)
 
     def close_session(self, session_id: str) -> None:
-        """Close a harness session via HostContract."""
+        """Close a harness session via HostContract and refresh the drawer."""
 
         async def _run() -> None:
             try:
@@ -1096,6 +1266,14 @@ class ShellController:
                 )
             except Exception as exc:
                 ui.notify(str(exc), type="negative")
+                return
+            self.state.delete_session(session_id)
+            if self.session_id == session_id:
+                next_id = self.state.active_session_id or ""
+                self.session_id = next_id
+                if self.event_feed is not None and next_id:
+                    self.event_feed.switch_session(next_id)
+            self._refresh_session_drawer()
 
         _schedule(_run)
 
@@ -1206,6 +1384,11 @@ class ShellController:
 
     def set_teamwork(self, enabled: bool) -> None:
         """Persist the composer's teamwork switch through the host."""
+        target_session = self.state.active_session_id or self.session_id
+        self.app.composer.teamwork_enabled = enabled
+        if target_session in self._fresh_sessions:
+            self._pending_options.setdefault(target_session, {})["teamwork"] = enabled
+            return
 
         async def _run() -> None:
             try:
@@ -1213,7 +1396,7 @@ class ShellController:
                     self.principal,
                     "team.setEnabled",
                     {
-                        "sessionId": self.state.active_session_id or self.session_id,
+                        "sessionId": target_session,
                         "enabled": enabled,
                     },
                 )
@@ -1222,6 +1405,18 @@ class ShellController:
                 self.app.composer.teamwork_enabled = not enabled
                 return
             if not isinstance(result, dict) or result.get("available") is not True:
+                try:
+                    await self.contract.invoke(
+                        self.principal,
+                        "session.get",
+                        {"sessionId": target_session},
+                    )
+                except Exception:
+                    self._fresh_sessions.add(target_session)
+                    self._pending_options.setdefault(target_session, {})["teamwork"] = (
+                        enabled
+                    )
+                    return
                 ui.notify(
                     "Agent teamwork is not available on this host", type="warning"
                 )
@@ -1284,9 +1479,13 @@ class ShellController:
         """Bind the active session to a declarative host preset."""
         previous = self.state.agent_preset
         self.state.agent_preset = preset
+        self.app.composer.agent_preset = preset
+        session_id = self.state.active_session_id or self.session_id
+        if session_id in self._fresh_sessions:
+            self._pending_options.setdefault(session_id, {})["preset"] = preset
+            return
 
         async def _run() -> None:
-            session_id = self.state.active_session_id or self.session_id
             try:
                 result = await self.contract.invoke(
                     self.principal,
@@ -1294,6 +1493,10 @@ class ShellController:
                     {"sessionId": session_id, "presetId": preset},
                 )
             except Exception as exc:
+                if self._is_missing_agent_error(exc):
+                    self._fresh_sessions.add(session_id)
+                    self._pending_options.setdefault(session_id, {})["preset"] = preset
+                    return
                 self.state.agent_preset = previous
                 self.app.composer.agent_preset = previous
                 ui.notify(f"Failed to select preset: {exc}", type="negative")
@@ -1570,7 +1773,7 @@ class ShellController:
             self.app.session_drawer._toggle_search()
             return True
         if action == "fork-session":
-            self.fork_session(self.session_id)
+            self.fork_session(self.state.active_session_id or self.session_id)
             return True
         if action == "open-files":
             self.app.inspector_drawer.set_visibility(True)
@@ -1588,11 +1791,15 @@ class ShellController:
     async def account_sign_in(self, remember: bool = True) -> None:
         """Begin a PKCE sign-in and hand the browser to the issuer."""
         state = secrets.token_urlsafe(24)
-        result = await self.contract.invoke(
-            self.principal,
-            "account.authorizeUrl",
-            {"state": state, "remember": remember},
-        )
+        try:
+            result = await self.contract.invoke(
+                self.principal,
+                "account.authorizeUrl",
+                {"state": state, "remember": remember},
+            )
+        except Exception:
+            ui.notify("Sign-in is unavailable", type="negative")
+            return
         url = result.get("url") if isinstance(result, dict) else None
         if not isinstance(url, str) or not url:
             ui.notify("Sign-in is unavailable", type="negative")
