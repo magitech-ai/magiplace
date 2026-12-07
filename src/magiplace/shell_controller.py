@@ -166,6 +166,19 @@ class ShellController:
             on_list_dir=self.list_workspace_dir,
             on_read_file=self.read_workspace_file,
             on_export_session=self.export_session,
+            on_action_card_act=self.act_on_action_card,
+            on_voice_audio=self.transcribe_voice_audio,
+            on_read_aloud=self.read_aloud,
+            on_refresh_stats=self.refresh_stats,
+            on_refresh_forge=self.refresh_forge,
+            on_create_worktree=self.create_worktree,
+            on_enter_worktree=self.enter_worktree,
+            on_exit_worktree=self.exit_worktree,
+            on_remove_worktree=self.remove_worktree,
+            on_rerun_checks=self.rerun_forge_checks,
+            on_refresh_timeline=self.refresh_timeline_tree,
+            on_annotate_timeline=self.annotate_timeline_tree,
+            on_refresh_inspector=self.refresh_inspector,
         )
 
         def _host_ui_provider(ctx: Any, registry: Any) -> tuple[MthUiPlugin, ...]:
@@ -250,6 +263,18 @@ class ShellController:
             self.app.set_browser_app_origin(
                 str(capabilities.get("appOrigin", "") or "")
             )
+            voice_stt = False
+            voice_tts = False
+            if capabilities.get("voice"):
+                try:
+                    voice_info = await self.contract.invoke(
+                        self.principal, "voice.status"
+                    )
+                except Exception:
+                    voice_info = None
+                if isinstance(voice_info, dict):
+                    voice_stt = bool(voice_info.get("sttAvailable", False))
+                    voice_tts = bool(voice_info.get("ttsAvailable", False))
             self.app.apply_capabilities(
                 MthCapabilities(
                     liveshare=bool(capabilities.get("liveshare", False)),
@@ -261,6 +286,13 @@ class ShellController:
                     jobs=bool(capabilities.get("jobs", True)),
                     terminal=bool(capabilities.get("terminal", True)),
                     plugins=bool(capabilities.get("pluginManager", True)),
+                    action_cards=bool(capabilities.get("actionCards", True)),
+                    worktrees=bool(capabilities.get("worktrees", False)),
+                    github_forge=bool(capabilities.get("githubForge", False)),
+                    voice_stt=voice_stt,
+                    voice_tts=voice_tts,
+                    timeline=bool(capabilities.get("timeline", False)),
+                    inspector=bool(capabilities.get("inspector", True)),
                 )
             )
         try:
@@ -523,6 +555,18 @@ class ShellController:
         for event in events:
             self._track_pending(event)
             self.app.apply_ui_event(event.kind, event.payload, event.raw)
+            if event.kind == "action-card-decision":
+                data = event.payload.get("data")
+                self.app.timeline.update_action_card(
+                    str(event.payload.get("cardId", "")),
+                    str(event.payload.get("phase", "")),
+                    reason=str(data.get("reason", ""))
+                    if isinstance(data, dict)
+                    else "",
+                    details=dict(data) if isinstance(data, dict) else None,
+                )
+            elif event.kind == "turn-end":
+                _schedule(self._sync_action_cards)
 
     def _track_pending(self, event: UiEvent) -> None:
         if event.kind == "user-question":
@@ -1858,3 +1902,231 @@ class ShellController:
             self.account = previous
             return
         self.account = None
+
+    def _active_session(self) -> str:
+        return self.state.active_session_id or self.session_id
+
+    async def _call_or_notify(
+        self, method: str, params: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        try:
+            result = await self.contract.invoke(self.principal, method, params)
+        except Exception as exc:
+            ui.notify(str(exc), type="negative")
+            return None
+        return dict(result) if isinstance(result, dict) else None
+
+    def act_on_action_card(self, card_id: str, verb: str) -> None:
+        """Execute an Action Card verb through ``actionCards.act``."""
+
+        async def _run() -> None:
+            result = await self._call_or_notify(
+                "actionCards.act",
+                {
+                    "sessionId": self._active_session(),
+                    "cardId": card_id,
+                    "verb": verb,
+                },
+            )
+            if result is None:
+                return
+            status = str(result.get("status", "refused"))
+            status = str(result.get("status", "refused"))
+            self.app.timeline.update_action_card(
+                card_id,
+                status,
+                reason=str(result.get("reason", "")),
+                details=result,
+            )
+            if status == "settled" and self.host_capabilities.get("githubForge"):
+                await self._load_forge()
+
+        _schedule(_run)
+
+    def transcribe_voice_audio(self, audio_base64: str) -> None:
+        """Transcribe recorded audio via ``voice.transcribe`` into composer."""
+
+        async def _run() -> None:
+            result = await self._call_or_notify(
+                "voice.transcribe",
+                {"audioBase64": audio_base64},
+            )
+            if result is None:
+                return
+            text = str(result.get("text", "")).strip()
+            if text:
+                self.app.composer.insert_draft(text)
+
+        _schedule(_run)
+
+    def read_aloud(self, text: str) -> None:
+        """Synthesize *text* via ``voice.speak`` and play it in the client."""
+
+        async def _run() -> None:
+            result = await self._call_or_notify("voice.speak", {"text": text})
+            if result is None:
+                return
+            audio_b64 = result.get("audioBase64")
+            mime = str(result.get("mimeType") or "audio/wav")
+            if isinstance(audio_b64, str) and audio_b64:
+                ui.run_javascript(
+                    f"new Audio('data:{mime};base64,{audio_b64}').play();"
+                )
+
+        _schedule(_run)
+
+    async def _load_stats(self) -> None:
+        result = await self._call_or_notify(
+            "session.stats", {"sessionId": self._active_session()}
+        )
+        if result is not None:
+            self.app.stats_view.set_stats(result)
+
+    def refresh_stats(self) -> None:
+        """Refresh per-turn/step observability metrics for the active session."""
+        _schedule(self._load_stats)
+
+    async def _load_forge(self) -> None:
+        result = await self._call_or_notify(
+            "forge.status", {"sessionId": self._active_session()}
+        )
+        if result is not None:
+            self.app.inspector_drawer.update_forge(result)
+
+    def refresh_forge(self) -> None:
+        """Refresh GitHub Forge checkout, worktree, and PR check state."""
+        _schedule(self._load_forge)
+
+    def create_worktree(self, slug: str, base_ref: str = "") -> None:
+        """Create and enter an isolated sibling worktree."""
+
+        async def _run() -> None:
+            params: dict[str, Any] = {
+                "sessionId": self._active_session(),
+                "slug": slug,
+            }
+            if base_ref.strip():
+                params["baseRef"] = base_ref.strip()
+            if await self._call_or_notify("worktree.create", params) is not None:
+                await self._load_forge()
+
+        _schedule(_run)
+
+    def enter_worktree(self, target: str) -> None:
+        """Switch the active session into an existing worktree."""
+
+        async def _run() -> None:
+            params = {"sessionId": self._active_session(), "target": target}
+            if await self._call_or_notify("worktree.enter", params) is not None:
+                await self._load_forge()
+
+        _schedule(_run)
+
+    def exit_worktree(self, remove: bool = False) -> None:
+        """Exit back to the main checkout worktree."""
+
+        async def _run() -> None:
+            params = {"sessionId": self._active_session(), "remove": remove}
+            if await self._call_or_notify("worktree.exit", params) is not None:
+                await self._load_forge()
+
+        _schedule(_run)
+
+    def remove_worktree(self, target: str) -> None:
+        """Remove a non-main worktree and refresh the Forge panel."""
+
+        async def _run() -> None:
+            params = {"sessionId": self._active_session(), "target": target}
+            if await self._call_or_notify("worktree.remove", params) is not None:
+                await self._load_forge()
+
+        _schedule(_run)
+
+    def rerun_forge_checks(self, pr_number: int | None = None) -> None:
+        """Re-run failed checks on the current branch PR."""
+
+        async def _run() -> None:
+            params: dict[str, Any] = {"sessionId": self._active_session()}
+            if pr_number is not None:
+                params["prNumber"] = pr_number
+            if await self._call_or_notify("forge.rerunChecks", params) is not None:
+                await self._load_forge()
+
+        _schedule(_run)
+
+    async def _load_timeline_tree(self) -> None:
+        result = await self._call_or_notify(
+            "timeline.state", {"sessionId": self._active_session()}
+        )
+        if result is not None:
+            self.app.inspector_drawer.update_timeline_tree(result)
+
+    def refresh_timeline_tree(self) -> None:
+        """Refresh the hierarchical timeline task tree panel."""
+        _schedule(self._load_timeline_tree)
+
+    def annotate_timeline_tree(self, text: str, task_id: str | None = None) -> None:
+        """Append an annotation note to the timeline and refresh the panel."""
+
+        async def _run() -> None:
+            params: dict[str, Any] = {
+                "sessionId": self._active_session(),
+                "text": text,
+            }
+            if task_id is not None:
+                params["taskId"] = task_id
+            if await self._call_or_notify("timeline.annotate", params) is not None:
+                await self._load_timeline_tree()
+
+        _schedule(_run)
+
+    async def _load_inspector(self) -> None:
+        runtime_data = await self._call_or_notify("inspector.runtime", {})
+        session_data = await self._call_or_notify(
+            "inspector.session", {"sessionId": self._active_session()}
+        )
+        self.app.inspector_drawer.update_inspector(
+            runtime_data=runtime_data,
+            session_data=session_data,
+        )
+
+    async def _sync_action_cards(self) -> None:
+        result = await self._call_or_notify(
+            "actionCards.view", {"sessionId": self._active_session()}
+        )
+        if result is None:
+            return
+        turn = self.state.get_active_turn()
+        if turn is None:
+            return
+        proposals = result.get("proposals")
+        decisions = result.get("decisions")
+        if not isinstance(proposals, dict):
+            return
+        dec_map = decisions if isinstance(decisions, dict) else {}
+        for card_id, prop in proposals.items():
+            if not isinstance(prop, dict):
+                continue
+            dec = dec_map.get(card_id)
+            dec_data = dec.get("data") if isinstance(dec, dict) else None
+            details = dict(prop.get("details") or {})
+            if isinstance(dec_data, dict):
+                details.update(dec_data)
+            spec = {
+                "cardId": str(card_id),
+                "action": str(prop.get("action", "")),
+                "title": str(prop.get("title", "")),
+                "brief": str(prop.get("brief", "")),
+                "details": details,
+                "phase": str(dec.get("phase", "pending"))
+                if isinstance(dec, dict)
+                else "pending",
+                "reason": str(dec_data.get("reason", ""))
+                if isinstance(dec_data, dict)
+                else "",
+            }
+            self.app.timeline.set_action_card(turn.turn_id, spec)
+
+    def refresh_inspector(self) -> None:
+        """Refresh the live Animas + Session Inspector drawer."""
+        _schedule(self._load_inspector)

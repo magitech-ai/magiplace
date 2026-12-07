@@ -102,6 +102,23 @@ _METHOD_MAP = {
     "credentials.describe": "credentials/describe",
     "credentials.set": "credentials/set",
     "credentials.unset": "credentials/unset",
+    "actionCards.view": "actionCards/view",
+    "actionCards.act": "actionCards/act",
+    "session.stats": "session/stats",
+    "inspector.runtime": "inspector/runtime",
+    "inspector.session": "inspector/session",
+    "worktree.list": "worktree/list",
+    "worktree.create": "worktree/create",
+    "worktree.enter": "worktree/enter",
+    "worktree.exit": "worktree/exit",
+    "worktree.remove": "worktree/remove",
+    "forge.status": "forge/status",
+    "forge.rerunChecks": "forge/rerunChecks",
+    "voice.status": "voice/status",
+    "voice.transcribe": "voice/transcribe",
+    "voice.speak": "voice/speak",
+    "timeline.state": "timeline/state",
+    "timeline.annotate": "timeline/annotate",
 }
 
 

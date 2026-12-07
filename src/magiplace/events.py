@@ -197,6 +197,20 @@ def project_event(event: Any) -> list[UiEvent]:
                 raw,
             )
         ]
+    if kind == "action-cards/decision":
+        data = payload.get("data")
+        return [
+            UiEvent(
+                "action-card-decision",
+                {
+                    "cardId": str(payload.get("cardId", "")),
+                    "action": str(payload.get("action", "")),
+                    "phase": str(payload.get("phase", "")),
+                    "data": dict(data) if isinstance(data, dict) else {},
+                },
+                raw,
+            )
+        ]
     return [UiEvent("raw", {}, raw)]
 
 
