@@ -7,3 +7,8 @@ __pycache__/
 .mypy_cache/
 dist/
 build/
+.session
+.env
+.env.*
+*.env
+!**/.env.example

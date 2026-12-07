@@ -9,8 +9,12 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def _isolate_process_environment() -> Iterator[None]:
-    """Restore process environment variables after each test to prevent ``.env`` leaks."""
+def _isolate_process_environment(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[None]:
+    """Run tests in a clean cwd and restore process environment after each test."""
+    monkeypatch.chdir(tmp_path_factory.mktemp("cwd"))
     snapshot = os.environ.copy()
     try:
         yield
