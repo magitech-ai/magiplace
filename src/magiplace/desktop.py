@@ -21,6 +21,7 @@ from magiplace.host import DesktopHost
 from magiplace.marketplace import Marketplace
 from magiplace.mcp_accounts import McpContractAccounts
 from magiplace.pages import register_pages
+from magiplace.personalized_pages import personalized_pages_from_contract
 from magiplace.startup import DesktopStartup
 
 
@@ -192,6 +193,7 @@ class DesktopApplication:
             session_id="desktop-session",
             projector=self.projection,
             event_feed=self.event_feed,
+            personalized_pages=personalized_pages_from_contract(self.contract),
         )
         if self.startup.update_check and not nicegui_app.is_started:
             nicegui_app.on_startup(self.check_for_updates)

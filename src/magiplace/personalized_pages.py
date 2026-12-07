@@ -75,8 +75,21 @@ def attach_personalized_pages(
     return reg, dispose
 
 
+def personalized_pages_from_contract(
+    contract: Any,
+) -> PersonalizedPagesRegistry | None:
+    """Return the :class:`PersonalizedPagesRegistry` attached to *contract*, if any."""
+    transport = getattr(contract, "transport", None)
+    ctx = getattr(transport, "context", None)
+    if ctx is None:
+        return None
+    reg = ctx.get("personalizedPages", None, strict=False)
+    return reg if isinstance(reg, PersonalizedPagesRegistry) else None
+
+
 __all__ = [
     "PersonalizedPage",
     "PersonalizedPagesRegistry",
     "attach_personalized_pages",
+    "personalized_pages_from_contract",
 ]
