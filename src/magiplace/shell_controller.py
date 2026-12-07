@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import secrets
 from collections.abc import Callable
 from dataclasses import replace
@@ -1967,11 +1969,18 @@ class ShellController:
             if result is None:
                 return
             audio_b64 = result.get("audioBase64")
-            mime = str(result.get("mimeType") or "audio/wav")
-            if isinstance(audio_b64, str) and audio_b64:
-                ui.run_javascript(
-                    f"new Audio('data:{mime};base64,{audio_b64}').play();"
-                )
+            raw_mime = str(result.get("mimeType") or "audio/wav").strip().lower()
+            mime = (
+                raw_mime
+                if raw_mime
+                in {"audio/wav", "audio/mpeg", "audio/mp3", "audio/ogg", "audio/webm"}
+                else "audio/wav"
+            )
+            if isinstance(audio_b64, str) and re.fullmatch(
+                r"[A-Za-z0-9+/=]+", audio_b64
+            ):
+                data_url = f"data:{mime};base64,{audio_b64}"
+                ui.run_javascript(f"new Audio({json.dumps(data_url)}).play();")
 
         _schedule(_run)
 

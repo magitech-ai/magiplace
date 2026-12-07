@@ -301,10 +301,18 @@ async def test_shell_controller_p1_wiring_and_edges(
         assert any("new Audio(" in js for js in js_calls)
         assert "transcribed words" in ctrl.app.composer.get_text()
 
-        # Edge cases: empty voice transcript & empty speak audio, fail/non-dict calls
+        # Edge cases: empty voice transcript, rejected invalid audio_b64/mime, empty speak audio
         transport.voice_text = "   "
-        transport.speak_payload = {}
+        before_js = len(js_calls)
+        transport.speak_payload = {
+            "mimeType": "audio/wav';alert(1)//",
+            "audioBase64": "';alert(1)//",
+        }
         ctrl.transcribe_voice_audio("UklGRg==")
+        ctrl.read_aloud("Inject attempt")
+        await asyncio.sleep(0.05)
+        assert len(js_calls) == before_js
+        transport.speak_payload = {}
         ctrl.read_aloud("Empty")
         ctrl.host_capabilities["githubForge"] = False
         ctrl.act_on_action_card("1:1", "enter")
