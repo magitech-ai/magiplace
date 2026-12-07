@@ -153,7 +153,7 @@ def test_web_app_service() -> None:
     assert web.listener_origin == "http://127.0.0.1:8080/"
     assert web.get_advertised_url() == "http://127.0.0.1:8080/"
     assert web.exposure_warning() is None
-    assert web.shell_variables() == {"MTH_WEB_URL": "http://127.0.0.1:8080/"}
+    assert web.shell_variables() == {"MAGI_WEB_URL": "http://127.0.0.1:8080/"}
 
     exposed = WebApp(parse_web_args(["--host", "10.0.0.7"]))
     assert "plain HTTP" in (exposed.exposure_warning() or "")
