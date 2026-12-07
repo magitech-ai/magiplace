@@ -77,13 +77,25 @@ def test_event_projection_against_pinned_shapes() -> None:
         SimpleNamespace(
             type="assistant/message",
             payload={
-                "content": [{"type": "text", "text": "hello"}, {"type": "image"}, 7]
+                "message": {
+                    "role": "assistant",
+                    "content": [
+                        {"type": "text", "text": "hello"},
+                        {"type": "image"},
+                        7,
+                    ],
+                }
             },
             seq=1,
         ),
         SimpleNamespace(
             type="assistant/message",
-            payload={"content": [{"type": "reasoning", "text": "think"}]},
+            payload={
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "reasoning", "text": "think"}],
+                }
+            },
             seq=2,
         ),
         SimpleNamespace(
@@ -93,7 +105,14 @@ def test_event_projection_against_pinned_shapes() -> None:
         ),
         SimpleNamespace(
             type="tool/result",
-            payload={"call_id": "call_1", "content": "ok"},
+            payload={
+                "message": {
+                    "role": "tool",
+                    "toolCallId": "call_1",
+                    "content": [{"type": "text", "text": "ok"}, {"type": "image"}, 3],
+                    "isError": False,
+                }
+            },
             seq=4,
         ),
         SimpleNamespace(type="turn/end", payload={"reason": "stop"}, seq=5),
@@ -125,7 +144,23 @@ def test_event_projection_against_pinned_shapes() -> None:
     )
     assert (
         project_event(
-            SimpleNamespace(type="tool/result", payload={"callId": "c"}, seq=7)
+            SimpleNamespace(
+                type="tool/result",
+                payload={"message": {"role": "tool", "toolCallId": "c"}},
+                seq=7,
+            )
+        )[0].payload["content"]
+        == ""
+    )
+    assert (
+        project_event(
+            SimpleNamespace(
+                type="tool/result",
+                payload={
+                    "message": {"role": "tool", "toolCallId": "c2", "content": None}
+                },
+                seq=8,
+            )
         )[0].payload["content"]
         == ""
     )

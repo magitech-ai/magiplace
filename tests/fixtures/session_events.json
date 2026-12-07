@@ -16,7 +16,7 @@
     },
     {
       "kind": "tool-result",
-      "payload": {"callId": "call_1", "content": "ok"}
+      "payload": {"callId": "call_1", "content": "ok", "isError": false}
     },
     {
       "kind": "turn-end",

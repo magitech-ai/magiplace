@@ -454,12 +454,23 @@ async def test_phase_b_events_shortcuts_inline_views_and_shell_actions(
     assert ev_file[0].kind == "file-changed"
     ev_usage = project_event(
         SimpleNamespace(
-            type="turn/usage",
-            payload={"inputTokens": 10, "outputTokens": 5, "totalTokens": 15},
+            type="assistant/message",
+            payload={
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "done"}],
+                },
+                "usage": {"inputTokens": 10, "outputTokens": 5, "totalTokens": 15},
+            },
             seq=5,
         )
     )
-    assert ev_usage[0].kind == "usage"
+    assert [ev.kind for ev in ev_usage] == ["text-delta", "usage"]
+    assert ev_usage[1].payload == {
+        "inputTokens": 10,
+        "outputTokens": 5,
+        "totalTokens": 15,
+    }
 
     # 2. ShortcutsRegistry alt + Escape + on_change modal callback
     reg = ShortcutsRegistry()
@@ -480,7 +491,13 @@ async def test_phase_b_events_shortcuts_inline_views_and_shell_actions(
                 return {
                     "changes": [
                         "ignore-non-dict",
-                        {"path": "a.py", "added": 3, "removed": 1, "diff": "+line"},
+                        {
+                            "kind": "present",
+                            "absolutePath": "a.py",
+                            "version": 1,
+                            "seq": 1,
+                        },
+                        {"kind": "absent", "absolutePath": "b.py", "seq": 2},
                     ]
                 }
             if method == "liveshare/shares/create":

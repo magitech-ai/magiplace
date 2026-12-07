@@ -58,7 +58,11 @@ class _HydrationTransport:
             "activation": "disarmed",
         }
         self.history: list[dict[str, Any]] = [
-            {"seq": 1, "type": "assistant/message", "payload": {"content": []}},
+            {
+                "seq": 1,
+                "type": "assistant/message",
+                "payload": {"message": {"role": "assistant", "content": []}},
+            },
             "not-a-dict",
             {
                 "seq": 2,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
@@ -33,33 +34,60 @@ def load_host_env() -> None:
     load_dotenv(".env")
 
 
-def default_contract(profile: str | None = None) -> HostContract:
+def default_contract(
+    profile: str | None = "web",
+    *,
+    storage_dir: Path | str | None = None,
+) -> HostContract:
     """Build the contract over a freshly created harness context.
 
-    Configured provider components mount before the transport wraps the
-    controllers, so the composer's model picker lists only models discovered
-    from routes the host actually serves (dsh picker parity).
+    Boots with durable session storage (``default_sessions_dir()`` unless
+    overridden) and the profile's real services (``schedule``,
+    ``pluginManager``, ``mcpManager``, and ``credentials-local`` via
+    :func:`mount_configured_providers`).
     """
     from magimoire import create_harness
+    from magimoire.profiles.launcher import (
+        PROFILE_FILE,
+        compose_rows,
+        default_sessions_dir,
+        prepare_profile,
+    )
     from magimoire.remote.controllers import RemoteControllers
 
-    if profile:
-        from magimoire.profiles.launcher import (
-            PROFILE_FILE,
-            prepare_profile,
-        )
-
-        profile_directory = prepare_profile(profile)
-        ctx = create_harness(profile=profile_directory / PROFILE_FILE)
-        ctx.provide(
-            "profileContext",
-            {
-                "name": profile,
-                "profileFile": str(profile_directory / PROFILE_FILE),
-            },
-        )
-    else:
-        ctx = create_harness()
+    effective_profile = profile or "web"
+    sessions_dir = (
+        Path(storage_dir) if storage_dir is not None else default_sessions_dir()
+    )
+    profile_directory = prepare_profile(effective_profile)
+    profile_file = profile_directory / PROFILE_FILE
+    existing_ids = {
+        row.get("id") for row in compose_rows(profile_file) if isinstance(row, dict)
+    }
+    default_rows: tuple[tuple[str, str, dict[str, Any]], ...] = (
+        ("schedule", "magimoire.schedule.engine:ScheduleService", {}),
+        (
+            "plugin-manager",
+            "magirunes.plugin_manager.service:PluginManager",
+            {"root": str(profile_directory), "profileName": effective_profile},
+        ),
+        ("mcp-manager", "magirunes.mcp_manager.component:ManagedMcpService", {}),
+    )
+    extra_rows = [
+        {"id": row_id, "name": target, "config": cfg}
+        for row_id, target, cfg in default_rows
+        if row_id not in existing_ids
+    ]
+    ctx = create_harness(
+        storage_dir=sessions_dir,
+        profile=profile_file,
+        patches=[extra_rows] if extra_rows else None,
+    )
+    profile_context: dict[str, Any] = {
+        "name": effective_profile,
+        "profileFile": str(profile_file),
+    }
+    ctx.provide("profileContext", profile_context)
     mount_configured_providers(ctx)
     return HostContract(InProcessTransport(RemoteControllers(ctx, interactions=True)))
 
@@ -77,7 +105,8 @@ def serve_web(
     load_host_env()
     args = list(sys.argv[1:] if argv is None else argv)
     startup = parse_web_args(args)
-    host_contract = contract or default_contract(startup.profile)
+    effective_profile = startup.profile or "web"
+    host_contract = contract or default_contract(effective_profile)
     caller = principal or Principal("owner", "web")
     components = marketplace or InMemoryMarketplace()
     feed = SessionEventFeed(host_contract, caller, "web-session", EventProjector())
@@ -108,7 +137,7 @@ def serve_web(
         projector=feed.projector,
         event_feed=feed,
         web_auth=web_auth,
-        ui_profile=startup.profile,
+        ui_profile=effective_profile,
     )
     options: dict[str, Any] = {
         "host": startup.host,
@@ -139,7 +168,16 @@ def serve_desktop(
     load_host_env()
     args = list(sys.argv[1:] if argv is None else argv)
     startup: DesktopStartup = parse_desktop_args(args)
-    host_contract = contract or default_contract()
+    host_contract = contract or default_contract("web")
+    if (
+        contract is None
+        and isinstance(host_contract.transport, InProcessTransport)
+        and host_contract.transport.context is not None
+    ):
+        ctx = host_contract.transport.context
+        profile_ctx = dict(ctx.get("profileContext", {}, strict=False) or {})
+        profile_ctx["desktop"] = True
+        ctx.provide("profileContext", profile_ctx)
     caller = principal or Principal("owner", "desktop")
     components = marketplace or InMemoryMarketplace()
     feed = SessionEventFeed(host_contract, caller, "desktop-session", EventProjector())

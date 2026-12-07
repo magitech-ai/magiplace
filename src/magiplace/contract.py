@@ -79,6 +79,8 @@ _METHOD_MAP = {
     "schedule.run": "schedule/run",
     "goal.get": "goal/get",
     "goal.apply": "goal/apply",
+    "plan.status": "plan/status",
+    "plan.set": "plan/set",
     "permission.catalog": "permission/catalog",
     "permission.set": "permission/set",
     "host.capabilities": "host/capabilities",

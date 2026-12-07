@@ -243,7 +243,7 @@ async def test_approval_decision_roundtrip(interactions_gui: User) -> None:
     decides = _decide_calls(transport, "approval/decide")
     assert [d["outcome"] for d in decides] == [
         "allowed-once",
-        "allowed-once",
+        "allowed-session",
         "rejected",
     ]
     assert all(d["requestId"] == "r-1" for d in decides)
