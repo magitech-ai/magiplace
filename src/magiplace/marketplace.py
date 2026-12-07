@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
+from magirunes.index import load_index
+
 from magiplace.contract import HostContract, Principal
 from magiplace.mcp_accounts import AccountView, McpAccounts
 
@@ -52,6 +54,28 @@ DEFAULT_COMPONENTS = (
     ComponentRecord("ollama", "Ollama", "1.0.1", "provider"),
     ComponentRecord("pollinations", "Pollinations", "0.7.2", "provider"),
 )
+
+
+def magirunes_index_components() -> list[dict[str, str]]:
+    """Read real component metadata shipped in ``magirunes`` ``index.json``."""
+    raw = load_index()
+    entries: list[dict[str, str]] = []
+    for category, mapping in raw.items():
+        if not isinstance(mapping, dict):
+            continue
+        for comp_id, info in mapping.items():
+            if not isinstance(info, dict):
+                continue
+            entries.append(
+                {
+                    "id": str(comp_id),
+                    "name": str(comp_id),
+                    "category": str(category),
+                    "version": str(info.get("version", "")),
+                    "description": str(info.get("description", "")),
+                }
+            )
+    return entries
 
 
 class InMemoryMarketplace:

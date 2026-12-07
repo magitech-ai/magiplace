@@ -14,7 +14,7 @@ from magiplace.auth import WebAuth
 from magiplace.contract import HostContract, InProcessTransport, Principal
 from magiplace.desktop import DesktopApplication
 from magiplace.events import EventProjector, SessionEventFeed
-from magiplace.marketplace import InMemoryMarketplace, Marketplace
+from magiplace.marketplace import Marketplace
 from magiplace.mcp_accounts import McpContractAccounts
 from magiplace.pages import register_pages
 from magiplace.providers import mount_configured_providers
@@ -108,7 +108,7 @@ def serve_web(
     effective_profile = startup.profile or "web"
     host_contract = contract or default_contract(effective_profile)
     caller = principal or Principal("owner", "web")
-    components = marketplace or InMemoryMarketplace()
+    components = marketplace
     feed = SessionEventFeed(host_contract, caller, "web-session", EventProjector())
     web_app = WebApp(startup)
     warning = web_app.exposure_warning()
@@ -179,7 +179,7 @@ def serve_desktop(
         profile_ctx["desktop"] = True
         ctx.provide("profileContext", profile_ctx)
     caller = principal or Principal("owner", "desktop")
-    components = marketplace or InMemoryMarketplace()
+    components = marketplace
     feed = SessionEventFeed(host_contract, caller, "desktop-session", EventProjector())
     app = DesktopApplication(
         startup,

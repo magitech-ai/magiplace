@@ -120,6 +120,9 @@ class ShellController:
         self._pending_options: dict[str, dict[str, Any]] = {}
         self._pinned_ids: set[str] = set()
         self._archived_ids: set[str] = set()
+        self.host_capabilities: dict[str, Any] = {}
+        self.agent_presets: list[dict[str, Any]] = []
+        self.builtin_plugins: list[dict[str, str]] | None = None
 
         initial_session = MthSession(id=session_id, title=session_id)
         self.state = MthAppState(sessions=[initial_session])
@@ -243,6 +246,7 @@ class ShellController:
         except Exception:
             capabilities = None
         if isinstance(capabilities, dict):
+            self.host_capabilities = dict(capabilities)
             self.app.set_browser_app_origin(
                 str(capabilities.get("appOrigin", "") or "")
             )
@@ -346,6 +350,7 @@ class ShellController:
                 for row in preset_catalog.get("presets", [])
                 if isinstance(row, dict)
             ]
+            self.agent_presets = presets
             current_preset = preset_catalog.get("default")
             if (
                 isinstance(current_preset, str)
@@ -375,6 +380,26 @@ class ShellController:
             active_plan = bool(plan_status["active"])
             self.state.plan_mode = active_plan
             self.app.composer.plan_mode = active_plan
+        try:
+            inventory = await self.contract.invoke(
+                self.principal, "pluginInventory.list"
+            )
+        except Exception:
+            inventory = None
+        if isinstance(inventory, dict) and isinstance(inventory.get("entries"), list):
+            loaded_plugins = [
+                {
+                    "id": str(row.get("entryId", "")),
+                    "name": str(row.get("entryId", "")),
+                    "description": str(row.get("moduleName", "")),
+                }
+                for row in inventory["entries"]
+                if isinstance(row, dict)
+                and row.get("entryId")
+                and row.get("enabled", True)
+            ]
+            if loaded_plugins:
+                self.builtin_plugins = loaded_plugins
         await self.hydrate_pending()
 
     def _refresh_session_drawer(self) -> None:
@@ -482,7 +507,7 @@ class ShellController:
             files = []
         session_names = [s.title for s in self.state.sessions[:6]]
         self.app.composer.set_autocomplete_sources(
-            files=files or ["README.md", "pyproject.toml"],
+            files=files,
             sessions=session_names,
         )
 
@@ -1623,6 +1648,9 @@ class ShellController:
             on_open_shortcuts=self.open_shortcuts,
             models_host=ModelsHostOperations(self.contract, self.principal),
             on_providers_changed=_refresh_providers,
+            permission_options=self.permission_options,
+            agent_presets=self.agent_presets,
+            builtin_plugins=self.builtin_plugins,
         )
         modal.open()
         return modal
@@ -1657,6 +1685,7 @@ class ShellController:
                     on_account_action=trigger_account_action,
                     settings=self.settings,
                     on_apply_settings=self.apply_settings,
+                    capabilities=self.host_capabilities,
                 )
 
             self.app.set_shell_view("plugins", _render_plugins_box)
