@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -14,6 +15,7 @@ from magiplace.auth import WebAuth
 from magiplace.contract import HostContract, InProcessTransport, Principal
 from magiplace.desktop import DesktopApplication
 from magiplace.events import EventProjector, SessionEventFeed
+from magiplace.liveshare_viewer import HttpViewerRelayClient
 from magiplace.marketplace import Marketplace
 from magiplace.mcp_accounts import McpContractAccounts
 from magiplace.pages import register_pages
@@ -62,6 +64,9 @@ def default_contract(
     effective_profile = profile or "web"
     sessions_dir = (
         Path(storage_dir) if storage_dir is not None else default_sessions_dir()
+    )
+    os.environ.setdefault(
+        "MAGITECH_ATTACHMENTS_DIR", str(sessions_dir.parent / "attachments")
     )
     profile_directory = prepare_profile(effective_profile)
     profile_file = profile_directory / PROFILE_FILE
@@ -116,11 +121,22 @@ def serve_web(
     args = list(sys.argv[1:] if argv is None else argv)
     startup = parse_web_args(args)
     effective_profile = startup.profile or "web"
+    web_app = WebApp(startup)
+    for env_key, env_val in web_app.shell_variables().items():
+        os.environ[env_key] = env_val
     host_contract = contract or default_contract(effective_profile)
     caller = principal or Principal("owner", "web")
     components = marketplace
     feed = SessionEventFeed(host_contract, caller, "web-session", EventProjector())
-    web_app = WebApp(startup)
+    relay_url = (os.getenv("MAGI_LIVESHARE_RELAY_URL") or "").strip()
+    viewer_client = (
+        HttpViewerRelayClient(
+            relay_url,
+            viewer_token=(os.getenv("MAGI_LIVESHARE_VIEWER_TOKEN") or "").strip(),
+        )
+        if relay_url
+        else None
+    )
     warning = web_app.exposure_warning()
     web_auth = None if startup.no_auth else WebAuth()
     stream = out or sys.stdout
@@ -146,7 +162,9 @@ def serve_web(
         mcp_accounts=McpContractAccounts(host_contract, caller),
         projector=feed.projector,
         event_feed=feed,
+        viewer_client=viewer_client,
         web_auth=web_auth,
+        trusted_hosts=startup.trusted_hosts,
         ui_profile=effective_profile,
         personalized_pages=personalized_pages_from_contract(host_contract),
     )

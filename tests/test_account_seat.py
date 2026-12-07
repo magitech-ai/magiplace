@@ -223,21 +223,21 @@ def test_provider_mounts_only_when_configured(monkeypatch: Any) -> None:
             self.uses.append((fn, config))
 
     for key in (
-        "MTH_OIDC_ISSUER",
-        "MTH_OIDC_CLIENT_ID",
-        "MTH_OIDC_CLIENT_SECRET",
-        "MTH_OIDC_REDIRECT_URI",
+        "MAGI_OIDC_ISSUER",
+        "MAGI_OIDC_CLIENT_ID",
+        "MAGI_OIDC_CLIENT_SECRET",
+        "MAGI_OIDC_REDIRECT_URI",
     ):
         monkeypatch.delenv(key, raising=False)
     ctx = _Ctx()
     assert "oidc-account" not in providers.mount_configured_providers(ctx)
-    monkeypatch.setenv("MTH_OIDC_ISSUER", "https://issuer.example")
+    monkeypatch.setenv("MAGI_OIDC_ISSUER", "https://issuer.example")
     ctx = _Ctx()
     assert "oidc-account" not in providers.mount_configured_providers(ctx)
     for key, value in (
-        ("MTH_OIDC_CLIENT_ID", "client"),
-        ("MTH_OIDC_CLIENT_SECRET", "secret"),
-        ("MTH_OIDC_REDIRECT_URI", "http://localhost:8080/account/callback"),
+        ("MAGI_OIDC_CLIENT_ID", "client"),
+        ("MAGI_OIDC_CLIENT_SECRET", "secret"),
+        ("MAGI_OIDC_REDIRECT_URI", "http://localhost:8080/account/callback"),
     ):
         monkeypatch.setenv(key, value)
     ctx = _Ctx()

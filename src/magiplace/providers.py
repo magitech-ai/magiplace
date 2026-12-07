@@ -29,10 +29,11 @@ KEYED_PROVIDERS: dict[str, str] = {"openrouter": "OPENROUTER_API_KEY"}
 #: Keyless providers that need their local CLI binary instead of a key.
 CLI_PROVIDERS: dict[str, str] = {"kilo": "kilo"}
 
-#: Built-in catalog pi-ai providers mounted when their credential env var is set.
-PI_AI_PROVIDERS: dict[str, str] = {
+#: Built-in catalog llm-conduit providers mounted when their credential env var is set.
+CONDUIT_PROVIDERS: dict[str, str] = {
     "anthropic": "ANTHROPIC_API_KEY",
     "openai": "OPENAI_API_KEY",
+    "opencode": "OPENCODE_API_KEY",
     "google": "GEMINI_API_KEY",
     "groq": "GROQ_API_KEY",
     "xai": "XAI_API_KEY",
@@ -150,7 +151,7 @@ def mount_configured_providers(ctx: Any) -> list[str]:
     for name, env_var in KEYED_PROVIDERS.items():
         if os.getenv(env_var):
             pi_profiles[name] = {"apiKeyEnv": env_var}
-    for name, env_var in PI_AI_PROVIDERS.items():
+    for name, env_var in CONDUIT_PROVIDERS.items():
         if os.getenv(env_var):
             pi_profiles[name] = {"apiKeyEnv": env_var}
 
@@ -163,29 +164,37 @@ def mount_configured_providers(ctx: Any) -> list[str]:
             ctx.use(_APPLY[name])
             mounted.append(name)
     mounted.extend(
-        name for name, env_var in PI_AI_PROVIDERS.items() if os.getenv(env_var)
+        name for name, env_var in CONDUIT_PROVIDERS.items() if os.getenv(env_var)
     )
     oidc_config = _oidc_account_config()
     if oidc_config is not None:
         ctx.use(_apply_oidc_account, oidc_config)
         mounted.append("oidc-account")
+    relay_url = (os.getenv("MAGI_LIVESHARE_RELAY_URL") or "").strip()
+    if relay_url:
+        from magirunes.experimental.liveshare_owner.component import (
+            apply as _apply_liveshare_owner,
+        )
+
+        ctx.use(_apply_liveshare_owner, {"relayUrl": relay_url})
+        mounted.append("liveshare-owner")
     return mounted
 
 
 def _oidc_account_config() -> dict[str, str] | None:
     """Read the optional relying-party config; missing vars keep it unmounted."""
     names = (
-        "MTH_OIDC_ISSUER",
-        "MTH_OIDC_CLIENT_ID",
-        "MTH_OIDC_CLIENT_SECRET",
-        "MTH_OIDC_REDIRECT_URI",
+        "MAGI_OIDC_ISSUER",
+        "MAGI_OIDC_CLIENT_ID",
+        "MAGI_OIDC_CLIENT_SECRET",
+        "MAGI_OIDC_REDIRECT_URI",
     )
     values = {name: (os.getenv(name) or "").strip() for name in names}
     if any(not value for value in values.values()):
         return None
     return {
-        "issuer": values["MTH_OIDC_ISSUER"],
-        "client_id": values["MTH_OIDC_CLIENT_ID"],
-        "client_secret": values["MTH_OIDC_CLIENT_SECRET"],
-        "redirect_uri": values["MTH_OIDC_REDIRECT_URI"],
+        "issuer": values["MAGI_OIDC_ISSUER"],
+        "client_id": values["MAGI_OIDC_CLIENT_ID"],
+        "client_secret": values["MAGI_OIDC_CLIENT_SECRET"],
+        "redirect_uri": values["MAGI_OIDC_REDIRECT_URI"],
     }

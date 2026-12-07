@@ -11,7 +11,7 @@ from magimoire.profiles.launcher import PROFILE_FILE
 
 from magiplace import cli
 from magiplace.contract import HostContract, InProcessTransport, Principal
-from magiplace.marketplace import InMemoryMarketplace
+from tests.fakes import InMemoryMarketplace
 
 
 class _Transport:
@@ -150,11 +150,11 @@ def test_load_host_env_reads_dotenv(
     import os
 
     env_file = tmp_path / ".env"  # type: ignore[attr-defined]
-    env_file.write_text("MTH_OIDC_ISSUER=https://issuer.example\n", encoding="utf-8")
+    env_file.write_text("MAGI_OIDC_ISSUER=https://issuer.example\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("MTH_OIDC_ISSUER", raising=False)
+    monkeypatch.delenv("MAGI_OIDC_ISSUER", raising=False)
     cli.load_host_env()
-    assert os.getenv("MTH_OIDC_ISSUER") == "https://issuer.example"
+    assert os.getenv("MAGI_OIDC_ISSUER") == "https://issuer.example"
 
 
 def test_host_entrypoints_load_env(

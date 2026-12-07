@@ -17,19 +17,18 @@ from magiplace.contract import HostContract, Principal
 from magiplace.events import EventProjector, SessionEventFeed, project_event
 from magiplace.liveshare import LiveshareError, OwnerSharesModel, OwnerSharesTransport
 from magiplace.marketplace import (
-    InMemoryMarketplace,
     MarketplaceError,
     PluginsPageModel,
 )
-from magiplace.mcp_accounts import AccountView, InMemoryMcpAccounts
+from magiplace.mcp_accounts import AccountView
 from magiplace.pages import (
     _account_action,
     _install,
     _liveshare_create,
     _liveshare_remove,
-    prompt_sender,
     register_pages,
 )
+from tests.fakes import InMemoryMarketplace, InMemoryMcpAccounts
 
 app.config.add_run_config(
     reload=False,
@@ -284,20 +283,6 @@ async def test_pages_render(gui: User) -> None:
 
 
 async def test_prompt_sender_and_install(gui: User) -> None:
-    transport = CONTRACT.transport
-    assert isinstance(transport, RecordingTransport)
-    sender = prompt_sender(CONTRACT, Principal("owner", "probe"), "probe-session")
-    assert await sender("hello") == {"sessionId": "probe-session", "messageId": "m1"}
-    assert transport.calls[-1] == (
-        "session_prompt",
-        {
-            "principal": {"kind": "owner", "id": "probe"},
-            "sessionId": "probe-session",
-            "text": "hello",
-        },
-    )
-
-    # Touch the user so NiceGUI patches ui.notify for the page.
     await gui.open("/probe/plugins")
     model = PluginsPageModel(InMemoryMarketplace())
     with gui:

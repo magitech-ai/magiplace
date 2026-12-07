@@ -14,8 +14,8 @@ from magiplace.desktop import (
     UpdateSchedule,
 )
 from magiplace.host import DesktopHost
-from magiplace.marketplace import InMemoryMarketplace
 from magiplace.startup import parse_desktop_args
+from tests.fakes import InMemoryMarketplace
 
 
 class _Transport:

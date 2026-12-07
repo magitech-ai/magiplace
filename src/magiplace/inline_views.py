@@ -58,16 +58,6 @@ EXPERIMENTAL_TOGGLES: tuple[tuple[str, str, str], ...] = (
         "Coding tools & trajectory",
         "Show the Chat / Trajectory swimlane tabs and right-hand diff inspector",
     ),
-    (
-        "worktree_isolation",
-        "Worktree isolation default",
-        "Isolate multi-file repository edits inside sibling git worktrees",
-    ),
-    (
-        "teamwork_preview",
-        "Teamwork coordination preview",
-        "Expose swarm & subagent controls directly inside the composer",
-    ),
 )
 
 
@@ -356,11 +346,6 @@ def render_plugins_view(
 ) -> dict[str, Any]:
     """Render DSH-parity Plugins view inside *container* (inline or standalone route)."""
     filter_state: dict[str, str] = {"query": "", "tab": "all"}
-    exp_state: dict[str, bool] = {
-        "coding_tools": settings.coding_tools if settings else True,
-        "worktree_isolation": True,
-        "teamwork_preview": False,
-    }
 
     def _open_builtin_detail(title: str, desc: str) -> None:
         with (
@@ -482,7 +467,6 @@ def render_plugins_view(
             plugins_grid = ui.column().classes("w-full gap-3")
 
             def _toggle_experimental(key: str, enabled: bool) -> None:
-                exp_state[key] = enabled
                 if (
                     key == "coding_tools"
                     and settings is not None
@@ -518,7 +502,11 @@ def render_plugins_view(
                                     )
                                     ui.label(desc).classes("text-xs mth-ink-secondary")
                                 ui.switch(
-                                    value=exp_state[flag_key],
+                                    value=(
+                                        settings.coding_tools
+                                        if settings is not None
+                                        else True
+                                    ),
                                     on_change=lambda e, fk=flag_key: (
                                         _toggle_experimental(fk, bool(e.value))
                                     ),

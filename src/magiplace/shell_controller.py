@@ -1067,7 +1067,7 @@ class ShellController:
             ndjson = result.get("ndjson", "") if isinstance(result, dict) else ""
             if not isinstance(ndjson, str):
                 ndjson = ""
-            ui.download(ndjson.encode("utf-8"), f"mth-session-{session_id}.jsonl")
+            ui.download(ndjson.encode("utf-8"), f"magi-session-{session_id}.jsonl")
             ui.notify("Session trace exported", type="positive")
 
         _schedule(_run)

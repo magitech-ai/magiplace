@@ -17,8 +17,8 @@ from magiplace.liveshare_viewer import (
     ViewerPageModel,
     ViewerRelayError,
 )
-from magiplace.marketplace import InMemoryMarketplace
 from magiplace.pages import register_pages
+from tests.fakes import InMemoryMarketplace
 
 app.config.add_run_config(
     reload=False,
