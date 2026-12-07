@@ -53,6 +53,91 @@ def credentials_path() -> Path:
     )
 
 
+def _conduit_entry(loader: Any) -> Any:
+    if loader is None:
+        return None
+    return next(
+        (
+            entry
+            for entry in loader.entries()
+            if getattr(entry, "id", None) == "llm-conduit"
+        ),
+        None,
+    )
+
+
+def _merge_conduit_providers(
+    entry: Any, pi_profiles: Mapping[str, Mapping[str, str]]
+) -> dict[str, Any]:
+    existing_options = getattr(entry, "options", None)
+    existing_cfg = (
+        existing_options.get("config")
+        if isinstance(existing_options, Mapping)
+        else None
+    )
+    existing_providers = (
+        existing_cfg.get("providers") if isinstance(existing_cfg, Mapping) else None
+    )
+    merged: dict[str, Any] = {k: dict(v) for k, v in pi_profiles.items()}
+    if isinstance(existing_providers, Mapping):
+        for route, cfg in existing_providers.items():
+            if isinstance(cfg, Mapping):
+                merged[str(route)] = dict(cfg)
+    return merged
+
+
+def _apply_pi_ai_profiles(
+    ctx: Any, loader: Any, pi_profiles: Mapping[str, Mapping[str, str]]
+) -> None:
+    """Reconcile configured providers onto ``llm-conduit`` before or after flush."""
+    pi_entry = _conduit_entry(loader)
+    pi_fiber = getattr(pi_entry, "fiber", None) if pi_entry is not None else None
+    if pi_fiber is not None:
+        merged_providers = _merge_conduit_providers(pi_entry, pi_profiles)
+
+        async def _update_pi_ai() -> None:
+            await pi_fiber.update({"providers": merged_providers})
+
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            asyncio.run(_update_pi_ai())
+        else:
+            ctx._schedule_task(_update_pi_ai())
+        return
+
+    if loader is not None and hasattr(ctx, "flush"):
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+
+            async def _reconcile_after_flush() -> None:
+                await ctx.flush()
+                settled_entry = _conduit_entry(loader)
+                settled_fiber = (
+                    getattr(settled_entry, "fiber", None)
+                    if settled_entry is not None
+                    else None
+                )
+                if settled_fiber is not None:
+                    await settled_fiber.update(
+                        {
+                            "providers": _merge_conduit_providers(
+                                settled_entry, pi_profiles
+                            )
+                        }
+                    )
+                else:
+                    ctx.use(_apply_pi_ai, {"providers": dict(pi_profiles)})
+
+            ctx._schedule_task(_reconcile_after_flush())
+            return
+
+    ctx.use(_apply_pi_ai, {"providers": dict(pi_profiles)})
+
+
 def mount_configured_providers(ctx: Any) -> list[str]:
     """Mount every shipped, configured provider component via Animas; return route ids."""
     mounted: list[str] = []
@@ -70,44 +155,7 @@ def mount_configured_providers(ctx: Any) -> list[str]:
             pi_profiles[name] = {"apiKeyEnv": env_var}
 
     loader = ctx.get("loader", None, strict=False) if hasattr(ctx, "get") else None
-    pi_entry = None
-    if loader is not None:
-        pi_entry = next(
-            (
-                entry
-                for entry in loader.entries()
-                if getattr(entry, "id", None) == "llm-conduit"
-            ),
-            None,
-        )
-    pi_fiber = getattr(pi_entry, "fiber", None) if pi_entry is not None else None
-    if pi_fiber is not None:
-        existing_options = getattr(pi_entry, "options", None)
-        existing_cfg = (
-            existing_options.get("config")
-            if isinstance(existing_options, Mapping)
-            else None
-        )
-        existing_providers = (
-            existing_cfg.get("providers") if isinstance(existing_cfg, Mapping) else None
-        )
-        merged_providers: dict[str, Any] = dict(pi_profiles)
-        if isinstance(existing_providers, Mapping):
-            for route, cfg in existing_providers.items():
-                if isinstance(cfg, Mapping):
-                    merged_providers[str(route)] = dict(cfg)
-
-        async def _update_pi_ai() -> None:
-            await pi_fiber.update({"providers": merged_providers})
-
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            asyncio.run(_update_pi_ai())
-        else:
-            ctx._schedule_task(_update_pi_ai())
-    else:
-        ctx.use(_apply_pi_ai, {"providers": pi_profiles})
+    _apply_pi_ai_profiles(ctx, loader, pi_profiles)
     mounted.extend(name for name in ANONYMOUS_PROVIDERS)
     mounted.extend(name for name in KEYED_PROVIDERS if os.getenv(KEYED_PROVIDERS[name]))
     for name, binary in CLI_PROVIDERS.items():

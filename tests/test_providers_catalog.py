@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -627,3 +629,62 @@ async def test_phase_b_events_shortcuts_inline_views_and_shell_actions(
     await asyncio.sleep(0.5)
     assert "created" in done_flags
     assert "r1" in done_flags
+
+
+async def test_default_contract_flush_in_running_loop_and_pending_loader_branches(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """default_contract inside an active loop reconciles llm-conduit after flush without double registration."""
+    from magiplace import cli
+    from magiplace.contract import InProcessTransport
+
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("MAGIMOIRE_HOME", str(tmp_path / "magimoire"))
+    contract = cli.default_contract("web", storage_dir=Path(tmp_path / "sessions"))
+    assert isinstance(contract.transport, InProcessTransport)
+    ctx = contract.transport.context
+    assert ctx is not None
+    await ctx.flush()
+    await asyncio.sleep(0)
+    providers = ctx.llm.list_providers()
+    assert any(p["id"] == "pollinations" for p in providers)
+    loader = ctx.get("loader", None, strict=False)
+    conduit = next(e for e in loader.entries() if e.id == "llm-conduit")
+    assert conduit.fiber.error is None
+
+    # Exercise fallback when flush settles without an llm-conduit entry (standalone bundle).
+    scheduled: list[Any] = []
+
+    class _EmptyLoader:
+        def entries(self) -> list[Any]:
+            return []
+
+    class _PendingStandaloneCtx(_FakeContext):
+        def get(self, key: str, default: Any = None, *, strict: bool = True) -> Any:
+            del key, default, strict
+            return _EmptyLoader()
+
+        async def flush(self) -> None:
+            return None
+
+        def _schedule_task(self, coroutine: Any) -> None:
+            scheduled.append(coroutine)
+
+    standalone_ctx = _PendingStandaloneCtx()
+    monkeypatch.setattr("magiplace.providers.shutil.which", lambda _bin: None)
+    mount_configured_providers(standalone_ctx)
+    assert len(scheduled) == 1
+    await scheduled.pop()
+    assert len(standalone_ctx.uses) == 2
+
+    # Exercise synchronous fallback when flush-capable loader has no running loop.
+    sync_ctx = _PendingStandaloneCtx()
+    orig_get_loop = __import__("asyncio").get_running_loop
+    monkeypatch.setattr(
+        "magiplace.providers.asyncio.get_running_loop",
+        lambda: (_ for _ in ()).throw(RuntimeError("no loop")),
+    )
+    mount_configured_providers(sync_ctx)
+    assert len(sync_ctx.uses) == 2
+    monkeypatch.setattr("magiplace.providers.asyncio.get_running_loop", orig_get_loop)

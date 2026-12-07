@@ -102,6 +102,7 @@ def test_serve_desktop_defaults_persistent_profile_and_desktop_flag(
 ) -> None:
     """serve_desktop boots real default_contract with desktop=True when no contract override is passed."""
     monkeypatch.setenv("MAGIMOIRE_HOME", str(tmp_path / "desktop-home"))
+    monkeypatch.setattr(cli, "load_host_env", lambda: None)
     desktop_app = cli.serve_desktop(["--no-update-check"], run=lambda **_kwargs: None)
     assert isinstance(desktop_app.contract.transport, InProcessTransport)
     ctx = desktop_app.contract.transport.context
