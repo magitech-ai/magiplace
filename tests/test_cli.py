@@ -170,3 +170,43 @@ def test_host_entrypoints_load_env(
     cli.serve_web([], out=io.StringIO())
     cli.serve_desktop([])
     assert seen.count("env") == 2
+
+
+def test_repo_gitignore_covers_dotenv_and_cwd_is_isolated() -> None:
+    """Repo-local .gitignore excludes .env variants without global config, and test cwd is isolated."""
+    import subprocess
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[1]
+    assert Path.cwd() != repo_root
+    assert not (Path.cwd() / ".env").exists()
+
+    for secret_name in (".env", ".env.local", "sub/nested.env"):
+        proc = subprocess.run(
+            [
+                "git",
+                "-c",
+                "core.excludesfile=/dev/null",
+                "check-ignore",
+                "-q",
+                secret_name,
+            ],
+            cwd=repo_root,
+            check=False,
+        )
+        assert proc.returncode == 0, f"{secret_name} must be ignored by repo .gitignore"
+
+    for example_name in (".env.example", "sub/.env.example"):
+        example_proc = subprocess.run(
+            [
+                "git",
+                "-c",
+                "core.excludesfile=/dev/null",
+                "check-ignore",
+                "-q",
+                example_name,
+            ],
+            cwd=repo_root,
+            check=False,
+        )
+        assert example_proc.returncode == 1, f"{example_name} must remain trackable"
