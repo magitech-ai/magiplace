@@ -17,6 +17,10 @@ from magiplace.events import EventProjector, SessionEventFeed
 from magiplace.marketplace import Marketplace
 from magiplace.mcp_accounts import McpContractAccounts
 from magiplace.pages import register_pages
+from magiplace.personalized_pages import (
+    attach_personalized_pages,
+    personalized_pages_from_contract,
+)
 from magiplace.providers import mount_configured_providers
 from magiplace.startup import (
     DesktopStartup,
@@ -94,6 +98,7 @@ def default_contract(
     }
     ctx.provide("profileContext", profile_context)
     mount_configured_providers(ctx)
+    attach_personalized_pages(ctx)
     return HostContract(InProcessTransport(RemoteControllers(ctx, interactions=True)))
 
 
@@ -143,6 +148,7 @@ def serve_web(
         event_feed=feed,
         web_auth=web_auth,
         ui_profile=effective_profile,
+        personalized_pages=personalized_pages_from_contract(host_contract),
     )
     options: dict[str, Any] = {
         "host": startup.host,

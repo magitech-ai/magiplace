@@ -12,12 +12,16 @@ from nicegui import app
 from nicegui.testing import User
 
 from magiplace.auth import WebAuth
-from magiplace.contract import HostContract, Principal
+from magiplace.cli import default_contract, serve_web
+from magiplace.contract import HostContract, InProcessTransport, Principal
+from magiplace.desktop import DesktopApplication
 from magiplace.pages import register_pages
 from magiplace.personalized_pages import (
     PersonalizedPagesRegistry,
     attach_personalized_pages,
+    personalized_pages_from_contract,
 )
+from magiplace.startup import DesktopStartup
 
 app.config.add_run_config(
     reload=False,
@@ -122,3 +126,42 @@ async def test_personalized_page_route_renders_markdown_html_and_404() -> None:
                 "/p26auth/pages/md-page", follow_redirects=False
             )
             assert resp.status_code == 401
+
+
+def test_personalized_pages_wired_into_default_contract_web_and_desktop(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert personalized_pages_from_contract(HostContract(_StubTransport())) is None
+
+    bare_ctx = Context()
+    bare_transport = InProcessTransport(type("_StubCtrl", (), {"ctx": bare_ctx})())
+    assert personalized_pages_from_contract(HostContract(bare_transport)) is None
+
+    monkeypatch.setenv("MAGIMOIRE_HOME", str(tmp_path / "home"))
+    contract = default_contract("web", storage_dir=tmp_path / "sessions")
+    reg = personalized_pages_from_contract(contract)
+    assert isinstance(reg, PersonalizedPagesRegistry)
+
+    seen_web: dict[str, Any] = {}
+    monkeypatch.setattr("magiplace.cli.load_host_env", lambda: None)
+
+    def _capture_web_register(*_args: Any, **kwargs: Any) -> None:
+        seen_web["personalized_pages"] = kwargs.get("personalized_pages")
+
+    monkeypatch.setattr("magiplace.cli.register_pages", _capture_web_register)
+    serve_web(["--no-open"], contract=contract, run=lambda **_kw: None)
+    assert seen_web["personalized_pages"] is reg
+
+    seen_desktop: dict[str, Any] = {}
+
+    def _capture_desktop_register(*_args: Any, **kwargs: Any) -> None:
+        seen_desktop["personalized_pages"] = kwargs.get("personalized_pages")
+
+    monkeypatch.setattr("magiplace.desktop.register_pages", _capture_desktop_register)
+    desktop_app = DesktopApplication(
+        DesktopStartup(update_check=False),
+        contract,
+        Principal("owner", "desktop"),
+    )
+    desktop_app.register()
+    assert seen_desktop["personalized_pages"] is reg
