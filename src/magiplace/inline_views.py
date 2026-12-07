@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from nicegui import ui
@@ -13,28 +13,44 @@ from magiplace.liveshare import OwnerSharesModel
 from magiplace.marketplace import MarketplaceError, PluginsPageModel
 from magiplace.settings_modal import UiSettingsState
 
-BUILTIN_CAPABILITIES: tuple[tuple[str, str, str], ...] = (
-    (
-        "coding-tools",
-        "Coding Tools",
-        "Repository editing, unified diff review, and terminal execution",
+CAPABILITY_LABELS: dict[str, tuple[str, str]] = {
+    "subagents": (
+        "Subagents",
+        "Spawn bounded background subagents for parallel tasks",
     ),
-    (
-        "web-search",
-        "Web Search",
-        "Primary-source search and documentation lookup tools",
-    ),
-    (
-        "knowledge-okf",
-        "Knowledge & Memory",
-        "Open Knowledge Format bundles and persistent workspace notes",
-    ),
-    (
-        "agent-teamwork",
+    "agentTeam": (
         "Agent Teamwork",
-        "Coordinated multi-agent swarms and parallel review workers",
+        "Coordinated multi-agent swarms and shared task lists",
     ),
-)
+    "automations": (
+        "Automation Scheduler",
+        "Recurring scheduled tasks anchored to a workspace",
+    ),
+    "terminal": (
+        "Interactive Terminal",
+        "Host PTY command execution inside the workspace inspector",
+    ),
+    "jobs": (
+        "Background Jobs",
+        "Monitor and cancel long-running background shell jobs",
+    ),
+    "browser": (
+        "Sandboxed Browser",
+        "Localhost & web preview inspection pane",
+    ),
+    "liveshare": (
+        "Liveshare",
+        "Encrypted relay sharing for active sessions",
+    ),
+    "pluginManager": (
+        "Plugin Manager",
+        "Install, toggle, and remove magirunes extension bundles",
+    ),
+    "mcpAccounts": (
+        "Managed MCP Accounts",
+        "OAuth lifecycle and credentials for managed MCP servers",
+    ),
+}
 
 EXPERIMENTAL_TOGGLES: tuple[tuple[str, str, str], ...] = (
     (
@@ -336,6 +352,7 @@ def render_plugins_view(
     ] = trigger_account_action,
     settings: UiSettingsState | None = None,
     on_apply_settings: Callable[[UiSettingsState], Any] | None = None,
+    capabilities: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Render DSH-parity Plugins view inside *container* (inline or standalone route)."""
     filter_state: dict[str, str] = {"query": "", "tab": "all"}
@@ -509,15 +526,19 @@ def render_plugins_view(
                         return
 
                     if tab == "all":
+                        active_caps = capabilities or {}
                         matching_caps = [
                             (cid, cname, cdesc)
-                            for cid, cname, cdesc in BUILTIN_CAPABILITIES
-                            if not query
-                            or query in cname.lower()
-                            or query in cdesc.lower()
+                            for cid, (cname, cdesc) in CAPABILITY_LABELS.items()
+                            if bool(active_caps.get(cid))
+                            and (
+                                not query
+                                or query in cname.lower()
+                                or query in cdesc.lower()
+                            )
                         ]
                         if matching_caps:
-                            ui.label("Built-in capabilities").classes(
+                            ui.label("Host capabilities").classes(
                                 "text-xs font-semibold mth-ink-secondary pt-1"
                             )
                             with ui.row().classes("w-full grid grid-cols-2 gap-3"):
@@ -540,7 +561,7 @@ def render_plugins_view(
                                             ui.label(cname).classes(
                                                 "text-xs font-semibold mth-ink-primary"
                                             )
-                                            ui.label("Built-in").classes(
+                                            ui.label("Active").classes(
                                                 "text-[10px] mth-font-mono mth-ink-pass"
                                             )
                                         ui.label(cdesc).classes(
@@ -550,6 +571,7 @@ def render_plugins_view(
                     ui.label("Marketplace & Connectors").classes(
                         "text-xs font-semibold mth-ink-secondary pt-2"
                     )
+                    rendered_rows = 0
                     for row in model.rows():
                         name = str(row["name"])
                         installed = bool(row["installed"])
@@ -559,6 +581,7 @@ def render_plugins_view(
                             continue
                         if query and query not in name.lower():
                             continue
+                        rendered_rows += 1
                         with ui.card().classes(
                             "w-full mth-elevated rounded-2xl p-4 flex flex-row items-center justify-between gap-4 shadow-none"
                         ):
@@ -632,6 +655,13 @@ def render_plugins_view(
                                 ).props("dense unelevated no-caps size=sm").classes(
                                     "mth-btn-accent px-4 text-xs"
                                 )
+                    if rendered_rows == 0:
+                        empty_msg = (
+                            "Plugin manager is not mounted on this host."
+                            if model.host is None and model.marketplace is None
+                            else "No matching plugins."
+                        )
+                        ui.label(empty_msg).classes("text-xs mth-ink-muted py-2")
 
             def _set_tab(tab_id: str) -> None:
                 filter_state["tab"] = tab_id

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field, fields
@@ -10,28 +11,27 @@ from typing import Any
 from nicegui import ui
 from nicegui_ai.mth.state import MthModelOption
 
+from magiplace import __version__
+from magiplace.marketplace import magirunes_index_components
 from magiplace.models_settings import ModelsHostOperations, ModelsSectionView
 
 APPEARANCE_MODES = ("light", "dark", "system")
-PERMISSION_PRESETS = ("auto", "workspace-write", "read-only", "full-access")
+PERMISSION_PRESETS = ("auto", "workspace-write", "read-only", "danger-full-access")
 WORK_DETAILS_MODES = ("compact", "standard", "detailed", "verbose")
 BUSY_SEND_MODES = ("queue", "steer")
 PERFORMANCE_MODES = ("detailed", "compact")
 LANGUAGES = ("English", "Auto")
-AGENT_PRESETS: tuple[tuple[str, str, str], ...] = (
-    ("standard", "Standard", "Balanced coding and general agent profile"),
-    ("code", "Code", "Full coding tools, diff review, and trajectory enabled"),
-    ("research", "Research", "Read-heavy analysis with web and workspace tools"),
-    ("minimal", "Minimal", "Lightweight session with minimal tool surface"),
-)
-BUILTIN_PLUGINS: tuple[tuple[str, str], ...] = (
-    ("Subagent Orchestration", "Spawn bounded background subagents for parallel tasks"),
-    ("Code Execution", "Interactive workspace shell and build/test commands"),
-    ("File & Diff Tools", "Structured edits, unified diffs, and repo search"),
-    ("Web Search", "Live documentation lookup and URL retrieval"),
-    ("Automation Scheduler", "Recurring cron tasks anchored to a workspace"),
-    ("MCP Bridge", "Connect external tools via Model Context Protocol"),
-)
+
+
+def _version_banner() -> str:
+    """Return the live Magimoire and UI package version banner."""
+    try:
+        core_version = importlib.metadata.version("magimoire")
+    except importlib.metadata.PackageNotFoundError:  # pragma: no cover
+        core_version = __version__
+    return f"Magimoire v{core_version} · UI v{__version__}"
+
+
 # dsh exposes these as separate built-in settings pages. MTH surfaces the same
 # user-facing seams with the limits it actually owns, and says so where the
 # host has no dedicated service mounted.
@@ -83,7 +83,7 @@ class UiSettingsState:
     subagent_max_concurrent: int = 4
     shell_timeout_ms: int = 120000
     agent_loop_parallel_cap: int = 4
-    config_path: str = "~/.magitech/settings.toml"
+    config_path: str = "~/.magimoire/settings.json"
     custom_presets: list[list[str]] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
@@ -132,6 +132,9 @@ class SettingsModal(ui.dialog):
         on_open_config: Callable[[], Any] | None = None,
         models_host: ModelsHostOperations | None = None,
         on_providers_changed: Callable[[], Any] | None = None,
+        permission_options: list[dict[str, Any]] | None = None,
+        agent_presets: list[dict[str, Any]] | None = None,
+        builtin_plugins: list[dict[str, str]] | None = None,
     ) -> None:
         super().__init__()
         self.settings = settings
@@ -141,6 +144,9 @@ class SettingsModal(ui.dialog):
         self.on_open_config = on_open_config
         self.models_host = models_host
         self.on_providers_changed = on_providers_changed
+        self.permission_options: list[dict[str, Any]] = list(permission_options or [])
+        self.agent_presets: list[dict[str, Any]] = list(agent_presets or [])
+        self.builtin_plugins = builtin_plugins
         self.models_view: ModelsSectionView | None = None
         self._default_model_container: ui.column | None = None
         self.active_section: str = "general"
@@ -192,7 +198,7 @@ class SettingsModal(ui.dialog):
                             )
                             self.nav_buttons[sec_id] = btn
 
-                    ui.label("Magimoire · v0.1.0").classes(
+                    ui.label(_version_banner()).classes(
                         "text-[11px] mth-ink-muted px-3 pt-2 border-t mth-border-seam w-full"
                     )
 
@@ -329,9 +335,14 @@ class SettingsModal(ui.dialog):
             self.settings.terminal_font_size,
             lambda d: self._adjust_font("terminal_font_size", d, 10, 20),
         )
+        live_permissions = [
+            str(opt["value"])
+            for opt in self.permission_options
+            if isinstance(opt, dict) and opt.get("value")
+        ]
         self._select_row(
             "Default permission preset",
-            list(PERMISSION_PRESETS),
+            live_permissions or list(PERMISSION_PRESETS),
             self.settings.default_permission,
             lambda v: self._set_field("default_permission", v),
         )
@@ -471,41 +482,54 @@ class SettingsModal(ui.dialog):
                     ).classes("text-[11px] mth-ink-secondary")
 
     def _render_presets(self) -> None:
-        all_presets = list(AGENT_PRESETS) + [
-            (p[0], p[1], p[2]) for p in self.settings.custom_presets if len(p) >= 3
-        ]
-        with ui.row().classes("w-full grid grid-cols-2 gap-3"):
-            for preset_id, preset_name, desc in all_presets:
-                is_active = self.settings.active_preset == preset_id
-                with (
-                    ui.card()
-                    .classes(
-                        "w-full mth-recessed mth-row-hover rounded-2xl p-3.5 cursor-pointer gap-1.5 shadow-none"
-                    )
-                    .style(
-                        "border-color: var(--mg-accent-primary);" if is_active else ""
-                    )
-                    .on("click", lambda _, pid=preset_id: self._set_preset(pid))
-                ):
-                    with ui.row().classes("w-full items-center justify-between"):
-                        ui.label(preset_name).classes(
-                            "text-xs font-semibold mth-ink-primary"
+        all_presets: list[tuple[str, str, str]] = [
+            (
+                str(row["id"]),
+                str(row.get("name") or row["id"]),
+                str(row.get("description", "")),
+            )
+            for row in self.agent_presets
+            if isinstance(row, dict) and row.get("id")
+        ] + [(p[0], p[1], p[2]) for p in self.settings.custom_presets if len(p) >= 3]
+        if not all_presets:
+            ui.label("No host agent presets configured.").classes(
+                "text-xs mth-ink-muted py-2"
+            )
+        else:
+            with ui.row().classes("w-full grid grid-cols-2 gap-3"):
+                for preset_id, preset_name, desc in all_presets:
+                    is_active = self.settings.active_preset == preset_id
+                    with (
+                        ui.card()
+                        .classes(
+                            "w-full mth-recessed mth-row-hover rounded-2xl p-3.5 cursor-pointer gap-1.5 shadow-none"
                         )
-                        if is_active:
-                            ui.label("Active").classes(
-                                "mth-font-mono text-[10px] mth-ink-accent font-semibold"
-                            )
-                    ui.label(desc).classes("text-[11px] mth-ink-secondary")
-                    with ui.expansion("View YAML Config", icon="code").classes(
-                        "w-full text-[11px] mth-ink-muted mt-1"
+                        .style(
+                            "border-color: var(--mg-accent-primary);"
+                            if is_active
+                            else ""
+                        )
+                        .on("click", lambda _, pid=preset_id: self._set_preset(pid))
                     ):
-                        ui.label(
-                            f"profile: {preset_id}\n"
-                            f"permission: {self.settings.default_permission}\n"
-                            f"coding_tools: {str(self.settings.coding_tools).lower()}"
-                        ).classes(
-                            "mth-font-mono text-[11px] mth-ink-primary mth-canvas p-2 rounded-lg whitespace-pre"
-                        )
+                        with ui.row().classes("w-full items-center justify-between"):
+                            ui.label(preset_name).classes(
+                                "text-xs font-semibold mth-ink-primary"
+                            )
+                            if is_active:
+                                ui.label("Active").classes(
+                                    "mth-font-mono text-[10px] mth-ink-accent font-semibold"
+                                )
+                        ui.label(desc).classes("text-[11px] mth-ink-secondary")
+                        with ui.expansion("View YAML Config", icon="code").classes(
+                            "w-full text-[11px] mth-ink-muted mt-1"
+                        ):
+                            ui.label(
+                                f"profile: {preset_id}\n"
+                                f"permission: {self.settings.default_permission}\n"
+                                f"coding_tools: {str(self.settings.coding_tools).lower()}"
+                            ).classes(
+                                "mth-font-mono text-[11px] mth-ink-primary mth-canvas p-2 rounded-lg whitespace-pre"
+                            )
 
         with ui.row().classes("w-full items-center gap-2 pt-3"):
             name_in = (
@@ -590,17 +614,28 @@ class SettingsModal(ui.dialog):
                 "input", lambda _: self._set_plugin_query(str(q_input.value or ""))
             )
 
+        catalog = (
+            self.builtin_plugins
+            if self.builtin_plugins is not None
+            else magirunes_index_components()
+        )
         query = self.plugin_query.strip().lower()
         matching = [
-            (n, d)
-            for n, d in BUILTIN_PLUGINS
-            if not query or query in n.lower() or query in d.lower()
+            row
+            for row in catalog
+            if not query
+            or query in str(row.get("name", "")).lower()
+            or query in str(row.get("description", "")).lower()
         ]
         with ui.row().classes("w-full grid grid-cols-2 gap-2.5 mb-3"):
-            for name, desc in matching:
+            for row in matching:
                 with ui.card().classes("mth-recessed rounded-xl p-3 gap-1 shadow-none"):
-                    ui.label(name).classes("text-xs font-semibold mth-ink-primary")
-                    ui.label(desc).classes("text-[11px] mth-ink-secondary")
+                    ui.label(str(row.get("name", ""))).classes(
+                        "text-xs font-semibold mth-ink-primary"
+                    )
+                    ui.label(str(row.get("description", ""))).classes(
+                        "text-[11px] mth-ink-secondary"
+                    )
 
         ui.label("Runtime Limits").classes(
             "text-xs font-semibold mth-ink-primary pt-2 border-t mth-border-seam w-full"

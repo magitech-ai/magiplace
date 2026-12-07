@@ -27,7 +27,11 @@ from magiplace.inline_views import (
 )
 from magiplace.liveshare import OwnerSharesModel
 from magiplace.liveshare_viewer import ViewerPageModel, ViewerRelayClient
-from magiplace.marketplace import Marketplace, PluginsPageModel
+from magiplace.marketplace import (
+    Marketplace,
+    PluginsPageModel,
+    host_marketplace_from_transport,
+)
 from magiplace.mcp_accounts import McpAccounts
 from magiplace.shell_controller import ShellController
 
@@ -134,7 +138,7 @@ def register_pages(
     contract: HostContract,
     *,
     principal: Principal,
-    marketplace: Marketplace,
+    marketplace: Marketplace | None = None,
     mcp_accounts: McpAccounts | None = None,
     boot_page: BootPage | None = None,
     prefix: str = "",
@@ -241,7 +245,8 @@ def register_pages(
         if auth_response is not None:
             return auth_response
         setup_mth_theme()
-        model = PluginsPageModel(marketplace, accounts=mcp_accounts)
+        host_market = host_marketplace_from_transport(contract, principal)
+        model = PluginsPageModel(marketplace, accounts=mcp_accounts, host=host_market)
         with ui.column().classes("w-full h-screen overflow-hidden mth-canvas gap-0"):
             _page_header("Plugins", "extension", root)
             with ui.scroll_area().classes("w-full flex-grow"):

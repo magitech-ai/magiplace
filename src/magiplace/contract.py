@@ -84,6 +84,7 @@ _METHOD_MAP = {
     "permission.catalog": "permission/catalog",
     "permission.set": "permission/set",
     "host.capabilities": "host/capabilities",
+    "pluginInventory.list": "pluginInventory/list",
     "approval.decide": "approval/decide",
     "question.answer": "question/answer",
     "interactions.list": "interactions/list",
