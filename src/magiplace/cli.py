@@ -72,6 +72,11 @@ def default_contract(
             {"root": str(profile_directory), "profileName": effective_profile},
         ),
         ("mcp-manager", "magirunes.mcp_manager.component:ManagedMcpService", {}),
+        ("worktree-service", "magirunes.worktrees.service:WorktreeService", {}),
+        ("worktree-tools", "magirunes.tools.worktree.component:apply", {}),
+        ("github-forge", "magirunes.forge_github.service:GitHubForgeService", {}),
+        ("timeline", "magirunes.timeline.service:TimelineService", {}),
+        ("voice", "magirunes.experimental.voice.service:VoiceService", {}),
     )
     extra_rows = [
         {"id": row_id, "name": target, "config": cfg}
