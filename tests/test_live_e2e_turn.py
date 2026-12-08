@@ -5,8 +5,11 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from pathlib import Path
+from shutil import rmtree
+from subprocess import run as subprocess_run
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -253,11 +256,38 @@ async def test_live_e2e_turn_with_magimoire_buffers_options_and_projects_events(
         )
         assert goal_state["goal"]["objective"] == "Verify buffering"
 
-        ctrl.refresh_changes()
-        await asyncio.sleep(0.15)
-        changes = ctrl.app.inspector_drawer.changes_panel.changes
-        assert len(changes) == 1
-        assert changes[0].file_path == str(Path.cwd())
+        probe_name = f"e2e-diff-probe-{uuid4().hex[:8]}.txt"
+        probe_path = Path.cwd() / probe_name
+        try:
+            # workspace.diff requires a git repo; init one in the temp cwd
+            subprocess_run(
+                ["git", "init"], cwd=str(Path.cwd()), check=True, capture_output=True
+            )
+            subprocess_run(
+                ["git", "config", "user.email", "test@test"],
+                cwd=str(Path.cwd()),
+                check=True,
+                capture_output=True,
+            )
+            subprocess_run(
+                ["git", "config", "user.name", "Test"],
+                cwd=str(Path.cwd()),
+                check=True,
+                capture_output=True,
+            )
+            probe_path.write_text("e2e diff probe content\n", encoding="utf-8")
+            ctrl.state.workspace_root = str(Path.cwd())
+            ctrl.refresh_changes()
+            await asyncio.sleep(0.15)
+            changes = ctrl.app.inspector_drawer.changes_panel.changes
+            assert len(changes) == 1
+            assert changes[0].file_path == probe_name
+            assert "e2e diff probe content" in changes[0].diff_text
+        finally:
+            probe_path.unlink(missing_ok=True)
+            git_dir = Path.cwd() / ".git"
+            if git_dir.exists():
+                rmtree(git_dir, ignore_errors=True)
 
         # Fork via MthApp adopts the host child session ID rather than keeping local placeholder.
         ctrl.app._handle_fork_session(new_sid)

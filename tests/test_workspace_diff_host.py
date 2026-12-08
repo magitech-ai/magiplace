@@ -472,6 +472,36 @@ async def test_fork_session_placeholder_adopts_child(
     assert any(m == "session/fork" for m, _ in transport.calls)
 
 
+@pytest.mark.asyncio
+async def test_refresh_changes_no_workspace_root(
+    diff_gui: User, run_schedule: None
+) -> None:
+    """refresh_changes with empty workspace_root omits the path param (falsy branch)."""
+    transport = _DiffTransport({"changes": [], "reason": None, "truncated": False})
+
+    await diff_gui.open("/diff-probe")
+    with diff_gui:
+        contract = HostContract(transport)
+        principal = Principal("owner", "pb")
+        ctrl = ShellController(
+            contract,
+            principal,
+            session_id="s-1",
+            projector=EventProjector(),
+        )
+        ctrl.state.workspace_root = ""  # falsy -> no path param sent
+        ctrl.app.inspector_drawer.update_changes = (
+            lambda items: None  # type: ignore[method-assign]
+        )
+        ctrl.refresh_changes()
+        await asyncio.sleep(0)
+
+    # workspace.diff was invoked without a path param
+    diff_calls = [(m, p) for m, p in transport.calls if m == "workspace/diff"]
+    assert len(diff_calls) == 1
+    assert "path" not in diff_calls[0][1]
+
+
 def test_contract_method_map_includes_workspace_diff() -> None:
     """counterfactual: workspace.diff is mapped in the host contract."""
     from magiplace.contract import _METHOD_MAP
