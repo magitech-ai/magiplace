@@ -12,7 +12,6 @@ from nicegui import app
 from nicegui.testing import User
 from nicegui_ai.mth.app import MthApp
 
-from magiplace.boot import BootPage
 from magiplace.contract import HostContract, Principal
 from magiplace.events import EventProjector, SessionEventFeed, project_event
 from magiplace.liveshare import LiveshareError, OwnerSharesModel, OwnerSharesTransport
@@ -132,7 +131,6 @@ register_pages(
     CONTRACT,
     principal=Principal("owner", "probe"),
     marketplace=MARKET,
-    boot_page=BootPage(total=2),
     prefix="/probe",
     session_id="probe-session",
 )
@@ -146,7 +144,6 @@ register_pages(
     CONTRACT,
     principal=Principal("owner", "probe"),
     marketplace=MARKET,
-    boot_page=BootPage(total=1, failure="boot failed"),
     prefix="/probe-failed-boot",
 )
 
@@ -271,15 +268,6 @@ async def test_pages_render(gui: User) -> None:
     assert "Plugins" in labels
     assert any("Ollama" in str(text) for text in labels)
 
-    boot = await gui.open("/probe/boot")
-    boot_labels = [
-        element.text
-        for element in boot.elements.values()
-        if element.__class__.__name__ == "Label"
-    ]
-    assert "Loading" in boot_labels
-    assert "0/2" in boot_labels
-
     installed = await gui.open("/probe-installed/plugins")
     install_buttons = [
         element.text
@@ -289,14 +277,6 @@ async def test_pages_render(gui: User) -> None:
     # The connector row is gone and one provider is already installed.
     assert install_buttons.count("Install") == 1
 
-    failed_boot = await gui.open("/probe-failed-boot/boot")
-    failure_labels = [
-        element.text
-        for element in failed_boot.elements.values()
-        if element.__class__.__name__ == "Label"
-    ]
-    assert "boot failed" in failure_labels
-
 
 async def test_trusted_hosts_enforced_on_all_page_routes(
     gui: User, evil_gui: User
@@ -305,7 +285,7 @@ async def test_trusted_hosts_enforced_on_all_page_routes(
 
     The trusted client (Host: test) opens each route; the evil client
     (Host: evil.example) is rejected with 400 on every route — including
-    /plugins, /pages/{slug}, /share/{id} and /boot, which previously
+    /plugins, /pages/{slug}, /share/{id}, which previously
     omitted the trusted-host check entirely.
     """
     paths = (
@@ -313,7 +293,6 @@ async def test_trusted_hosts_enforced_on_all_page_routes(
         "/probe-trusted/plugins",
         "/probe-trusted/liveshare",
         "/probe-trusted/share/some-share",
-        "/probe-trusted/boot",
         "/probe-trusted/pages/anything",
     )
     for path in paths:
