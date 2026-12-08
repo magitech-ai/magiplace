@@ -75,9 +75,7 @@ PREVIEWABLE_SUFFIXES = frozenset(
 )
 
 # Initial system/welcome message shown when a fresh, empty session is created.
-WELCOME_MESSAGE = (
-    "Welcome! I'm ready to help. Send your first prompt to get started."
-)
+WELCOME_MESSAGE = "Welcome! I'm ready to help. Send your first prompt to get started."
 
 
 def _schedule(coro_fn: Callable[[], Any]) -> None:
