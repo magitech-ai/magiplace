@@ -420,6 +420,58 @@ async def test_refresh_changes_untracked_preformatted_diff(
     assert "+pre content" in item.diff_text
 
 
+@pytest.mark.asyncio
+async def test_fork_session_placeholder_adopts_child(
+    diff_gui: User, run_schedule: None
+) -> None:
+    """fork_session with an active placeholder adopts the child id and clears turns/trajectory.
+
+    Precondition: ``active_session_id != session_id`` so ``placeholder`` is the
+    active session (not None). On a successful fork, the placeholder row is
+    reused: its id becomes the child id and its turns/trajectory are cleared.
+    """
+    transport = _DiffTransport({"sessionId": "child-id"})
+
+    await diff_gui.open("/diff-probe")
+    with diff_gui:
+        contract = HostContract(transport)
+        principal = Principal("owner", "pb")
+        ctrl = ShellController(
+            contract,
+            principal,
+            session_id="s-controller",
+            projector=EventProjector(),
+        )
+        ctrl.app.inspector_drawer.update_changes = (
+            lambda items: None  # type: ignore[method-assign]
+        )
+
+        # Create a separate active session so active_session_id != controller
+        # session_id, making placeholder non-None.
+        placeholder = ctrl.state.create_session(
+            title="placeholder", workspace="default"
+        )
+        assert ctrl.state.active_session_id != ctrl.session_id
+        # Seed the placeholder so we can verify it gets cleared.
+        ctrl.state.add_turn("hello")
+        placeholder.trajectory.append("some-entry")
+        assert placeholder.turns
+        assert placeholder.trajectory
+
+        ctrl.fork_session("some-id")
+        await asyncio.sleep(0)
+
+    # The placeholder session adopted the child id; turns/trajectory cleared.
+    assert placeholder.id == "child-id"
+    assert placeholder.turns == []
+    assert placeholder.trajectory == []
+    # Controller switched to the child session.
+    assert ctrl.session_id == "child-id"
+    assert ctrl.state.active_session_id == "child-id"
+    # session.fork was invoked over the transport (mapped to "session/fork").
+    assert any(m == "session/fork" for m, _ in transport.calls)
+
+
 def test_contract_method_map_includes_workspace_diff() -> None:
     """counterfactual: workspace.diff is mapped in the host contract."""
     from magiplace.contract import _METHOD_MAP
