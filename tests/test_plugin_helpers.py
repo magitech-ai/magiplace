@@ -21,9 +21,9 @@ from magiplace.inline_views import (
 )
 from magiplace.marketplace import (
     HostMarketplace,
-    InMemoryMarketplace,
     PluginsPageModel,
 )
+from tests.fakes import InMemoryMarketplace
 
 app.config.add_run_config(
     reload=False,

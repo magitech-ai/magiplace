@@ -23,7 +23,6 @@ from magiplace.desktop import (
 from magiplace.events import EventProjector
 from magiplace.inline_views import render_plugins_view
 from magiplace.marketplace import (
-    InMemoryMarketplace,
     PluginsPageModel,
     magirunes_index_components,
 )
@@ -35,6 +34,7 @@ from magiplace.settings_modal import (
 )
 from magiplace.shell_controller import ShellController
 from magiplace.startup import parse_desktop_args
+from tests.fakes import InMemoryMarketplace
 
 app.config.add_run_config(
     reload=False,

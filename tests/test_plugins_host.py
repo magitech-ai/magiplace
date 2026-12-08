@@ -21,11 +21,11 @@ from magiplace.contract import HostContract, Principal
 from magiplace.events import EventProjector
 from magiplace.marketplace import (
     HostMarketplace,
-    InMemoryMarketplace,
     PluginsPageModel,
     host_marketplace_from_transport,
 )
 from magiplace.shell_controller import ShellController
+from tests.fakes import InMemoryMarketplace
 
 app.config.add_run_config(
     reload=False,
@@ -361,7 +361,8 @@ async def test_plugins_page_demo_fallback(plugins_gui: User) -> None:
 
         # The demo seam is available when explicitly injected (tests and
         # standalone UIs); installing flips the injected model, not the host.
-        from magiplace.marketplace import InMemoryMarketplace, PluginsPageModel
+        from magiplace.marketplace import PluginsPageModel
+        from tests.fakes import InMemoryMarketplace
 
         demo = PluginsPageModel(InMemoryMarketplace())
         controller.marketplace = demo.marketplace

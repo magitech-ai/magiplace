@@ -14,7 +14,6 @@ from nicegui.testing import User
 
 from magiplace.contract import HostContract, InProcessTransport, Principal
 from magiplace.events import EventProjector, SessionEventFeed
-from magiplace.marketplace import InMemoryMarketplace
 from magiplace.pages import register_pages
 from magiplace.settings_modal import SettingsModal, UiSettingsState
 from magiplace.shell_controller import ShellController
@@ -23,6 +22,7 @@ from magiplace.shortcuts_modal import (
     ShortcutsRegistry,
     default_shortcuts,
 )
+from tests.fakes import InMemoryMarketplace
 
 app.config.add_run_config(
     reload=False,
@@ -597,7 +597,7 @@ async def test_settings_extensions_and_inline_views(
     )
     from magiplace.liveshare import OwnerSharesModel
     from magiplace.marketplace import PluginsPageModel
-    from magiplace.mcp_accounts import InMemoryMcpAccounts
+    from tests.fakes import InMemoryMcpAccounts
 
     opened_cfg: list[bool] = []
     state = UiSettingsState()

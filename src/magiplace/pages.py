@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from fastapi import Request
@@ -37,21 +37,6 @@ from magiplace.personalized_pages import PersonalizedPagesRegistry
 from magiplace.shell_controller import ShellController
 
 
-def prompt_sender(
-    contract: HostContract,
-    principal: Principal,
-    session_id: str,
-) -> Callable[[str], object]:
-    """Build the composer callback that sends a prompt through the contract."""
-
-    async def _send(text: str) -> object:
-        return await contract.invoke(
-            principal, "session.prompt", {"sessionId": session_id, "text": text}
-        )
-
-    return _send
-
-
 def _install(model: PluginsPageModel, component_id: str) -> None:
     install_component(model, component_id)
 
@@ -60,14 +45,21 @@ def _account_action(model: PluginsPageModel, action: str, server: str) -> None:
     trigger_account_action(model, action, server)
 
 
-def _liveshare_create(model: OwnerSharesModel, principal: Principal) -> None:
-    liveshare_create_action(model, principal)
+def _liveshare_create(
+    model: OwnerSharesModel,
+    principal: Principal,
+    on_done: Callable[[], object] | None = None,
+) -> None:
+    liveshare_create_action(model, principal, on_done=on_done)
 
 
 def _liveshare_remove(
-    model: OwnerSharesModel, principal: Principal, share_id: str
+    model: OwnerSharesModel,
+    principal: Principal,
+    share_id: str,
+    on_done: Callable[[], object] | None = None,
 ) -> None:
-    liveshare_remove_action(model, principal, share_id)
+    liveshare_remove_action(model, principal, share_id, on_done=on_done)
 
 
 def _page_header(title: str, icon: str, root: str) -> ui.row:
@@ -92,9 +84,20 @@ def _page_header(title: str, icon: str, root: str) -> ui.row:
 
 
 def _check_web_auth(
-    request: Request, web_auth: WebAuth | None, redirect_path: str
+    request: Request,
+    web_auth: WebAuth | None,
+    redirect_path: str,
+    trusted_hosts: Sequence[str] = (),
 ) -> Response | None:
-    """Enforce tokenized startup auth when enabled; return Response on block or cookie exchange."""
+    """Enforce trusted hosts and tokenized startup auth; return Response on block."""
+    if trusted_hosts:
+        raw_host = (request.headers.get("host") or "").strip().lower()
+        hostname = raw_host.split(":", 1)[0]
+        allowed = {
+            h.strip().lower().split(":", 1)[0] for h in trusted_hosts if h.strip()
+        }
+        if hostname not in allowed:
+            return Response(content="Untrusted Host header", status_code=400)
     if web_auth is None:
         return None
     token = request.query_params.get("token")
@@ -148,6 +151,7 @@ def register_pages(
     event_feed: SessionEventFeed | None = None,
     viewer_client: ViewerRelayClient | None = None,
     web_auth: WebAuth | None = None,
+    trusted_hosts: Sequence[str] = (),
     ui_profile: str | None = None,
     personalized_pages: PersonalizedPagesRegistry | None = None,
 ) -> None:
@@ -171,7 +175,7 @@ def register_pages(
 
     @ui.page(root or "/")
     async def _shell(request: Request) -> Response | None:
-        auth_response = _check_web_auth(request, web_auth, root or "/")
+        auth_response = _check_web_auth(request, web_auth, root or "/", trusted_hosts)
         if auth_response is not None:
             return auth_response
         controller = ShellController(
@@ -263,31 +267,42 @@ def register_pages(
 
     @ui.page(f"{root}/liveshare")
     async def _liveshare(request: Request) -> Response | None:
-        auth_response = _check_web_auth(request, web_auth, f"{root}/liveshare")
+        auth_response = _check_web_auth(
+            request, web_auth, f"{root}/liveshare", trusted_hosts
+        )
         if auth_response is not None:
             return auth_response
         setup_mth_theme()
         model = OwnerSharesModel(contract.transport)
         with ui.column().classes("w-full h-screen overflow-hidden mth-canvas gap-0"):
             header = _page_header("Liveshare Shares", "cast", root)
-            with header:
-                ui.button(
-                    "Create Share",
-                    icon="add",
-                    on_click=lambda: _liveshare_create(model, principal),
-                ).props("dense unelevated no-caps size=sm").classes(
-                    "mth-btn-accent px-4 py-1 text-xs"
-                )
 
             with ui.scroll_area().classes("w-full flex-grow"):
                 container = ui.column().classes("w-full max-w-4xl mx-auto p-6 gap-3")
 
-            await render_liveshare_cards(
-                container,
-                model,
-                principal,
-                on_remove=_liveshare_remove,
-            )
+            async def _refresh_shares() -> None:
+                container.clear()
+                await render_liveshare_cards(
+                    container,
+                    model,
+                    principal,
+                    on_remove=lambda m, p, sid: _liveshare_remove(
+                        m, p, sid, on_done=_refresh_shares
+                    ),
+                )
+
+            with header:
+                ui.button(
+                    "Create Share",
+                    icon="add",
+                    on_click=lambda: _liveshare_create(
+                        model, principal, on_done=_refresh_shares
+                    ),
+                ).props("dense unelevated no-caps size=sm").classes(
+                    "mth-btn-accent px-4 py-1 text-xs"
+                )
+
+            await _refresh_shares()
         return None
 
     @ui.page(f"{root}/share/{{share_id}}")

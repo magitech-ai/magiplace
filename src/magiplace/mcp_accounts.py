@@ -7,7 +7,7 @@ never enter a view, so a card can be rendered in any surface.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 
@@ -64,54 +64,6 @@ class McpAccounts(Protocol):
     async def retry(self, server: str) -> AccountView: ...  # pragma: no cover
 
 
-class InMemoryMcpAccounts:
-    """Deterministic account store for the UI and its probes."""
-
-    def __init__(self, servers: tuple[str, ...] = ()) -> None:
-        self._views = {
-            server: AccountView(server, "not-connected", f"mcp-client/{server}")
-            for server in servers
-        }
-
-    def set_view(self, view: AccountView) -> None:
-        """Replace one account view; used by the host adapter and probes."""
-        self._views[view.server] = view
-
-    async def list(self) -> tuple[AccountView, ...]:
-        """All account views, in stable server order."""
-        return tuple(self._views[server] for server in sorted(self._views))
-
-    async def connect(self, server: str) -> AccountView:
-        """Start an authorization attempt."""
-        current = self._views[server]
-        updated = replace(
-            current,
-            state="connecting",
-            authorization_url=f"https://auth.test/{server}",
-            message=None,
-        )
-        self._views[server] = updated
-        return updated
-
-    async def cancel(self, server: str) -> AccountView:
-        """Cancel an attempt; an existing grant is untouched."""
-        current = self._views[server]
-        updated = replace(
-            current, state="not-connected", authorization_url=None, message=None
-        )
-        self._views[server] = updated
-        return updated
-
-    async def sign_out(self, server: str) -> AccountView:
-        """Delete the local grant."""
-        return await self.cancel(server)
-
-    async def retry(self, server: str) -> AccountView:
-        """Cancel, drop the grant, then start a fresh attempt."""
-        await self.cancel(server)
-        return await self.connect(server)
-
-
 class McpContractAccounts:
     """McpAccounts implementation over the versioned host contract."""
 
@@ -146,7 +98,6 @@ class McpContractAccounts:
 
 __all__ = [
     "AccountView",
-    "InMemoryMcpAccounts",
     "McpAccounts",
     "McpContractAccounts",
 ]

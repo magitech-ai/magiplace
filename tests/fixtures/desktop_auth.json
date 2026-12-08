@@ -5,5 +5,5 @@
   "duplicate_cookie_rejected": true,
   "malformed_cookie_rejected": true,
   "pinned_cookie": "dsh-desktop-session",
-  "harness_cookie_substitution": "mth-desktop-session"
+  "harness_cookie_substitution": "magi-desktop-session"
 }

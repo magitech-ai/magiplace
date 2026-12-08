@@ -5,11 +5,11 @@ from __future__ import annotations
 import pytest
 
 from magiplace.marketplace import (
-    InMemoryMarketplace,
     MarketplaceError,
     PluginsPageModel,
 )
-from magiplace.mcp_accounts import AccountView, InMemoryMcpAccounts
+from magiplace.mcp_accounts import AccountView
+from tests.fakes import InMemoryMarketplace, InMemoryMcpAccounts
 
 
 def test_account_view_redaction() -> None:

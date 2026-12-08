@@ -217,7 +217,7 @@ class DesktopApplication:
 
     def owned_directory(self, root: Path) -> Path:
         """Create the Desktop-owned directory under a caller-supplied root."""
-        directory = root / ".magitech-desktop"
+        directory = root / ".magiplace-desktop"
         directory.mkdir(parents=True, exist_ok=True)
         return directory
 

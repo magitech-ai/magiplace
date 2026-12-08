@@ -6,7 +6,7 @@ The marketplace therefore offers only provider-kind components by default.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from magirunes.index import load_index
@@ -48,14 +48,6 @@ class Marketplace(Protocol):
     ) -> dict[str, object]: ...  # pragma: no cover
 
 
-DEFAULT_COMPONENTS = (
-    ComponentRecord("linear", "Linear", "0.9.0", "connector"),
-    ComponentRecord("feishu", "Feishu", "0.4.0", "connector"),
-    ComponentRecord("ollama", "Ollama", "1.0.1", "provider"),
-    ComponentRecord("pollinations", "Pollinations", "0.7.2", "provider"),
-)
-
-
 def magirunes_index_components() -> list[dict[str, str]]:
     """Read real component metadata shipped in ``magirunes`` ``index.json``."""
     raw = load_index()
@@ -76,49 +68,6 @@ def magirunes_index_components() -> list[dict[str, str]]:
                 }
             )
     return entries
-
-
-class InMemoryMarketplace:
-    """Deterministic marketplace used by the UI and its probes."""
-
-    def __init__(
-        self, records: tuple[ComponentRecord, ...] = DEFAULT_COMPONENTS
-    ) -> None:
-        self._records = {record.id: record for record in records}
-
-    def discover(self) -> tuple[ComponentRecord, ...]:
-        return tuple(self._records.values())
-
-    def install(self, component_id: str) -> ComponentRecord:
-        record = self._records.get(component_id)
-        if record is None:
-            raise MarketplaceError(
-                "COMPONENT_NOT_FOUND", f"unknown component: {component_id}"
-            )
-        installed = replace(record, installed=True)
-        self._records[component_id] = installed
-        return installed
-
-    def versions(self, component_id: str) -> tuple[str, ...]:
-        record = self._records.get(component_id)
-        if record is None:
-            raise MarketplaceError(
-                "COMPONENT_NOT_FOUND", f"unknown component: {component_id}"
-            )
-        return (record.version,)
-
-    def bundle_detail(self, component_id: str) -> dict[str, object]:
-        record = self._records.get(component_id)
-        if record is None:
-            raise MarketplaceError(
-                "COMPONENT_NOT_FOUND", f"unknown component: {component_id}"
-            )
-        return {
-            "id": record.id,
-            "name": record.name,
-            "version": record.version,
-            "kind": record.kind,
-        }
 
 
 class HostMarketplace:

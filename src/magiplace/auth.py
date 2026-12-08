@@ -9,8 +9,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from hashlib import sha256
 
-COOKIE_NAME = "mth-desktop-session"
-WEB_COOKIE_NAME = "mth-web-session"
+COOKIE_NAME = "magi-desktop-session"
+WEB_COOKIE_NAME = "magi-web-session"
 SECRET_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 
 
