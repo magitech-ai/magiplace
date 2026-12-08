@@ -192,6 +192,95 @@ def test_host_entrypoints_load_env(
     assert seen.count("env") == 2
 
 
+def test_serve_desktop_viewer_client_when_relay_configured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, Any] = {}
+    real_init = cli.DesktopApplication.__init__
+
+    def capturing_init(
+        self,
+        startup,
+        contract,
+        principal,
+        marketplace=None,
+        projector=None,
+        event_feed=None,
+        viewer_client=None,
+    ) -> None:
+        seen["viewer_client"] = viewer_client
+        real_init(
+            self,
+            startup,
+            contract,
+            principal,
+            marketplace,
+            projector,
+            event_feed,
+            viewer_client,
+        )
+
+    monkeypatch.setattr(cli.DesktopApplication, "__init__", capturing_init)
+    monkeypatch.setenv("MAGI_LIVESHARE_RELAY_URL", "https://relay.example")
+    monkeypatch.setenv("MAGI_LIVESHARE_VIEWER_TOKEN", "viewer-token")
+    monkeypatch.setattr(cli.ui, "run", lambda **kwargs: None)
+
+    cli.serve_desktop(
+        [],
+        contract=HostContract(_Transport()),
+        principal=Principal("owner", "probe-desktop"),
+        marketplace=InMemoryMarketplace(),
+        run=lambda **kwargs: None,
+    )
+
+    assert seen["viewer_client"] is not None
+    assert isinstance(seen["viewer_client"], cli.HttpViewerRelayClient)
+
+
+def test_serve_desktop_no_viewer_client_when_relay_not_configured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, Any] = {}
+    real_init = cli.DesktopApplication.__init__
+
+    def capturing_init(
+        self,
+        startup,
+        contract,
+        principal,
+        marketplace=None,
+        projector=None,
+        event_feed=None,
+        viewer_client=None,
+    ) -> None:
+        seen["viewer_client"] = viewer_client
+        real_init(
+            self,
+            startup,
+            contract,
+            principal,
+            marketplace,
+            projector,
+            event_feed,
+            viewer_client,
+        )
+
+    monkeypatch.setattr(cli.DesktopApplication, "__init__", capturing_init)
+    monkeypatch.delenv("MAGI_LIVESHARE_RELAY_URL", raising=False)
+    monkeypatch.delenv("MAGI_LIVESHARE_VIEWER_TOKEN", raising=False)
+    monkeypatch.setattr(cli.ui, "run", lambda **kwargs: None)
+
+    cli.serve_desktop(
+        [],
+        contract=HostContract(_Transport()),
+        principal=Principal("owner", "probe-desktop"),
+        marketplace=InMemoryMarketplace(),
+        run=lambda **kwargs: None,
+    )
+
+    assert seen["viewer_client"] is None
+
+
 def test_repo_gitignore_covers_dotenv_and_cwd_is_isolated() -> None:
     """Repo-local .gitignore excludes .env variants without global config, and test cwd is isolated."""
     import subprocess

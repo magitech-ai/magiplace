@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from typing import Any
@@ -353,3 +354,440 @@ async def test_share_page_unconfirmed(gui: User) -> None:
     ]
     assert "This share's state is unconfirmed." in labels
     assert "Sessions: a" in labels
+
+
+def _label_texts(page: Any) -> list[str]:
+    return [
+        element.text
+        for element in page.elements.values()
+        if element.__class__.__name__ == "Label"
+    ]
+
+
+async def _drive_poll_timers(page: Any) -> None:
+    timers = [
+        element
+        for element in list(page.elements.values())
+        if element.__class__.__name__ == "Timer"
+    ]
+    for timer in timers:
+        await timer.callback()
+    await asyncio.sleep(0)
+
+
+async def test_share_page_live_updates_render_incrementally_without_duplicates(
+    gui: User,
+) -> None:
+    """Successive polls render new stream items incrementally and never twice.
+
+    The same item re-polled is deduplicated; when the stream ends the poll
+    timer is cancelled so driving it again cannot re-render or error.
+    """
+    hello = {
+        "type": "assistant/message",
+        "payload": {
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "hello"}],
+            }
+        },
+    }
+    tool_call = {
+        "type": "tool/call",
+        "payload": {"callId": "c1", "name": "bash"},
+    }
+    bodies = iter(
+        [
+            {"values": [hello]},  # initial poll at page load
+            {"values": [hello, tool_call]},  # re-poll: hello again + new item
+            {"end": True},  # stream ends; timer must stop
+        ]
+    )
+    client = FakeViewerClient(
+        context=CONTEXT,
+        share=SHARE,
+        rpc=lambda body: (
+            {"body": {}} if body.get("op") == "stream-open" else {"body": next(bodies)}
+        ),
+    )
+    register_viewer(client, "/probe-viewer-live")
+    page = await gui.open("/probe-viewer-live/share/s1")
+
+    labels = _label_texts(page)
+    assert "Live turns:" in labels
+    assert labels.count("hello") == 1
+
+    await _drive_poll_timers(page)
+    labels = _label_texts(page)
+    # hello was re-polled but must not render a second time; the new item arrives.
+    assert labels.count("hello") == 1
+    assert "🔧 bash" in labels
+    assert "call c1" in labels
+
+    await _drive_poll_timers(page)
+    labels = _label_texts(page)
+    assert labels.count("(stream ended)") == 1
+
+    # The timer is cancelled on stream end: driving it again changes nothing.
+    await _drive_poll_timers(page)
+    labels = _label_texts(page)
+    assert labels.count("(stream ended)") == 1
+    assert labels.count("hello") == 1
+
+
+async def test_share_page_live_updates_pending_then_values(gui: User) -> None:
+    """A pending poll renders "waiting" and does not block later values."""
+    bodies = iter(
+        [
+            {"pending": True},
+            {
+                "values": [
+                    {"type": "tool/call", "payload": {"callId": "c1", "name": "bash"}}
+                ]
+            },
+        ]
+    )
+    client = FakeViewerClient(
+        context=CONTEXT,
+        share=SHARE,
+        rpc=lambda body: (
+            {"body": {}} if body.get("op") == "stream-open" else {"body": next(bodies)}
+        ),
+    )
+    register_viewer(client, "/probe-viewer-pending")
+    page = await gui.open("/probe-viewer-pending/share/s1")
+    labels = _label_texts(page)
+    assert "(waiting for the next turn…)" in labels
+
+    await _drive_poll_timers(page)
+    labels = _label_texts(page)
+    assert "🔧 bash" in labels
+
+
+async def test_render_stream_item_per_kind(gui: User) -> None:
+    """Each stream item kind renders structured content; scalars fall back to str()."""
+    cases = [
+        (
+            {
+                "values": [
+                    {
+                        "type": "assistant/message",
+                        "payload": {
+                            "message": {
+                                "role": "assistant",
+                                "content": [{"type": "text", "text": "plain"}],
+                            }
+                        },
+                    }
+                ]
+            },
+            ["plain"],
+        ),
+        (
+            {
+                "values": [
+                    {
+                        "type": "assistant/message",
+                        "payload": {
+                            "message": {
+                                "role": "assistant",
+                                "content": [{"type": "reasoning", "text": "thinking"}],
+                            }
+                        },
+                    }
+                ]
+            },
+            ["thinking"],
+        ),
+        (
+            {
+                "values": [
+                    {
+                        "type": "tool/call",
+                        "payload": {"callId": "c1", "name": "bash"},
+                    }
+                ]
+            },
+            ["🔧 bash", "call c1"],
+        ),
+        (
+            {
+                "values": [
+                    {
+                        "type": "tool/result",
+                        "payload": {"callId": "c2", "content": "ok"},
+                    }
+                ]
+            },
+            ["✓ c2", "ok"],
+        ),
+        (
+            {"values": [{"type": "turn/end", "payload": {}}]},
+            ["turn ended"],
+        ),
+        (
+            {"values": ["raw-scalar"]},
+            ["raw-scalar"],
+        ),
+        (
+            {"values": [{"type": "weird/kind", "payload": {}}]},
+            ["{'type': 'weird/kind', 'payload': {}}"],
+        ),
+        # Non-dict payload collapses to {} (tool name/callId fall back to defaults).
+        (
+            {"values": [{"type": "tool/call", "payload": "not-a-dict"}]},
+            ["🔧 tool", "call "],
+        ),
+        # assistant/message with a non-dict message renders nothing.
+        (
+            {"values": [{"type": "assistant/message", "payload": {"message": "nope"}}]},
+            [],
+        ),
+        # assistant/message with content that is not a list renders nothing.
+        (
+            {
+                "values": [
+                    {
+                        "type": "assistant/message",
+                        "payload": {"message": {"role": "a", "content": "not-a-list"}},
+                    }
+                ]
+            },
+            [],
+        ),
+        # Mixed content blocks: text renders, non-dict and non-text blocks are skipped.
+        (
+            {
+                "values": [
+                    {
+                        "type": "assistant/message",
+                        "payload": {
+                            "message": {
+                                "role": "a",
+                                "content": [
+                                    {"type": "text", "text": "a"},
+                                    {"type": "image", "text": "x"},
+                                    "raw block",
+                                ],
+                            }
+                        },
+                    }
+                ]
+            },
+            ["a"],
+        ),
+        # tool/result with no content renders only the call id.
+        (
+            {"values": [{"type": "tool/result", "payload": {"callId": "c3"}}]},
+            ["✓ c3"],
+        ),
+        (
+            {"values": [{"type": "approval/asked", "payload": {"toolName": "bash"}}]},
+            ["approval: bash"],
+        ),
+        (
+            {"values": [{"type": "user/question", "payload": {"question": "ok?"}}]},
+            ["? ok?"],
+        ),
+        (
+            {
+                "values": [
+                    {
+                        "type": "file/changed",
+                        "payload": {"path": "a.txt", "added": 3, "removed": 1},
+                    }
+                ]
+            },
+            ["📝 a.txt (+3/-1)"],
+        ),
+    ]
+    for index, (body, expected) in enumerate(cases):
+        prefix = f"/probe-viewer-kind-{index}"
+        register_viewer(
+            FakeViewerClient(context=CONTEXT, share=SHARE, rpc={"body": body}), prefix
+        )
+        page = await gui.open(f"{prefix}/share/s1")
+        labels = _label_texts(page)
+        for item in expected:
+            assert item in labels, (
+                f"case {index}: {item!r} not rendered (labels: {labels})"
+            )
+
+
+async def test_share_page_poll_stream_exception_at_load(gui: User) -> None:
+    """A poll-stream failure at page load renders "Stream unavailable" with no timer yet."""
+
+    def rpc(body: dict[str, Any]) -> dict[str, Any]:
+        if body.get("op") == "stream-open":
+            return {"body": {}}
+        raise RuntimeError("relay down")  # initial poll fails at load
+
+    client = FakeViewerClient(context=CONTEXT, share=SHARE, rpc=rpc)
+    register_viewer(client, "/probe-viewer-poll-load-fail")
+    page = await gui.open("/probe-viewer-poll-load-fail/share/s1")
+    labels = _label_texts(page)
+    assert any("Stream unavailable" in str(t) for t in labels)
+
+
+async def test_share_page_poll_stream_exception_cancels_timer(gui: User) -> None:
+    """A timer-driven poll-stream failure renders "Stream unavailable" once and stops the timer."""
+    calls = {"n": 0}
+
+    def rpc(body: dict[str, Any]) -> dict[str, Any]:
+        if body.get("op") == "stream-open":
+            return {"body": {}}
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return {"body": {"pending": True}}  # arms the poll timer
+        raise RuntimeError("relay down")  # timer-driven poll fails
+
+    client = FakeViewerClient(context=CONTEXT, share=SHARE, rpc=rpc)
+    register_viewer(client, "/probe-viewer-poll-exc")
+    page = await gui.open("/probe-viewer-poll-exc/share/s1")
+    labels = _label_texts(page)
+    assert "(waiting for the next turn…)" in labels
+
+    await _drive_poll_timers(page)
+    labels = _label_texts(page)
+    assert any("Stream unavailable" in str(t) for t in labels)
+
+    # Timer cancelled on failure: driving it again cannot re-render or error.
+    await _drive_poll_timers(page)
+    labels = _label_texts(page)
+    assert sum(1 for t in labels if "Stream unavailable" in str(t)) == 1
+
+
+async def test_share_page_poll_stream_failure_cancels_timer(gui: User) -> None:
+    """A stream failure renders "Stream failed" once and stops the timer."""
+    calls = {"n": 0}
+
+    def rpc(body: dict[str, Any]) -> dict[str, Any]:
+        if body.get("op") == "stream-open":
+            return {"body": {}}
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return {"body": {"pending": True}}  # arms the poll timer
+        return {"body": {"failure": {"code": "boom"}}}  # timer-driven poll fails
+
+    client = FakeViewerClient(context=CONTEXT, share=SHARE, rpc=rpc)
+    register_viewer(client, "/probe-viewer-poll-fail")
+    page = await gui.open("/probe-viewer-poll-fail/share/s1")
+    labels = _label_texts(page)
+    assert "(waiting for the next turn…)" in labels
+
+    await _drive_poll_timers(page)
+    labels = _label_texts(page)
+    assert "Stream failed: boom" in labels
+
+    # Timer cancelled on failure: driving it again cannot re-render.
+    await _drive_poll_timers(page)
+    labels = _label_texts(page)
+    assert labels.count("Stream failed: boom") == 1
+
+
+async def test_share_page_stream_empty_and_item_dedup(gui: User) -> None:
+    """An empty stream renders "(no turn yet)" once; a re-polled item is not duplicated."""
+    shared = {
+        "type": "assistant/message",
+        "payload": {
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "x"}],
+            }
+        },
+    }
+    calls = {"n": 0}
+
+    def rpc(body: dict[str, Any]) -> dict[str, Any]:
+        if body.get("op") == "stream-open":
+            return {"body": {}}
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return {"body": {"value": shared}}  # renders "x"
+        if calls["n"] == 2:
+            return {"body": {"value": shared}}  # same object: must not re-render
+        return {"body": {}}  # empty: renders "(no turn yet)" once, then stops
+
+    client = FakeViewerClient(context=CONTEXT, share=SHARE, rpc=rpc)
+    register_viewer(client, "/probe-viewer-empty")
+    page = await gui.open("/probe-viewer-empty/share/s1")
+    labels = _label_texts(page)
+    assert labels.count("x") == 1
+
+    await _drive_poll_timers(page)
+    labels = _label_texts(page)
+    # Re-polled the identical item: still exactly one "x".
+    assert labels.count("x") == 1
+
+    await _drive_poll_timers(page)
+    labels = _label_texts(page)
+    assert labels.count("(no turn yet)") == 1
+
+    await _drive_poll_timers(page)
+    labels = _label_texts(page)
+    # rendered_empty is already true: nothing more is rendered.
+    assert labels.count("(no turn yet)") == 1
+
+
+async def test_share_page_dedup_fresh_equal_content_across_polls(gui: User) -> None:
+    """Re-polled equal content (fresh dict objects) renders once.
+
+    normalize_stream_value builds fresh dicts per poll, so object identity
+    (id()) cannot recognise re-delivered content; dedup must key on content.
+    This test fails on an id()-based dedup because each poll delivers a fresh,
+    equal-content dict object.
+    """
+    import copy
+
+    base = {
+        "type": "assistant/message",
+        "payload": {
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "fresh"}],
+            }
+        },
+    }
+    calls = {"n": 0}
+
+    def rpc(body: dict[str, Any]) -> dict[str, Any]:
+        if body.get("op") == "stream-open":
+            return {"body": {}}
+        calls["n"] += 1
+        # Each poll delivers a fresh, equal-content dict object (json round-trip),
+        # mirroring normalize_stream_value producing new dicts per poll.
+        return {"body": {"value": copy.deepcopy(base)}}
+
+    client = FakeViewerClient(context=CONTEXT, share=SHARE, rpc=rpc)
+    register_viewer(client, "/probe-viewer-dedup-fresh")
+    page = await gui.open("/probe-viewer-dedup-fresh/share/s1")
+    labels = _label_texts(page)
+    assert labels.count("fresh") == 1
+
+    await _drive_poll_timers(page)
+    labels = _label_texts(page)
+    # Fresh equal-content object on the second poll: must not double-render.
+    assert labels.count("fresh") == 1
+
+    await _drive_poll_timers(page)
+    labels = _label_texts(page)
+    assert labels.count("fresh") == 1
+
+
+async def test_render_stream_item_file_changed_malformed_counts(gui: User) -> None:
+    """file/changed with non-numeric added/removed falls back to 0, never raises."""
+    body = {
+        "values": [
+            {
+                "type": "file/changed",
+                "payload": {"path": "a.txt", "added": "lots", "removed": None},
+            }
+        ]
+    }
+    register_viewer(
+        FakeViewerClient(context=CONTEXT, share=SHARE, rpc={"body": body}),
+        "/probe-viewer-file-bad",
+    )
+    page = await gui.open("/probe-viewer-file-bad/share/s1")
+    labels = _label_texts(page)
+    assert "📝 a.txt (+0/-0)" in labels
