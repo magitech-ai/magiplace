@@ -459,7 +459,7 @@ def test_settings_round_trip() -> None:
     assert restored.text_font_size == 16
     assert restored.coding_tools is False
     assert restored.custom_presets == [["a", "b"]]
-    assert restored.default_model == "default-chat"  # None falls back
+    assert restored.default_model == ""  # None falls back to honest empty
     assert restored.subagent_max_concurrent == 4  # wrong type falls back
     empty = UiSettingsState.from_dict({"theme_mode": 7})
     assert empty.theme_mode == "dark"

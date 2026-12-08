@@ -295,3 +295,33 @@ async def test_settings_omits_fields_without_live_consumer(settings_gui: User) -
     assert "Shell timeout" not in labels
     # Live-consumed fields are still present.
     assert "Default permission preset" in labels
+
+
+async def test_settings_default_model_honest_empty() -> None:
+    """default_model defaults to honest empty, never the literal 'default-chat'."""
+    assert UiSettingsState().default_model == ""
+    assert "default-chat" not in UiSettingsState().as_dict().values()
+
+
+async def test_settings_preset_yaml_shows_host_resolved_config(
+    settings_gui: User,
+) -> None:
+    """View YAML Config shows the preset's actual host/catalog fields, not a synthetic expansion."""
+    await settings_gui.open("/settings-probe")
+    state = UiSettingsState()
+    with settings_gui:
+        modal = SettingsModal(
+            state,
+            agent_presets=[
+                {"id": "standard", "name": "Standard", "default": True, "models": 2},
+            ],
+        )
+        modal.set_section("presets")
+    yaml_text = "\n".join(_label_texts(modal.section_container))
+    assert "id: standard" in yaml_text
+    assert "default: true" in yaml_text
+    assert "models: 2" in yaml_text
+    # Synthetic residue must not appear.
+    assert "profile:" not in yaml_text
+    assert "permission:" not in yaml_text
+    assert "coding_tools:" not in yaml_text
