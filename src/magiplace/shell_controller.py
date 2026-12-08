@@ -1584,6 +1584,18 @@ class ShellController:
         self.settings.default_model = model
         self.settings.reasoning_effort = effort
 
+        async def _persist() -> None:
+            try:
+                await self.contract.invoke(
+                    self.principal,
+                    "settings.set",
+                    {"key": "ui.preferences", "value": self.settings.as_dict()},
+                )
+            except Exception:
+                return
+
+        _schedule(_persist)
+
     def select_preset(self, preset: str) -> None:
         """Bind the active session to a declarative host preset."""
         previous = self.state.agent_preset
@@ -1683,7 +1695,14 @@ class ShellController:
         self.apply_settings(replace(self.settings, work_details_mode=mode))
 
     def apply_settings(self, updated: UiSettingsState) -> None:
-        """Apply updated settings live to MthApp and persist via HostContract."""
+        """Apply updated settings live to MthApp and persist via HostContract.
+
+        Fields with a live host RPC (`default_permission`, `active_preset`) are
+        settled through that RPC with observable same-session effect; the rest
+        are applied to MthApp and persisted to ``ui.preferences`` only.
+        """
+        previous_permission = self.state.permission_preset
+        previous_preset = self.state.agent_preset
         self.settings = updated
         if updated.default_model != self.state.current_model:
             self.state.current_model = updated.default_model
@@ -1705,6 +1724,9 @@ class ShellController:
             coding_tools=updated.coding_tools,
         )
 
+        self._apply_default_permission(updated, previous_permission)
+        self._apply_active_preset(updated, previous_preset)
+
         async def _persist() -> None:
             try:
                 await self.contract.invoke(
@@ -1716,6 +1738,79 @@ class ShellController:
                 return
 
         _schedule(_persist)
+
+    def _apply_default_permission(
+        self, updated: UiSettingsState, previous_permission: str
+    ) -> None:
+        """Settle a default-permission change live through ``permission/set``."""
+        if updated.default_permission == previous_permission:
+            return
+        preset = updated.default_permission
+        previous = self.state.permission_preset
+        self.state.permission_preset = preset
+        self.app.composer.permission_preset = preset
+
+        async def _run() -> None:
+            try:
+                result = await self.contract.invoke(
+                    self.principal,
+                    "permission.set",
+                    {
+                        "sessionId": self.state.active_session_id or self.session_id,
+                        "preset": preset,
+                    },
+                )
+            except Exception as exc:
+                self.state.permission_preset = previous
+                self.app.composer.permission_preset = previous
+                ui.notify(f"Failed to set default permission: {exc}", type="negative")
+                return
+            value = (
+                str(result.get("currentValue", preset))
+                if isinstance(result, dict)
+                else preset
+            )
+            self.state.permission_preset = value
+            self.app.composer.permission_preset = value
+            self.app.composer._render_permission_menu()
+
+        _schedule(_run)
+
+    def _apply_active_preset(
+        self, updated: UiSettingsState, previous_preset: str
+    ) -> None:
+        """Settle an active-preset change live through ``agentPreset/select``."""
+        if updated.active_preset == previous_preset:
+            return
+        preset = updated.active_preset
+        previous = self.state.agent_preset
+        self.state.agent_preset = preset
+        self.app.composer.agent_preset = preset
+
+        async def _run() -> None:
+            try:
+                result = await self.contract.invoke(
+                    self.principal,
+                    "agentPreset.select",
+                    {
+                        "sessionId": self.state.active_session_id or self.session_id,
+                        "presetId": preset,
+                    },
+                )
+            except Exception as exc:
+                self.state.agent_preset = previous
+                self.app.composer.agent_preset = previous
+                ui.notify(f"Failed to select preset: {exc}", type="negative")
+                return
+            if isinstance(result, dict) and isinstance(result.get("preset"), str):
+                self.state.agent_preset = result["preset"]
+                self.app.composer.agent_preset = self.state.agent_preset
+            else:
+                self.state.agent_preset = previous
+                self.app.composer.agent_preset = previous
+                ui.notify("Invalid preset response", type="negative")
+
+        _schedule(_run)
 
     def open_settings(self) -> SettingsModal:
         """Open the DSH-parity Settings modal."""
