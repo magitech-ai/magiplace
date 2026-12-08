@@ -9,6 +9,7 @@ host with a reconnect ladder.
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -138,6 +139,35 @@ def _calls(transport: _HydrationTransport, method: str) -> list[dict[str, Any]]:
     return [params for name, params in transport.calls if name == method]
 
 
+async def _await_transport_calls(
+    transport: _HydrationTransport,
+    method: str,
+    count: int,
+    *,
+    deadline: float = 5.0,
+    label: str | None = None,
+) -> list[dict[str, Any]]:
+    """Wait until `method` has been called `count` times, then return the calls.
+
+    Replaces fixed sleeps that gate on async scheduled transport calls
+    (ShellController.update_goal routes via ``ui.timer``). The deadline bounds
+    the wait; on timeout it fails loudly showing the last state observed, so
+    the assertion's strength is unchanged.
+    """
+    stop = time.monotonic() + deadline
+    last: list[dict[str, Any]] = []
+    target = label or method
+    while time.monotonic() < stop:
+        last = _calls(transport, method)
+        if len(last) >= count:
+            return last
+        await asyncio.sleep(0.02)
+    raise AssertionError(
+        f"timed out after {deadline}s waiting for {target} to be called "
+        f"{count} time(s); last state: {last}"
+    )
+
+
 async def test_goal_routing(hydration_gui: User) -> None:
     """Goal changes route to the host goal service, not UI settings."""
     await hydration_gui.open("/hydration-probe")
@@ -156,8 +186,9 @@ async def test_goal_routing(hydration_gui: User) -> None:
         controller.update_goal(
             MthGoalState(objective="Ship it", active=True, paused=False)
         )
-    await asyncio.sleep(0.2)
-    applies = _calls(transport, "goal/apply")
+    applies = await _await_transport_calls(
+        transport, "goal/apply", 4, label="goal/apply"
+    )
     assert applies == [
         {"sessionId": "s-1", "objective": "Ship it"},
         {"sessionId": "s-1", "objective": "Ship it", "paused": True},
@@ -171,8 +202,10 @@ async def test_goal_routing(hydration_gui: User) -> None:
         controller.update_goal(
             MthGoalState(objective="Ship it", active=True, paused=False)
         )
-    await asyncio.sleep(0.15)
-    assert len(_calls(transport, "goal/apply")) == 5
+    applies = await _await_transport_calls(
+        transport, "goal/apply", 5, label="goal/apply"
+    )
+    assert len(applies) == 5
 
 
 async def test_startup_hydration(hydration_gui: User) -> None:
