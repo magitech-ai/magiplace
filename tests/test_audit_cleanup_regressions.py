@@ -10,7 +10,6 @@ import pytest
 from animas import Context
 
 from magiplace import __version__
-from magiplace.boot import BootPage
 from magiplace.cli import serve_web
 from magiplace.inline_views import EXPERIMENTAL_TOGGLES
 from magiplace.pages import _check_web_auth
@@ -64,13 +63,6 @@ def test_experimental_toggles_only_include_persisted_knobs() -> None:
     keys = [key for key, _title, _desc in EXPERIMENTAL_TOGGLES]
     assert keys == ["coding_tools"]
     assert isinstance(__version__, str) and bool(__version__)
-    page = BootPage()
-    page.set_total(2)
-    page.set_state("a", "active")
-    page.fail("boom")
-    assert page.total == 2 and page.failure == "boom"
-    page.dispose()
-    assert page.states == {}
 
 
 def test_serve_web_injects_magi_web_url(

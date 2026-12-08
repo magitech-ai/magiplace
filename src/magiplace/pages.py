@@ -1,4 +1,4 @@
-"""NiceGUI page tree: DSH-parity chat shell, WebAuth, Plugins, Liveshare, Viewer, and Boot."""
+"""NiceGUI page tree: DSH-parity chat shell, WebAuth, Plugins, Liveshare, and Viewer."""
 
 from __future__ import annotations
 
@@ -9,12 +9,10 @@ from typing import Any
 from fastapi import Request
 from fastapi.responses import RedirectResponse, Response
 from nicegui import ui
-from nicegui_ai.mth.brand import spark_mark_html
 from nicegui_ai.mth.icons import install_coolicons
 from nicegui_ai.mth.theme import setup_mth_theme
 
 from magiplace.auth import WEB_COOKIE_NAME, WebAuth
-from magiplace.boot import BootPage
 from magiplace.contract import HostContract, Principal
 from magiplace.events import EventProjector, SessionEventFeed, UiEvent
 from magiplace.inline_views import (
@@ -144,7 +142,6 @@ def register_pages(
     principal: Principal,
     marketplace: Marketplace | None = None,
     mcp_accounts: McpAccounts | None = None,
-    boot_page: BootPage | None = None,
     prefix: str = "",
     session_id: str = "web-session",
     projector: EventProjector | None = None,
@@ -418,36 +415,6 @@ def register_pages(
                             ui.label("(no turn yet)").classes(
                                 "text-xs mth-font-mono mth-ink-secondary"
                             )
-        return None
-
-    @ui.page(f"{root}/boot")
-    def _boot(request: Request) -> Response | None:
-        # Trusted-host allowlist applies when configured (no token auth here:
-        # this page only renders startup progress).
-        auth_response = _check_web_auth(request, None, f"{root}/boot", trusted_hosts)
-        if auth_response is not None:
-            return auth_response
-        setup_mth_theme()
-        page = boot_page or BootPage()
-        ratio = (len(page.states) / page.total) if page.total > 0 else 0.0
-        with ui.column().classes(
-            "w-full h-screen items-center justify-center mth-canvas p-6"
-        ):
-            with ui.card().classes(
-                "w-[400px] max-w-[92vw] mth-elevated rounded-[24px] p-6 gap-3 items-center text-center shadow-none"
-            ):
-                ui.html(spark_mark_html(size=36))
-                ui.label("Loading").classes("text-base font-semibold mth-ink-primary")
-                ui.linear_progress(value=ratio, show_value=False).props(
-                    "color=deep-orange"
-                ).classes("w-full rounded-full")
-                ui.label(f"{len(page.states)}/{page.total}").classes(
-                    "text-xs mth-font-mono mth-ink-secondary"
-                )
-                if page.failure is not None:
-                    ui.label(page.failure).classes(
-                        "text-xs mth-font-mono mth-ink-danger mth-recessed rounded-xl px-3 py-2 w-full"
-                    )
         return None
 
     @ui.page(f"{root}/pages/{{slug}}")
