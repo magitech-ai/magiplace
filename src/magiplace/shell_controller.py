@@ -455,7 +455,13 @@ class ShellController:
         return "no live agent" in str(exc).lower()
 
     async def _flush_pending_options(self, session_id: str) -> None:
-        """Apply buffered pre-prompt options once session.prompt materializes the agent."""
+        """Apply buffered pre-prompt options once session.prompt materializes the agent.
+
+        Flushes goal, teamwork, plan mode, and the buffered agent preset. The
+        preset is settled live through ``agentPreset/select`` (matching
+        select_preset's live-path payload exactly) so a preset chosen before the
+        first prompt is not silently dropped once the session materializes.
+        """
         pending = self._pending_options.pop(session_id, {})
         try:
             if "goal" in pending:
@@ -473,6 +479,12 @@ class ShellController:
                     self.principal,
                     "plan.set",
                     {"sessionId": session_id, "active": pending["plan_mode"]},
+                )
+            if "preset" in pending:
+                await self.contract.invoke(
+                    self.principal,
+                    "agentPreset.select",
+                    {"sessionId": session_id, "presetId": pending["preset"]},
                 )
         except Exception as exc:
             ui.notify(f"Failed to apply session option: {exc}", type="negative")

@@ -220,6 +220,37 @@ async def test_persisted_only_fields_trigger_no_field_rpc(settings_gui: User) ->
     assert any(params["key"] == "ui.preferences" for params in sets)
 
 
+async def test_fresh_session_preset_flushed_on_first_prompt(settings_gui: User) -> None:
+    """A preset chosen on a fresh session is settled live on first prompt.
+
+    select_preset on a fresh session buffers the preset instead of calling the
+    host (agentPreset/select raises "no live agent"). On the first successful
+    prompt, _flush_pending_options must invoke agentPreset/select with the
+    buffered preset. Counterfactual: on the un-fixed head the preset is never
+    flushed, so the first assertion below fails.
+    """
+    await settings_gui.open("/settings-probe")
+    transport = _SettingsTransport()
+    with settings_gui:
+        controller = _controller(transport)
+        session_id = controller.session_id
+        controller._fresh_sessions.add(session_id)  # pre-first-prompt fresh session
+        controller.select_preset("minimal")  # buffers, no host call yet
+        assert _calls(transport, "agentPreset/select") == []
+        assert controller.state.agent_preset == "minimal"
+        assert controller._pending_options[session_id]["preset"] == "minimal"
+
+        controller.send_prompt(
+            "hello"
+        )  # session.prompt succeeds -> materialize -> flush
+        await asyncio.sleep(0.3)
+
+    selects = _calls(transport, "agentPreset/select")
+    assert selects == [{"sessionId": session_id, "presetId": "minimal"}]
+    assert controller.state.agent_preset == "minimal"
+    assert controller.app.composer.agent_preset == "minimal"
+
+
 async def test_set_model_persist_failure_does_not_crash(settings_gui: User) -> None:
     """set_model still updates local state when settings.set fails."""
     await settings_gui.open("/settings-probe")
