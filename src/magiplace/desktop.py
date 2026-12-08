@@ -6,7 +6,6 @@ import contextlib
 import re
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -17,28 +16,12 @@ from magiplace import __version__
 from magiplace.auth import DesktopAuth, make_secret
 from magiplace.contract import HostContract, Principal
 from magiplace.events import EventProjector, SessionEventFeed
-from magiplace.host import DesktopHost
 from magiplace.liveshare_viewer import ViewerRelayClient
 from magiplace.marketplace import Marketplace
 from magiplace.mcp_accounts import McpContractAccounts
 from magiplace.pages import register_pages
 from magiplace.personalized_pages import personalized_pages_from_contract
 from magiplace.startup import DesktopStartup
-
-
-@dataclass(frozen=True)
-class KeyBinding:
-    """One Desktop accelerator."""
-
-    combo: str
-    action: str
-
-
-DEFAULT_KEYBINDINGS = (
-    KeyBinding("Ctrl+N", "new-conversation"),
-    KeyBinding("Ctrl+K", "search-conversations"),
-    KeyBinding("Ctrl+Shift+P", "command-palette"),
-)
 
 
 @dataclass(frozen=True)
@@ -170,7 +153,6 @@ class DesktopApplication:
         self.viewer_client = viewer_client
         self._secret = make_secret()
         self.auth = DesktopAuth(lambda: self._secret)
-        self.host = DesktopHost(contract, self.auth)
         self.updates = UpdateSchedule()
 
     @property
@@ -180,10 +162,6 @@ class DesktopApplication:
             height=self.startup.window_size[1],
             frameless=self.startup.frameless,
         )
-
-    @property
-    def keybindings(self) -> tuple[KeyBinding, ...]:
-        return DEFAULT_KEYBINDINGS
 
     def register(self, prefix: str = "") -> None:
         """Mount the shared page tree on the Desktop renderer."""
@@ -218,13 +196,3 @@ class DesktopApplication:
                     type="info",
                 )
         return result
-
-    def owned_directory(self, root: Path) -> Path:
-        """Create the Desktop-owned directory under a caller-supplied root."""
-        directory = root / ".magiplace-desktop"
-        directory.mkdir(parents=True, exist_ok=True)
-        return directory
-
-    def background_notice(self, title: str) -> dict[str, str]:
-        """Observer-only narration for a background Desktop task."""
-        return {"channel": "log", "text": f"{title}\n"}
