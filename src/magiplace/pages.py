@@ -199,30 +199,11 @@ def _render_stream_item(item: Any, container: ui.element) -> None:
             ui.label(f"? {str(payload.get('question', ''))}").classes(
                 "text-xs mth-font-mono mth-ink-warn p-2 rounded-xl w-full"
             )
-    elif kind == "file/changed":
-        with container:
-            ui.label(
-                f"📝 {str(payload.get('path', ''))} "
-                f"(+{_safe_int(payload.get('added', 0))}/-"
-                f"{_safe_int(payload.get('removed', 0))})"
-            ).classes("text-sm mth-ink-primary mth-recessed p-2.5 rounded-xl w-full")
     else:
         with container:
             ui.label(str(item)).classes(
                 "text-sm mth-ink-primary mth-recessed p-2.5 rounded-xl w-full"
             )
-
-
-def _safe_int(value: Any, default: int = 0) -> int:
-    """Coerce one value to int, falling back to *default* on anything malformed.
-
-    Used inside the poll callback so a bad ``file/changed`` payload cannot raise
-    out of the try/except in ``_poll_stream``.
-    """
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default
 
 
 def _item_hash(item: Any) -> str:

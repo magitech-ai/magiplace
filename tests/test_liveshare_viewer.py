@@ -589,17 +589,6 @@ async def test_render_stream_item_per_kind(gui: User) -> None:
             {"values": [{"type": "user/question", "payload": {"question": "ok?"}}]},
             ["? ok?"],
         ),
-        (
-            {
-                "values": [
-                    {
-                        "type": "file/changed",
-                        "payload": {"path": "a.txt", "added": 3, "removed": 1},
-                    }
-                ]
-            },
-            ["📝 a.txt (+3/-1)"],
-        ),
     ]
     for index, (body, expected) in enumerate(cases):
         prefix = f"/probe-viewer-kind-{index}"
@@ -774,8 +763,15 @@ async def test_share_page_dedup_fresh_equal_content_across_polls(gui: User) -> N
     assert labels.count("fresh") == 1
 
 
-async def test_render_stream_item_file_changed_malformed_counts(gui: User) -> None:
-    """file/changed with non-numeric added/removed falls back to 0, never raises."""
+async def test_render_stream_item_unknown_kind_fallback_does_not_crash(
+    gui: User,
+) -> None:
+    """A file/changed-shaped dict (unknown kind) renders via scalar fallback, never crashes.
+
+    file/changed has no live magimoire emitter (host emits workspace/changes), so
+    it now falls through to str(item). A malformed payload must not raise inside
+    the poll callback.
+    """
     body = {
         "values": [
             {
@@ -786,8 +782,11 @@ async def test_render_stream_item_file_changed_malformed_counts(gui: User) -> No
     }
     register_viewer(
         FakeViewerClient(context=CONTEXT, share=SHARE, rpc={"body": body}),
-        "/probe-viewer-file-bad",
+        "/probe-viewer-unknown-kind",
     )
-    page = await gui.open("/probe-viewer-file-bad/share/s1")
+    page = await gui.open("/probe-viewer-unknown-kind/share/s1")
     labels = _label_texts(page)
-    assert "📝 a.txt (+0/-0)" in labels
+    assert (
+        "{'type': 'file/changed', 'payload': {'path': 'a.txt', 'added': 'lots', 'removed': None}}"
+        in labels
+    )
