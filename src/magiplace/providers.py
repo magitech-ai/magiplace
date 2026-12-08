@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from magimoire.llm.conduit.component import apply as _apply_pi_ai
+from magimoire.llm.conduit.component import apply as _apply_llm_conduit
 from magirunes.credentials_local.component import apply as _apply_credentials_local
 from magirunes.oidc_account.component import apply as _apply_oidc_account
 from magirunes.providers.kilo.component import apply as _apply_kilo
@@ -87,7 +87,7 @@ def _merge_conduit_providers(
     return merged
 
 
-def _apply_pi_ai_profiles(
+def _apply_llm_conduit_profiles(
     ctx: Any, loader: Any, pi_profiles: Mapping[str, Mapping[str, str]]
 ) -> None:
     """Reconcile configured providers onto ``llm-conduit`` before or after flush."""
@@ -131,12 +131,12 @@ def _apply_pi_ai_profiles(
                         }
                     )
                 else:
-                    ctx.use(_apply_pi_ai, {"providers": dict(pi_profiles)})
+                    ctx.use(_apply_llm_conduit, {"providers": dict(pi_profiles)})
 
             ctx._schedule_task(_reconcile_after_flush())
             return
 
-    ctx.use(_apply_pi_ai, {"providers": dict(pi_profiles)})
+    ctx.use(_apply_llm_conduit, {"providers": dict(pi_profiles)})
 
 
 def mount_configured_providers(ctx: Any) -> list[str]:
@@ -156,7 +156,7 @@ def mount_configured_providers(ctx: Any) -> list[str]:
             pi_profiles[name] = {"apiKeyEnv": env_var}
 
     loader = ctx.get("loader", None, strict=False) if hasattr(ctx, "get") else None
-    _apply_pi_ai_profiles(ctx, loader, pi_profiles)
+    _apply_llm_conduit_profiles(ctx, loader, pi_profiles)
     mounted.extend(name for name in ANONYMOUS_PROVIDERS)
     mounted.extend(name for name in KEYED_PROVIDERS if os.getenv(KEYED_PROVIDERS[name]))
     for name, binary in CLI_PROVIDERS.items():
