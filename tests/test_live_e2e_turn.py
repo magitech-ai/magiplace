@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 from shutil import rmtree
@@ -54,6 +55,31 @@ async def live_gui() -> AsyncIterator[User]:
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
             yield User(client)
+
+
+async def wait_for(
+    condition,
+    *,
+    deadline: float = 5.0,
+    poll: float = 0.1,
+    msg: str = "",
+) -> None:
+    """Bounded poll for *condition*; assert (showing last state) on timeout.
+
+    Replaces fixed `asyncio.sleep(...); assert <state>` pairs so scheduled
+    controller coroutines (host echo / drawer refresh / session switch) are
+    waited on deterministically instead of hoping 50 ms is enough under CI load.
+    Assertion strength is unchanged; if the condition never becomes truthy the
+    test fails with *msg* and the last observed value.
+    """
+    end = time.monotonic() + deadline
+    last = None
+    while time.monotonic() < end:
+        await asyncio.sleep(poll)
+        last = condition()
+        if last:
+            return
+    assert last, msg or f"condition not met within {deadline}s; last={last!r}"
 
 
 def test_default_contract_boots_persistent_storage_and_profile_services(
@@ -199,12 +225,16 @@ async def test_live_e2e_turn_with_magimoire_buffers_options_and_projects_events(
         ctrl.select_preset("minimal")
         ctrl.toggle_plan_mode(True)
         ctrl.set_teamwork(True)
-        await asyncio.sleep(0.2)
-        assert ctrl.state.agent_preset == "minimal"
-        assert ctrl.state.plan_mode is True
-        assert ctrl.app.composer.plan_mode is True
-        assert ctrl.app.composer.teamwork_enabled is True
-        assert "web-session" in ctrl._fresh_sessions
+        await wait_for(
+            lambda: (
+                ctrl.state.agent_preset == "minimal"
+                and ctrl.state.plan_mode is True
+                and ctrl.app.composer.plan_mode is True
+                and ctrl.app.composer.teamwork_enabled is True
+                and "web-session" in ctrl._fresh_sessions
+            ),
+            msg="buffered goal/preset/plan/teamwork not applied to fresh session",
+        )
 
         # Second toggle hits the fast fresh-session buffer directly without error RPCs.
         ctrl.update_goal(MthGoalState(objective="Ship live E2E v2", active=True))
@@ -278,7 +308,10 @@ async def test_live_e2e_turn_with_magimoire_buffers_options_and_projects_events(
             probe_path.write_text("e2e diff probe content\n", encoding="utf-8")
             ctrl.state.workspace_root = str(Path.cwd())
             ctrl.refresh_changes()
-            await asyncio.sleep(0.15)
+            await wait_for(
+                lambda: len(ctrl.app.inspector_drawer.changes_panel.changes) == 1,
+                msg="workspace.refresh_changes did not surface the probe file",
+            )
             changes = ctrl.app.inspector_drawer.changes_panel.changes
             assert len(changes) == 1
             assert changes[0].file_path == probe_name
@@ -291,32 +324,53 @@ async def test_live_e2e_turn_with_magimoire_buffers_options_and_projects_events(
 
         # Fork via MthApp adopts the host child session ID rather than keeping local placeholder.
         ctrl.app._handle_fork_session(new_sid)
-        await asyncio.sleep(0.2)
+        await wait_for(
+            lambda: ctrl.session_id != new_sid,
+            msg="fork did not adopt host child session id",
+        )
         assert ctrl.session_id != new_sid
         assert feed.session_id == ctrl.session_id
         forked_id = ctrl.session_id
 
         # Pin / unpin / rename / archive / unarchive / close refresh drawer cleanly.
         ctrl.app._handle_pin_session(forked_id)
-        await asyncio.sleep(0.1)
+        await wait_for(
+            lambda: ctrl.state.get_session(forked_id).pinned is True,  # type: ignore[union-attr]
+            msg="pin session did not apply",
+        )
         assert ctrl.state.get_session(forked_id).pinned is True  # type: ignore[union-attr]
         ctrl.app._handle_pin_session(forked_id)
-        await asyncio.sleep(0.1)
+        await wait_for(
+            lambda: ctrl.state.get_session(forked_id).pinned is False,  # type: ignore[union-attr]
+            msg="unpin session did not apply",
+        )
         assert ctrl.state.get_session(forked_id).pinned is False  # type: ignore[union-attr]
 
         ctrl.app._handle_rename_session(forked_id, "Renamed Fork")
-        await asyncio.sleep(0.1)
+        await wait_for(
+            lambda: ctrl.state.get_session(forked_id).title == "Renamed Fork",  # type: ignore[union-attr]
+            msg="rename session did not apply",
+        )
         assert ctrl.state.get_session(forked_id).title == "Renamed Fork"  # type: ignore[union-attr]
 
         ctrl.app._handle_archive_session(forked_id)
-        await asyncio.sleep(0.1)
+        await wait_for(
+            lambda: ctrl.state.get_session(forked_id).archived is True,  # type: ignore[union-attr]
+            msg="archive session did not apply",
+        )
         assert ctrl.state.get_session(forked_id).archived is True  # type: ignore[union-attr]
         ctrl.app._handle_archive_session(forked_id)
-        await asyncio.sleep(0.1)
+        await wait_for(
+            lambda: ctrl.state.get_session(forked_id).archived is False,  # type: ignore[union-attr]
+            msg="unarchive session did not apply",
+        )
         assert ctrl.state.get_session(forked_id).archived is False  # type: ignore[union-attr]
 
         ctrl.close_session(forked_id)
-        await asyncio.sleep(0.1)
+        await wait_for(
+            lambda: ctrl.state.get_session(forked_id) is None,
+            msg="close session did not remove session",
+        )
         assert ctrl.state.get_session(forked_id) is None
 
         await contract.invoke(principal, "session.close", {"sessionId": new_sid})
@@ -392,18 +446,27 @@ async def test_controller_edge_branches_for_plan_fork_flush_and_events(
 
         # plan.set success + non-dict response branch
         ctrl.toggle_plan_mode(False)
-        await asyncio.sleep(0.05)
+        await wait_for(
+            lambda: ctrl.state.plan_mode is True,
+            msg="plan_mode did not echo back from host",
+        )
         assert ctrl.state.plan_mode is True  # echoed from host
 
         transport.plan_response = "non-dict"
         ctrl.toggle_plan_mode(False)
-        await asyncio.sleep(0.05)
+        await wait_for(
+            lambda: ctrl.state.plan_mode is False,
+            msg="non-dict plan response did not flip plan_mode off",
+        )
         assert ctrl.state.plan_mode is False
 
         # plan.set real failure reverts state
         transport.fail_on.add("plan/set")
         ctrl.toggle_plan_mode(True)
-        await asyncio.sleep(0.05)
+        await wait_for(
+            lambda: ctrl.state.plan_mode is False,
+            msg="plan.set failure did not revert plan_mode",
+        )
         assert ctrl.state.plan_mode is False
 
         # flush failure notifies cleanly without raising
@@ -418,20 +481,29 @@ async def test_controller_edge_branches_for_plan_fork_flush_and_events(
         transport.fail_on.add("session/fork")
         before = len(ctrl.state.sessions)
         ctrl.app._handle_fork_session("s-edge")
-        await asyncio.sleep(0.05)
+        await wait_for(
+            lambda: len(ctrl.state.sessions) == before,
+            msg="fork failure did not leave session list unchanged",
+        )
         assert len(ctrl.state.sessions) == before
         assert ctrl.state.active_session_id == "s-edge"
 
         # direct fork returning non-existent child payload branch
         transport.fail_on.discard("session/fork")
         ctrl.fork_session("s-edge")
-        await asyncio.sleep(0.05)
+        await wait_for(
+            lambda: ctrl.session_id == "fork-child-1",
+            msg="fork did not switch to child session id",
+        )
         assert ctrl.session_id == "fork-child-1"
         assert feed.session_id == "fork-child-1"
 
         # direct fork returning existing session id & controller without event_feed branch
         ctrl.fork_session("s-edge")
-        await asyncio.sleep(0.05)
+        await wait_for(
+            lambda: ctrl.session_id == "fork-child-1",
+            msg="second fork did not switch to child session id",
+        )
         ctrl_no_feed = ShellController(
             contract,
             principal,
@@ -439,15 +511,24 @@ async def test_controller_edge_branches_for_plan_fork_flush_and_events(
             projector=EventProjector(),
         )
         ctrl_no_feed.fork_session("s-nf")
-        await asyncio.sleep(0.05)
+        await wait_for(
+            lambda: ctrl_no_feed.session_id == "fork-child-1",
+            msg="feed-less fork did not switch to child session id",
+        )
         assert ctrl_no_feed.session_id == "fork-child-1"
 
         # closing active session picks remaining session
         ctrl.close_session("fork-child-1")
-        await asyncio.sleep(0.05)
+        await wait_for(
+            lambda: ctrl.session_id == "s-edge",
+            msg="close active session did not pick remaining session",
+        )
         assert ctrl.session_id == "s-edge"
 
         # closing the final session resets session_id to ""
         ctrl.close_session("s-edge")
-        await asyncio.sleep(0.05)
+        await wait_for(
+            lambda: ctrl.session_id == "",
+            msg="close final session did not reset session_id",
+        )
         assert ctrl.session_id == ""

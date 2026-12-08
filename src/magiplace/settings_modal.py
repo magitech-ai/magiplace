@@ -20,7 +20,6 @@ PERMISSION_PRESETS = ("auto", "workspace-write", "read-only", "danger-full-acces
 WORK_DETAILS_MODES = ("compact", "standard", "detailed", "verbose")
 BUSY_SEND_MODES = ("queue", "steer")
 PERFORMANCE_MODES = ("detailed", "compact")
-LANGUAGES = ("English", "Auto")
 
 
 def _version_banner() -> str:
@@ -42,25 +41,6 @@ SERVICE_SECTIONS: tuple[tuple[str, str, str], ...] = (
     ("web-search", "Web Search", "search"),
     ("session-log", "Session Log", "description"),
 )
-SERVICE_LIMIT_FIELDS: dict[str, tuple[str, str, int, int, int, str]] = {
-    "shell": ("shell_timeout_ms", "Shell timeout (seconds)", 10000, 600000, 10000, "s"),
-    "agent-loop": (
-        "agent_loop_parallel_cap",
-        "Agent loop parallel cap",
-        1,
-        16,
-        1,
-        "",
-    ),
-    "subagents": (
-        "subagent_max_concurrent",
-        "Subagent max concurrent",
-        1,
-        16,
-        1,
-        "",
-    ),
-}
 
 
 @dataclass
@@ -80,8 +60,11 @@ class UiSettingsState:
     active_preset: str = "standard"
     default_model: str = "default-chat"
     reasoning_effort: str = "medium"
+    # Persisted preference only: no live host consumer exposed this release.
     subagent_max_concurrent: int = 4
+    # Persisted preference only: no live host consumer exposed this release.
     shell_timeout_ms: int = 120000
+    # Persisted preference only: no live host consumer exposed this release.
     agent_loop_parallel_cap: int = 4
     config_path: str = "~/.magimoire/settings.json"
     custom_presets: list[list[str]] = field(default_factory=list)
@@ -314,12 +297,6 @@ class SettingsModal(ui.dialog):
                                 )
 
         # Hairline General Preference Rows
-        self._select_row(
-            "Language",
-            list(LANGUAGES),
-            self.settings.language,
-            lambda v: self._set_field("language", v),
-        )
         self._font_row(
             "Text font size",
             self.settings.text_font_size,
@@ -567,16 +544,11 @@ class SettingsModal(ui.dialog):
         ui.label(labels.get(section, section)).classes(
             "text-sm font-semibold mth-ink-primary pb-2"
         )
-        if section in SERVICE_LIMIT_FIELDS:
-            field, label, minimum, maximum, step, unit = SERVICE_LIMIT_FIELDS[section]
-            current = int(getattr(self.settings, field))
-            divisor = 1000 if unit == "s" else 1
-            self._font_row(
-                label,
-                current // divisor,
-                lambda d: self._adjust_font(field, d * step, minimum, maximum),
-                unit=unit,
-            )
+        if section in ("shell", "agent-loop", "subagents"):
+            ui.label(
+                "No live settings are exposed by the host for this service in "
+                "this release; values shown here are persisted preferences only."
+            ).classes("text-[11px] mth-ink-muted")
             return
         if section == "web-search":
             ui.label(
@@ -637,27 +609,10 @@ class SettingsModal(ui.dialog):
                         "text-[11px] mth-ink-secondary"
                     )
 
-        ui.label("Runtime Limits").classes(
-            "text-xs font-semibold mth-ink-primary pt-2 border-t mth-border-seam w-full"
-        )
-        self._font_row(
-            "Subagent max concurrent",
-            self.settings.subagent_max_concurrent,
-            lambda d: self._adjust_font("subagent_max_concurrent", d, 1, 16),
-            unit="",
-        )
-        self._font_row(
-            "Agent loop parallel cap",
-            self.settings.agent_loop_parallel_cap,
-            lambda d: self._adjust_font("agent_loop_parallel_cap", d, 1, 16),
-            unit="",
-        )
-        self._font_row(
-            "Shell timeout (seconds)",
-            self.settings.shell_timeout_ms // 1000,
-            lambda d: self._adjust_shell_timeout(d * 10000),
-            unit="s",
-        )
+        ui.label(
+            "Runtime Limits are owned by the host services and are not "
+            "exposed through a live RPC in this release."
+        ).classes("text-[11px] mth-ink-muted pt-2 border-t mth-border-seam w-full")
 
     def _set_plugin_query(self, value: str) -> None:
         self.plugin_query = value
