@@ -211,6 +211,15 @@ def serve_desktop(
     caller = principal or Principal("owner", "desktop")
     components = marketplace
     feed = SessionEventFeed(host_contract, caller, "desktop-session", EventProjector())
+    relay_url = (os.getenv("MAGI_LIVESHARE_RELAY_URL") or "").strip()
+    viewer_client = (
+        HttpViewerRelayClient(
+            relay_url,
+            viewer_token=(os.getenv("MAGI_LIVESHARE_VIEWER_TOKEN") or "").strip(),
+        )
+        if relay_url
+        else None
+    )
     app = DesktopApplication(
         startup,
         host_contract,
@@ -218,6 +227,7 @@ def serve_desktop(
         components,
         projector=feed.projector,
         event_feed=feed,
+        viewer_client=viewer_client,
     )
     app.register()
     (run or ui.run)(
