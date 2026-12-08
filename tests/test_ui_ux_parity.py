@@ -16,7 +16,7 @@ from magiplace.contract import HostContract, InProcessTransport, Principal
 from magiplace.events import EventProjector, SessionEventFeed
 from magiplace.pages import register_pages
 from magiplace.settings_modal import SettingsModal, UiSettingsState
-from magiplace.shell_controller import ShellController
+from magiplace.shell_controller import WELCOME_MESSAGE, ShellController
 from magiplace.shortcuts_modal import (
     ShortcutsModal,
     ShortcutsRegistry,
@@ -399,6 +399,27 @@ async def test_shell_controller_error_and_fallback_branches(gui: User) -> None:
         ctrl_err.kill_job("j1")
         ctrl_err.apply_settings(UiSettingsState())
     await asyncio.sleep(0.15)
+
+
+async def test_new_session_shows_welcome_pre_prompt(gui: User) -> None:
+    """Creating a fresh session seeds the timeline with a welcome pre-prompt."""
+    await gui.open("/parity-ui")
+    transport = _ParityTransport()
+    with gui:
+        ctrl = ShellController(
+            HostContract(transport),
+            Principal("owner", "welcome"),
+            session_id="s-welcome",
+            projector=EventProjector(),
+        )
+        before = len(ctrl.state.sessions)
+        ctrl.new_session("default")
+        assert len(ctrl.state.sessions) == before + 1
+        session = ctrl.state.get_active_session()
+        assert session is not None
+        assert len(session.turns) == 1
+        assert session.turns[-1].assistant_text == WELCOME_MESSAGE
+        assert ctrl.session_id in ctrl._fresh_sessions
 
 
 async def test_plugins_page_filtering_and_refresh(gui: User) -> None:
