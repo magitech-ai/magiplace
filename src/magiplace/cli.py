@@ -30,7 +30,7 @@ from magiplace.startup import (
     parse_desktop_args,
     parse_web_args,
 )
-from magiplace.web_app import WebApp, WebEntryUrl
+from magiplace.web_app import EntryProvider, WebApp, WebEntryUrl
 
 RunFn = Callable[..., None]
 
@@ -115,13 +115,14 @@ def serve_web(
     marketplace: Marketplace | None = None,
     run: RunFn | None = None,
     out: Any = None,
+    entry_providers: Sequence[EntryProvider] = (),
 ) -> WebStartup:
     """Parse, announce and serve the Web GUI."""
     load_host_env()
     args = list(sys.argv[1:] if argv is None else argv)
     startup = parse_web_args(args)
     effective_profile = startup.profile or "web"
-    web_app = WebApp(startup)
+    web_app = WebApp(startup, entry_providers=entry_providers)
     for env_key, env_val in web_app.shell_variables().items():
         os.environ[env_key] = env_val
     host_contract = contract or default_contract(effective_profile)

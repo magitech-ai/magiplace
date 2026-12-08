@@ -247,7 +247,9 @@ def register_pages(
 
     @ui.page(f"{root}/plugins")
     def _plugins(request: Request) -> Response | None:
-        auth_response = _check_web_auth(request, web_auth, f"{root}/plugins")
+        auth_response = _check_web_auth(
+            request, web_auth, f"{root}/plugins", trusted_hosts
+        )
         if auth_response is not None:
             return auth_response
         setup_mth_theme()
@@ -306,7 +308,14 @@ def register_pages(
         return None
 
     @ui.page(f"{root}/share/{{share_id}}")
-    async def _share(share_id: str) -> None:
+    async def _share(share_id: str, request: Request) -> Response | None:
+        # Public viewer route: no token auth (the share id is the capability),
+        # but the trusted-host allowlist still applies when configured.
+        auth_response = _check_web_auth(
+            request, None, f"{root}/share/{share_id}", trusted_hosts
+        )
+        if auth_response is not None:
+            return auth_response
         setup_mth_theme()
         with ui.column().classes("w-full h-screen overflow-hidden mth-canvas gap-0"):
             _page_header("Shared Session", "share", root)
@@ -405,7 +414,12 @@ def register_pages(
                             )
 
     @ui.page(f"{root}/boot")
-    def _boot() -> None:
+    def _boot(request: Request) -> Response | None:
+        # Trusted-host allowlist applies when configured (no token auth here:
+        # this page only renders startup progress).
+        auth_response = _check_web_auth(request, None, f"{root}/boot", trusted_hosts)
+        if auth_response is not None:
+            return auth_response
         setup_mth_theme()
         page = boot_page or BootPage()
         ratio = (len(page.states) / page.total) if page.total > 0 else 0.0
@@ -430,7 +444,9 @@ def register_pages(
 
     @ui.page(f"{root}/pages/{{slug}}")
     async def _personalized_page(slug: str, request: Request) -> Response | None:
-        auth_response = _check_web_auth(request, web_auth, f"{root}/pages/{slug}")
+        auth_response = _check_web_auth(
+            request, web_auth, f"{root}/pages/{slug}", trusted_hosts
+        )
         if auth_response is not None:
             return auth_response
         setup_mth_theme()

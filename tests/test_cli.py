@@ -11,6 +11,7 @@ from magimoire.profiles.launcher import PROFILE_FILE
 
 from magiplace import cli
 from magiplace.contract import HostContract, InProcessTransport, Principal
+from magiplace.web_app import WebEntryUrl
 from tests.fakes import InMemoryMarketplace
 
 
@@ -113,6 +114,25 @@ def test_serve_web(
         out=io.StringIO(),
     )
     assert "plain HTTP" in capsys.readouterr().err
+
+
+def test_serve_web_forwards_entry_providers() -> None:
+    """serve_web passes entry_providers into WebApp; their URLs are announced."""
+
+    def _provider(base: str, entries: list[WebEntryUrl]) -> None:
+        entries.append(WebEntryUrl("extra", f"{base}extra/", False))
+
+    stream = io.StringIO()
+    cli.serve_web(
+        ["--no-open"],
+        contract=HostContract(_Transport()),
+        principal=Principal("owner", "probe-web"),
+        marketplace=InMemoryMarketplace(),
+        run=lambda **kwargs: None,
+        out=stream,
+        entry_providers=[_provider],
+    )
+    assert "extra: http://127.0.0.1:8080/extra/" in stream.getvalue()
 
 
 def test_serve_desktop(monkeypatch: pytest.MonkeyPatch) -> None:
