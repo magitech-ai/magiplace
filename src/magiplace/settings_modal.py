@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
+import yaml  # type: ignore[import-untyped]
 from nicegui import ui
 from nicegui_ai.mth.state import MthModelOption
 
@@ -58,7 +59,7 @@ class UiSettingsState:
     performance_mode: str = "detailed"
     coding_tools: bool = True
     active_preset: str = "standard"
-    default_model: str = "default-chat"
+    default_model: str = ""
     reasoning_effort: str = "medium"
     # Persisted preference only: no live host consumer exposed this release.
     subagent_max_concurrent: int = 4
@@ -66,7 +67,6 @@ class UiSettingsState:
     shell_timeout_ms: int = 120000
     # Persisted preference only: no live host consumer exposed this release.
     agent_loop_parallel_cap: int = 4
-    config_path: str = "~/.magimoire/settings.json"
     custom_presets: list[list[str]] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
@@ -227,25 +227,6 @@ class SettingsModal(ui.dialog):
                 self._render_service_section(self.active_section)
 
     def _render_general(self) -> None:
-        # Configuration file bar
-        with ui.row().classes(
-            "w-full items-center justify-between py-2.5 border-b mth-border-seam"
-        ):
-            with ui.column().classes("gap-0"):
-                ui.label("Configuration file").classes(
-                    "text-xs font-semibold mth-ink-primary"
-                )
-                ui.label(self.settings.config_path).classes(
-                    "text-[11px] mth-font-mono mth-ink-muted"
-                )
-            ui.button(
-                "Open configuration file",
-                icon="description",
-                on_click=self._open_config_viewer,
-            ).props("dense flat no-caps size=sm").classes(
-                "mth-btn-neutral px-3 py-1 text-xs"
-            )
-
         # 3 Visual Appearance Cards (Light, Dark, System)
         with ui.column().classes("w-full py-3 border-b mth-border-seam gap-2"):
             ui.label("Appearance").classes("text-xs font-semibold mth-ink-primary")
@@ -459,22 +440,28 @@ class SettingsModal(ui.dialog):
                     ).classes("text-[11px] mth-ink-secondary")
 
     def _render_presets(self) -> None:
-        all_presets: list[tuple[str, str, str]] = [
-            (
-                str(row["id"]),
-                str(row.get("name") or row["id"]),
-                str(row.get("description", "")),
-            )
-            for row in self.agent_presets
-            if isinstance(row, dict) and row.get("id")
-        ] + [(p[0], p[1], p[2]) for p in self.settings.custom_presets if len(p) >= 3]
+        all_presets: list[dict[str, Any]] = [
+            row for row in self.agent_presets if isinstance(row, dict) and row.get("id")
+        ]
+        all_presets.extend(
+            {
+                "id": str(p[0]),
+                "name": str(p[1]),
+                "description": str(p[2]),
+            }
+            for p in self.settings.custom_presets
+            if len(p) >= 3
+        )
         if not all_presets:
             ui.label("No host agent presets configured.").classes(
                 "text-xs mth-ink-muted py-2"
             )
         else:
             with ui.row().classes("w-full grid grid-cols-2 gap-3"):
-                for preset_id, preset_name, desc in all_presets:
+                for preset in all_presets:
+                    preset_id = str(preset.get("id", ""))
+                    preset_name = str(preset.get("name") or preset_id)
+                    desc = str(preset.get("description", ""))
                     is_active = self.settings.active_preset == preset_id
                     with (
                         ui.card()
@@ -500,11 +487,13 @@ class SettingsModal(ui.dialog):
                         with ui.expansion("View YAML Config", icon="code").classes(
                             "w-full text-[11px] mth-ink-muted mt-1"
                         ):
-                            ui.label(
-                                f"profile: {preset_id}\n"
-                                f"permission: {self.settings.default_permission}\n"
-                                f"coding_tools: {str(self.settings.coding_tools).lower()}"
-                            ).classes(
+                            resolved = (
+                                yaml.safe_dump(
+                                    preset, default_flow_style=False, sort_keys=False
+                                ).strip()
+                                or "(no resolved config from host)"
+                            )
+                            ui.label(resolved).classes(
                                 "mth-font-mono text-[11px] mth-ink-primary mth-canvas p-2 rounded-lg whitespace-pre"
                             )
 
@@ -565,9 +554,6 @@ class SettingsModal(ui.dialog):
         ui.label(
             "Export a session from the composer when you need a local copy."
         ).classes("text-[11px] mth-ink-muted")
-        ui.button("View configuration file", on_click=self._open_config_viewer).props(
-            "dense flat no-caps size=sm"
-        ).classes("mth-btn-neutral px-3 text-xs")
 
     def _render_builtin_plugins(self) -> None:
         with ui.row().classes(
@@ -629,9 +615,6 @@ class SettingsModal(ui.dialog):
             ),
         ):
             with ui.row().classes("w-full items-center justify-between"):
-                ui.label(self.settings.config_path).classes(
-                    "mth-font-mono text-xs font-semibold mth-ink-primary"
-                )
                 ui.button(icon="close", on_click=cfg_dlg.close).props(
                     "dense flat round size=xs"
                 ).classes("mth-ink-muted")

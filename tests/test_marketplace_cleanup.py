@@ -80,7 +80,6 @@ def test_version_banner_paths_and_permission_presets() -> None:
 
     assert "danger-full-access" in PERMISSION_PRESETS
     assert "full-access" not in PERMISSION_PRESETS
-    assert UiSettingsState().config_path == "~/.magimoire/settings.json"
 
 
 def test_magirunes_index_components_and_malformed_entries(
