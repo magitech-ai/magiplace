@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import Request
 from fastapi.responses import RedirectResponse, Response
 from nicegui import ui
+from nicegui.elements.timer import Timer
 from nicegui_ai.mth.icons import install_coolicons
 from nicegui_ai.mth.theme import setup_mth_theme
 
@@ -134,6 +135,81 @@ class ShellEventView:
     def _text(event: UiEvent) -> str:
         payload = json.dumps(event.payload, sort_keys=True, default=str)
         return f"{event.kind}#{event.raw['seq']}:{payload}"
+
+
+def _render_stream_item(item: Any, container: ui.element) -> None:
+    """Render one stream event value as structured content (not a str() dump).
+
+    Each item is a viewer stream event with a ``type`` and ``payload`` (the
+    AG-UI-style projection the owner emits). Unknown or scalar items fall back
+    to their string form.
+    """
+    if not isinstance(item, dict):
+        with container:
+            ui.label(str(item)).classes(
+                "text-sm mth-ink-primary mth-recessed p-2.5 rounded-xl w-full"
+            )
+        return
+    kind = str(item.get("type", ""))
+    payload = item.get("payload", {})
+    if not isinstance(payload, dict):
+        payload = {}
+
+    if kind == "assistant/message":
+        message = payload.get("message")
+        if isinstance(message, dict):
+            blocks = message.get("content", [])
+            if isinstance(blocks, list):
+                for block in blocks:
+                    if not isinstance(block, dict):
+                        continue
+                    if block.get("type") in ("text", "reasoning"):
+                        with container:
+                            ui.label(str(block.get("text", ""))).classes(
+                                "text-sm mth-ink-primary mth-recessed p-2.5 rounded-xl w-full"
+                            )
+    elif kind == "tool/call":
+        with container:
+            ui.label(f"🔧 {str(payload.get('name', 'tool'))}").classes(
+                "text-xs mth-font-mono mth-ink-secondary p-2 rounded-xl w-full"
+            )
+            ui.label(f"call {str(payload.get('callId', ''))}").classes(
+                "text-[10px] mth-ink-muted p-1 rounded-xl w-full"
+            )
+    elif kind == "tool/result":
+        with container:
+            ui.label(f"✓ {str(payload.get('callId', ''))}").classes(
+                "text-xs mth-font-mono mth-ink-secondary p-2 rounded-xl w-full"
+            )
+            content = payload.get("content", "")
+            if content:
+                ui.label(str(content)).classes(
+                    "text-sm mth-ink-primary mth-recessed p-2.5 rounded-xl w-full"
+                )
+    elif kind == "turn/end":
+        with container:
+            ui.label("turn ended").classes("text-xs mth-font-mono mth-ink-secondary")
+    elif kind == "approval/asked":
+        with container:
+            ui.label(f"approval: {str(payload.get('toolName', 'tool'))}").classes(
+                "text-xs mth-font-mono mth-ink-warn p-2 rounded-xl w-full"
+            )
+    elif kind == "user/question":
+        with container:
+            ui.label(f"? {str(payload.get('question', ''))}").classes(
+                "text-xs mth-font-mono mth-ink-warn p-2 rounded-xl w-full"
+            )
+    elif kind == "file/changed":
+        with container:
+            ui.label(
+                f"📝 {str(payload.get('path', ''))} "
+                f"(+{int(payload.get('added', 0))}/-{int(payload.get('removed', 0))})"
+            ).classes("text-sm mth-ink-primary mth-recessed p-2.5 rounded-xl w-full")
+    else:
+        with container:
+            ui.label(str(item)).classes(
+                "text-sm mth-ink-primary mth-recessed p-2.5 rounded-xl w-full"
+            )
 
 
 def register_pages(
@@ -382,39 +458,81 @@ def register_pages(
                             "session/events",
                             {"sessionId": sessions[0] if sessions else share_id},
                         )
-                        value = await model.poll_stream(share_id)
                     except Exception as exc:
                         with feed:
                             ui.label(f"Stream unavailable: {exc}").classes(
                                 "text-xs mth-ink-danger"
                             )
                         return None
-                    with feed:
-                        if value.get("end"):
-                            ui.label("(stream ended)").classes(
-                                "text-xs mth-font-mono mth-ink-secondary"
-                            )
-                        elif value.get("pending"):
-                            ui.label("(waiting for the next turn…)").classes(
-                                "text-xs mth-font-mono mth-ink-secondary"
-                            )
-                        elif value.get("failure"):
-                            ui.label(
-                                f"Stream failed: {value['failure']['code']}"
-                            ).classes("text-xs mth-font-mono mth-ink-danger")
-                        elif "values" in value:
-                            for item in value["values"]:
-                                ui.label(str(item)).classes(
-                                    "text-sm mth-ink-primary mth-recessed p-2.5 rounded-xl w-full"
+
+                    poll_timer: Timer | None = None
+                    stream_closed = [False]
+                    rendered_empty = [False]
+                    rendered_ids: set[int] = set()
+
+                    async def _poll_stream() -> None:
+                        if stream_closed[0]:
+                            return
+                        try:
+                            value = await model.poll_stream(share_id)
+                        except Exception as exc:
+                            with feed:
+                                ui.label(f"Stream unavailable: {exc}").classes(
+                                    "text-xs mth-ink-danger"
                                 )
+                            stream_closed[0] = True
+                            if poll_timer is not None:
+                                poll_timer.cancel()
+                            return
+                        if value.get("end"):
+                            with feed:
+                                ui.label("(stream ended)").classes(
+                                    "text-xs mth-font-mono mth-ink-secondary"
+                                )
+                            stream_closed[0] = True
+                            if poll_timer is not None:
+                                poll_timer.cancel()
+                            return
+                        if value.get("failure"):
+                            with feed:
+                                ui.label(
+                                    f"Stream failed: {value['failure']['code']}"
+                                ).classes("text-xs mth-font-mono mth-ink-danger")
+                            stream_closed[0] = True
+                            if poll_timer is not None:
+                                poll_timer.cancel()
+                            return
+                        if value.get("pending"):
+                            with feed:
+                                ui.label("(waiting for the next turn…)").classes(
+                                    "text-xs mth-font-mono mth-ink-secondary"
+                                )
+                            rendered_empty[0] = False
+                            return
+                        values = value.get("values", [])
+                        if values:
+                            for item in values:
+                                if id(item) in rendered_ids:
+                                    continue
+                                rendered_ids.add(id(item))
+                                _render_stream_item(item, feed)
+                            rendered_empty[0] = False
                         elif "value" in value:
-                            ui.label(str(value["value"])).classes(
-                                "text-sm mth-ink-primary mth-recessed p-2.5 rounded-xl w-full"
-                            )
-                        else:
-                            ui.label("(no turn yet)").classes(
-                                "text-xs mth-font-mono mth-ink-secondary"
-                            )
+                            item = value["value"]
+                            if id(item) not in rendered_ids:
+                                rendered_ids.add(id(item))
+                                with feed:
+                                    _render_stream_item(item, feed)
+                            rendered_empty[0] = False
+                        elif not rendered_empty[0]:
+                            with feed:
+                                ui.label("(no turn yet)").classes(
+                                    "text-xs mth-font-mono mth-ink-secondary"
+                                )
+                            rendered_empty[0] = True
+
+                    await _poll_stream()
+                    poll_timer = ui.timer(0.5, _poll_stream, immediate=False)
         return None
 
     @ui.page(f"{root}/pages/{{slug}}")
