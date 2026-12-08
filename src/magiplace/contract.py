@@ -51,6 +51,7 @@ _METHOD_MAP = {
     "workspace.changes": "workspace/changes",
     "workspace.changes.close": "workspace/changes/close",
     "workspace.changes.events": "workspace/changes/events",
+    "workspace.diff": "workspace/diff",
     "job.list": "job_list",
     "job.get": "job_get",
     "job.read": "job_read",
