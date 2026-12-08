@@ -326,7 +326,7 @@ def register_pages(
                         ui.label("No relay is configured for viewer access.").classes(
                             "text-sm mth-ink-secondary"
                         )
-                        return
+                        return None
                     model = ViewerPageModel(viewer_client)
                     try:
                         state: dict[str, Any] = await model.read(share_id)
@@ -334,7 +334,7 @@ def register_pages(
                         ui.label(f"Could not read this share: {exc}").classes(
                             "text-sm mth-ink-danger"
                         )
-                        return
+                        return None
                     with ui.card().classes(
                         "w-full mth-elevated rounded-2xl p-4 gap-1.5 shadow-none"
                     ):
@@ -385,7 +385,7 @@ def register_pages(
                             ui.label(f"Stream unavailable: {exc}").classes(
                                 "text-xs mth-ink-danger"
                             )
-                        return
+                        return None
                     with feed:
                         if value.get("end"):
                             ui.label("(stream ended)").classes(
@@ -412,6 +412,7 @@ def register_pages(
                             ui.label("(no turn yet)").classes(
                                 "text-xs mth-font-mono mth-ink-secondary"
                             )
+        return None
 
     @ui.page(f"{root}/boot")
     def _boot(request: Request) -> Response | None:
@@ -441,6 +442,7 @@ def register_pages(
                     ui.label(page.failure).classes(
                         "text-xs mth-font-mono mth-ink-danger mth-recessed rounded-xl px-3 py-2 w-full"
                     )
+        return None
 
     @ui.page(f"{root}/pages/{{slug}}")
     async def _personalized_page(slug: str, request: Request) -> Response | None:
