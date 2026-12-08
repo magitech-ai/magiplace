@@ -139,7 +139,10 @@ async def test_capability_failure_keeps_defaults(browser_gui: User) -> None:
             session_id="s-3",
             projector=EventProjector(),
         )
+        terminal_before = controller.app.state.capabilities.terminal
         await controller._hydrate_startup()
         assert controller.app.state.capabilities.browser is False
-        assert controller.app.state.capabilities.terminal is True
+        # A failed host/capabilities call leaves the pre-hydration defaults
+        # untouched (whatever the app's honest capability defaults are).
+        assert controller.app.state.capabilities.terminal == terminal_before
     await asyncio.sleep(0.1)

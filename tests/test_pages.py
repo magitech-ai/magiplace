@@ -325,6 +325,55 @@ async def test_trusted_hosts_enforced_on_all_page_routes(
             await evil_gui.open(path)
 
 
+async def test_account_callback_enforces_trusted_hosts() -> None:
+    """The OIDC callback enforces trusted_hosts even though it skips token auth.
+
+    A bare callback URL returns 400 regardless, so this pins the behaviour
+    with valid state+code params: the evil Host is rejected (400) and
+    ``account.complete`` is never invoked; the trusted Host completes (303)
+    and invokes it exactly once.
+    """
+
+    class _CallbackTransport:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, Mapping[str, Any]]] = []
+
+        async def call(self, method: str, params: Mapping[str, Any]) -> object:
+            self.calls.append(
+                (
+                    method.replace("_", "/"),
+                    {k: v for k, v in params.items() if k != "principal"},
+                )
+            )
+            return {"account": {}}
+
+    transport = _CallbackTransport()
+    register_pages(
+        HostContract(transport),
+        principal=Principal("owner", "probe"),
+        marketplace=MARKET,
+        prefix="/probe-trusted-callback",
+        trusted_hosts=("test",),
+    )
+    url = "/probe-trusted-callback/account/callback?state=s&code=c"
+
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://evil.example"
+        ) as evil:
+            evil_response = await evil.get(url, follow_redirects=False)
+    assert evil_response.status_code == 400
+    assert transport.calls == []
+
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as good:
+            good_response = await good.get(url, follow_redirects=False)
+    assert good_response.status_code == 303
+    assert transport.calls == [("account/complete", {"state": "s", "code": "c"})]
+
+
 async def test_prompt_sender_and_install(gui: User) -> None:
     await gui.open("/probe/plugins")
     model = PluginsPageModel(InMemoryMarketplace())

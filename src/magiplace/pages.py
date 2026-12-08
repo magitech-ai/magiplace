@@ -224,10 +224,16 @@ def register_pages(
     async def _account_callback(request: Request) -> Response:
         """Complete the OIDC authorization-code callback and return to the shell.
 
-        Deliberately not gated by ``WebAuth``: the browser returns to the
-        registered redirect host, which may differ from the host-cookie scope,
-        and the PKCE ``state`` binding is the authorization check here.
+        Deliberately not gated by ``WebAuth`` token auth: the browser returns
+        to the registered redirect host, which may differ from the host-cookie
+        scope, and the PKCE ``state`` binding is the authorization check. The
+        trusted-host allowlist still applies when configured.
         """
+        auth_response = _check_web_auth(
+            request, None, f"{root}/account/callback", trusted_hosts
+        )
+        if auth_response is not None:
+            return auth_response
         if request.query_params.get("error"):
             # Clerk redirects here with an OAuth error when the user denies
             # consent; return to the shell instead of showing a raw error page.
