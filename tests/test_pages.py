@@ -231,6 +231,13 @@ register_pages(
     prefix="/probe-liveshare",
     session_id="probe-liveshare",
 )
+register_pages(
+    CONTRACT,
+    principal=Principal("owner", "probe"),
+    marketplace=MARKET,
+    prefix="/probe-trusted",
+    trusted_hosts=("test",),
+)
 
 
 @pytest.fixture
@@ -238,6 +245,15 @@ async def gui() -> AsyncIterator[User]:
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            yield User(client)
+
+
+@pytest.fixture
+async def evil_gui() -> AsyncIterator[User]:
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://evil.example"
         ) as client:
             yield User(client)
 
@@ -280,6 +296,82 @@ async def test_pages_render(gui: User) -> None:
         if element.__class__.__name__ == "Label"
     ]
     assert "boot failed" in failure_labels
+
+
+async def test_trusted_hosts_enforced_on_all_page_routes(
+    gui: User, evil_gui: User
+) -> None:
+    """Every page route enforces trusted_hosts when configured.
+
+    The trusted client (Host: test) opens each route; the evil client
+    (Host: evil.example) is rejected with 400 on every route — including
+    /plugins, /pages/{slug}, /share/{id} and /boot, which previously
+    omitted the trusted-host check entirely.
+    """
+    paths = (
+        "/probe-trusted",
+        "/probe-trusted/plugins",
+        "/probe-trusted/liveshare",
+        "/probe-trusted/share/some-share",
+        "/probe-trusted/boot",
+        "/probe-trusted/pages/anything",
+    )
+    for path in paths:
+        allowed = await gui.open(path)
+        assert allowed.elements, f"trusted host should open {path}"
+
+    for path in paths:
+        with pytest.raises(AssertionError, match="400"):
+            await evil_gui.open(path)
+
+
+async def test_account_callback_enforces_trusted_hosts() -> None:
+    """The OIDC callback enforces trusted_hosts even though it skips token auth.
+
+    A bare callback URL returns 400 regardless, so this pins the behaviour
+    with valid state+code params: the evil Host is rejected (400) and
+    ``account.complete`` is never invoked; the trusted Host completes (303)
+    and invokes it exactly once.
+    """
+
+    class _CallbackTransport:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, Mapping[str, Any]]] = []
+
+        async def call(self, method: str, params: Mapping[str, Any]) -> object:
+            self.calls.append(
+                (
+                    method.replace("_", "/"),
+                    {k: v for k, v in params.items() if k != "principal"},
+                )
+            )
+            return {"account": {}}
+
+    transport = _CallbackTransport()
+    register_pages(
+        HostContract(transport),
+        principal=Principal("owner", "probe"),
+        marketplace=MARKET,
+        prefix="/probe-trusted-callback",
+        trusted_hosts=("test",),
+    )
+    url = "/probe-trusted-callback/account/callback?state=s&code=c"
+
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://evil.example"
+        ) as evil:
+            evil_response = await evil.get(url, follow_redirects=False)
+    assert evil_response.status_code == 400
+    assert transport.calls == []
+
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as good:
+            good_response = await good.get(url, follow_redirects=False)
+    assert good_response.status_code == 303
+    assert transport.calls == [("account/complete", {"state": "s", "code": "c"})]
 
 
 async def test_prompt_sender_and_install(gui: User) -> None:

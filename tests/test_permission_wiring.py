@@ -158,10 +158,11 @@ async def test_permission_catalog_loads_on_startup(permission_gui: User) -> None
             projector=EventProjector(),
         )
         no_current.omit_current = True
+        preset_before = controller_nc.state.permission_preset
         await controller_nc._hydrate_startup()
         assert controller_nc.permission_options == HOST_OPTIONS
         # Without a host current selection the state default stays untouched.
-        assert controller_nc.state.permission_preset == "auto"
+        assert controller_nc.state.permission_preset == preset_before
 
 
 async def test_permission_set_round_trip(permission_gui: User) -> None:

@@ -224,10 +224,16 @@ def register_pages(
     async def _account_callback(request: Request) -> Response:
         """Complete the OIDC authorization-code callback and return to the shell.
 
-        Deliberately not gated by ``WebAuth``: the browser returns to the
-        registered redirect host, which may differ from the host-cookie scope,
-        and the PKCE ``state`` binding is the authorization check here.
+        Deliberately not gated by ``WebAuth`` token auth: the browser returns
+        to the registered redirect host, which may differ from the host-cookie
+        scope, and the PKCE ``state`` binding is the authorization check. The
+        trusted-host allowlist still applies when configured.
         """
+        auth_response = _check_web_auth(
+            request, None, f"{root}/account/callback", trusted_hosts
+        )
+        if auth_response is not None:
+            return auth_response
         if request.query_params.get("error"):
             # Clerk redirects here with an OAuth error when the user denies
             # consent; return to the shell instead of showing a raw error page.
@@ -247,7 +253,9 @@ def register_pages(
 
     @ui.page(f"{root}/plugins")
     def _plugins(request: Request) -> Response | None:
-        auth_response = _check_web_auth(request, web_auth, f"{root}/plugins")
+        auth_response = _check_web_auth(
+            request, web_auth, f"{root}/plugins", trusted_hosts
+        )
         if auth_response is not None:
             return auth_response
         setup_mth_theme()
@@ -306,7 +314,14 @@ def register_pages(
         return None
 
     @ui.page(f"{root}/share/{{share_id}}")
-    async def _share(share_id: str) -> None:
+    async def _share(share_id: str, request: Request) -> Response | None:
+        # Public viewer route: no token auth (the share id is the capability),
+        # but the trusted-host allowlist still applies when configured.
+        auth_response = _check_web_auth(
+            request, None, f"{root}/share/{share_id}", trusted_hosts
+        )
+        if auth_response is not None:
+            return auth_response
         setup_mth_theme()
         with ui.column().classes("w-full h-screen overflow-hidden mth-canvas gap-0"):
             _page_header("Shared Session", "share", root)
@@ -317,7 +332,7 @@ def register_pages(
                         ui.label("No relay is configured for viewer access.").classes(
                             "text-sm mth-ink-secondary"
                         )
-                        return
+                        return None
                     model = ViewerPageModel(viewer_client)
                     try:
                         state: dict[str, Any] = await model.read(share_id)
@@ -325,7 +340,7 @@ def register_pages(
                         ui.label(f"Could not read this share: {exc}").classes(
                             "text-sm mth-ink-danger"
                         )
-                        return
+                        return None
                     with ui.card().classes(
                         "w-full mth-elevated rounded-2xl p-4 gap-1.5 shadow-none"
                     ):
@@ -376,7 +391,7 @@ def register_pages(
                             ui.label(f"Stream unavailable: {exc}").classes(
                                 "text-xs mth-ink-danger"
                             )
-                        return
+                        return None
                     with feed:
                         if value.get("end"):
                             ui.label("(stream ended)").classes(
@@ -403,9 +418,15 @@ def register_pages(
                             ui.label("(no turn yet)").classes(
                                 "text-xs mth-font-mono mth-ink-secondary"
                             )
+        return None
 
     @ui.page(f"{root}/boot")
-    def _boot() -> None:
+    def _boot(request: Request) -> Response | None:
+        # Trusted-host allowlist applies when configured (no token auth here:
+        # this page only renders startup progress).
+        auth_response = _check_web_auth(request, None, f"{root}/boot", trusted_hosts)
+        if auth_response is not None:
+            return auth_response
         setup_mth_theme()
         page = boot_page or BootPage()
         ratio = (len(page.states) / page.total) if page.total > 0 else 0.0
@@ -427,10 +448,13 @@ def register_pages(
                     ui.label(page.failure).classes(
                         "text-xs mth-font-mono mth-ink-danger mth-recessed rounded-xl px-3 py-2 w-full"
                     )
+        return None
 
     @ui.page(f"{root}/pages/{{slug}}")
     async def _personalized_page(slug: str, request: Request) -> Response | None:
-        auth_response = _check_web_auth(request, web_auth, f"{root}/pages/{slug}")
+        auth_response = _check_web_auth(
+            request, web_auth, f"{root}/pages/{slug}", trusted_hosts
+        )
         if auth_response is not None:
             return auth_response
         setup_mth_theme()

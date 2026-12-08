@@ -421,6 +421,13 @@ async def test_new_session_shows_welcome_pre_prompt(gui: User) -> None:
         assert session.turns[-1].assistant_text == WELCOME_MESSAGE
         assert ctrl.session_id in ctrl._fresh_sessions
 
+        # A session that already has turns (or does not exist) is left alone:
+        # no second welcome turn is seeded.
+        ctrl._show_fresh_session_welcome(ctrl.session_id)
+        assert len(session.turns) == 1
+        ctrl._show_fresh_session_welcome("no-such-session")
+        assert ctrl.state.get_session("no-such-session") is None
+
 
 async def test_plugins_page_filtering_and_refresh(gui: User) -> None:
     """Exercise Plugins page All/Installed/Discover tabs, search filter, and Refresh."""
