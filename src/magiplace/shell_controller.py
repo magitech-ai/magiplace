@@ -1137,7 +1137,7 @@ class ShellController:
         _schedule(_run)
 
     def refresh_changes(self) -> None:
-        """Fetch changed workspace files via workspace.changes into Inspector."""
+        """Fetch real per-file git diffs via workspace.diff into Inspector."""
 
         async def _run() -> None:
             params: dict[str, Any] = {
@@ -1148,26 +1148,45 @@ class ShellController:
             try:
                 result = await self.contract.invoke(
                     self.principal,
-                    "workspace.changes",
+                    "workspace.diff",
                     params,
                 )
             except Exception as exc:
                 ui.notify(str(exc), type="negative")
                 return
-            rows = result.get("changes", []) if isinstance(result, dict) else []
+            if not isinstance(result, dict):
+                ui.notify("workspace.diff: unexpected response", type="negative")
+                return
+            reason = result.get("reason")
+            if reason:
+                ui.notify(f"workspace.diff: {reason}", type="warning")
+            if result.get("truncated"):
+                ui.notify("workspace.diff: output truncated", type="warning")
+            rows = result.get("changes", [])
+            if not isinstance(rows, list):
+                rows = []
             items: list[MthDiffItem] = []
             for r in rows:
                 if not isinstance(r, dict):
                     continue
-                kind = str(r.get("kind", ""))
-                version = r.get("version")
-                diff_text = (
-                    f"{kind} (version {version})" if version is not None else kind
-                )
+                path = str(r.get("path", ""))
+                if r.get("binary"):
+                    diff_text = "(binary file — diff bytes not shown)"
+                elif r.get("untracked"):
+                    diff_text = str(r.get("diff", "") or "")
+                    if not diff_text.startswith("diff --git"):
+                        diff_text = (
+                            f"diff --git /dev/null b/{path}\n"
+                            f"new file mode 100644\n" + diff_text
+                        )
+                else:
+                    diff_text = str(r.get("diff", "") or "")
                 items.append(
                     MthDiffItem(
-                        file_path=str(r.get("absolutePath", "")),
+                        file_path=path,
                         diff_text=diff_text,
+                        added_lines=int(r.get("added", 0) or 0),
+                        removed_lines=int(r.get("removed", 0) or 0),
                     )
                 )
             self.app.inspector_drawer.update_changes(items)
