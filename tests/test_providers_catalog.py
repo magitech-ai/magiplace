@@ -397,7 +397,7 @@ async def test_phase_b_events_shortcuts_inline_views_and_shell_actions(
     from magiplace.liveshare import OwnerSharesModel
     from magiplace.shortcuts_modal import ShortcutsModal, ShortcutsRegistry
 
-    # 1. Rich event projections (approval, question, plan, file-changed, usage)
+    # 1. Rich event projections (approval, question, plan, usage)
     ev_approval = project_event(
         SimpleNamespace(
             type="approval/asked",
@@ -453,7 +453,9 @@ async def test_phase_b_events_shortcuts_inline_views_and_shell_actions(
             seq=4,
         )
     )
-    assert ev_file[0].kind == "file-changed"
+    # file/changed has no live magimoire emitter (the host emits workspace/changes),
+    # so it falls through to the raw fallback rather than a dedicated projection.
+    assert ev_file[0].kind == "raw"
     ev_usage = project_event(
         SimpleNamespace(
             type="assistant/message",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -44,6 +45,31 @@ async def preview_gui() -> AsyncIterator[User]:
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
             yield User(client)
+
+
+async def wait_for(
+    condition,
+    *,
+    deadline: float = 5.0,
+    poll: float = 0.05,
+    msg: str = "",
+) -> None:
+    """Bounded poll for *condition*; assert showing last state on timeout.
+
+    Replaces fixed ``asyncio.sleep`` waits that gate scheduled controller
+    coroutines so they complete deterministically under CI load instead of
+    hoping a fixed 50-400 ms is enough. Assertion strength is unchanged; if
+    the condition never becomes truthy the test fails with *msg* and the last
+    observed value.
+    """
+    end = time.monotonic() + deadline
+    last = None
+    while time.monotonic() < end:
+        last = condition()
+        if last:
+            return
+        await asyncio.sleep(poll)
+    assert last, msg or f"condition not met within {deadline}s; last={last!r}"
 
 
 class _PreviewTransport:
@@ -137,17 +163,30 @@ async def test_directory_pick_is_verified_then_persisted(preview_gui: User) -> N
 
 
 async def test_directory_pick_rejects_unusable_host_answers(preview_gui: User) -> None:
+    """Unusable stat answers never persist; every branch executes (no CI timing flake).
+
+    Polls until every scheduled _verify coroutine has reached workspace/stat (and
+    therefore executed its exception / not-available branch), instead of hoping a
+    fixed sleep is long enough under CI load.
+    """
     await preview_gui.open("/preview-probe")
     missing = _PreviewTransport(stat={"exists": False, "type": None})
     wrong_type = _PreviewTransport(stat={"exists": True, "type": "file"})
     malformed = _PreviewTransport(stat="not-a-dict")
     failing = _PreviewTransport(fail_stat=True)
+    transports = (missing, wrong_type, malformed, failing)
     with preview_gui:
-        for transport in (missing, wrong_type, malformed, failing):
+        for transport in transports:
             controller = _controller(transport)
             controller._handle_workspace_change("/ws/bad")
-    await asyncio.sleep(0.4)
-    for transport in (missing, wrong_type, malformed, failing):
+        await wait_for(
+            lambda: all(
+                any(name == "workspace/stat" for name, _ in transport.calls)
+                for transport in transports
+            ),
+            msg="all workspace/stat verifications did not run",
+        )
+    for transport in transports:
         assert not any(
             method == "settings/set" and params.get("key") == "ui.workspaceRoot"
             for method, params in transport.calls

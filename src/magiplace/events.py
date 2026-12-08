@@ -184,19 +184,6 @@ def project_event(event: Any) -> list[UiEvent]:
                 raw,
             )
         ]
-    if kind == "file/changed":
-        return [
-            UiEvent(
-                "file-changed",
-                {
-                    "path": str(payload.get("path", "")),
-                    "added": int(payload.get("added", 0)),
-                    "removed": int(payload.get("removed", 0)),
-                    "diff": str(payload.get("diff", "")),
-                },
-                raw,
-            )
-        ]
     if kind == "action-cards/decision":
         data = payload.get("data")
         return [
