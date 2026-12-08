@@ -203,13 +203,37 @@ def _render_stream_item(item: Any, container: ui.element) -> None:
         with container:
             ui.label(
                 f"📝 {str(payload.get('path', ''))} "
-                f"(+{int(payload.get('added', 0))}/-{int(payload.get('removed', 0))})"
+                f"(+{_safe_int(payload.get('added', 0))}/-"
+                f"{_safe_int(payload.get('removed', 0))})"
             ).classes("text-sm mth-ink-primary mth-recessed p-2.5 rounded-xl w-full")
     else:
         with container:
             ui.label(str(item)).classes(
                 "text-sm mth-ink-primary mth-recessed p-2.5 rounded-xl w-full"
             )
+
+
+def _safe_int(value: Any, default: int = 0) -> int:
+    """Coerce one value to int, falling back to *default* on anything malformed.
+
+    Used inside the poll callback so a bad ``file/changed`` payload cannot raise
+    out of the try/except in ``_poll_stream``.
+    """
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _item_hash(item: Any) -> str:
+    """Stable content hash of one stream item for cross-poll dedup.
+
+    ``normalize_stream_value`` builds fresh dict objects on every poll, so object
+    identity (``id()``) cannot recognise re-delivered content. A canonical JSON
+    encoding does, so identical content delivered on separate polls is rendered
+    once.
+    """
+    return json.dumps(item, sort_keys=True, default=str)
 
 
 def register_pages(
@@ -468,7 +492,12 @@ def register_pages(
                     poll_timer: Timer | None = None
                     stream_closed = [False]
                     rendered_empty = [False]
-                    rendered_ids: set[int] = set()
+                    # Polls return DELTA values: the owner's stream queue consumes
+                    # each value when a poll drains it, so a value is not
+                    # re-delivered across polls. Dedup below is therefore a
+                    # safeguard against identical re-delivery (same content as a
+                    # fresh dict per poll), keyed on content hash, not id().
+                    rendered_hashes: set[str] = set()
 
                     async def _poll_stream() -> None:
                         if stream_closed[0]:
@@ -512,15 +541,17 @@ def register_pages(
                         values = value.get("values", [])
                         if values:
                             for item in values:
-                                if id(item) in rendered_ids:
+                                item_hash = _item_hash(item)
+                                if item_hash in rendered_hashes:
                                     continue
-                                rendered_ids.add(id(item))
+                                rendered_hashes.add(item_hash)
                                 _render_stream_item(item, feed)
                             rendered_empty[0] = False
                         elif "value" in value:
                             item = value["value"]
-                            if id(item) not in rendered_ids:
-                                rendered_ids.add(id(item))
+                            item_hash = _item_hash(item)
+                            if item_hash not in rendered_hashes:
+                                rendered_hashes.add(item_hash)
                                 with feed:
                                     _render_stream_item(item, feed)
                             rendered_empty[0] = False

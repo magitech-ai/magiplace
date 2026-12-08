@@ -727,3 +727,67 @@ async def test_share_page_stream_empty_and_item_dedup(gui: User) -> None:
     labels = _label_texts(page)
     # rendered_empty is already true: nothing more is rendered.
     assert labels.count("(no turn yet)") == 1
+
+
+async def test_share_page_dedup_fresh_equal_content_across_polls(gui: User) -> None:
+    """Re-polled equal content (fresh dict objects) renders once.
+
+    normalize_stream_value builds fresh dicts per poll, so object identity
+    (id()) cannot recognise re-delivered content; dedup must key on content.
+    This test fails on an id()-based dedup because each poll delivers a fresh,
+    equal-content dict object.
+    """
+    import copy
+
+    base = {
+        "type": "assistant/message",
+        "payload": {
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "fresh"}],
+            }
+        },
+    }
+    calls = {"n": 0}
+
+    def rpc(body: dict[str, Any]) -> dict[str, Any]:
+        if body.get("op") == "stream-open":
+            return {"body": {}}
+        calls["n"] += 1
+        # Each poll delivers a fresh, equal-content dict object (json round-trip),
+        # mirroring normalize_stream_value producing new dicts per poll.
+        return {"body": {"value": copy.deepcopy(base)}}
+
+    client = FakeViewerClient(context=CONTEXT, share=SHARE, rpc=rpc)
+    register_viewer(client, "/probe-viewer-dedup-fresh")
+    page = await gui.open("/probe-viewer-dedup-fresh/share/s1")
+    labels = _label_texts(page)
+    assert labels.count("fresh") == 1
+
+    await _drive_poll_timers(page)
+    labels = _label_texts(page)
+    # Fresh equal-content object on the second poll: must not double-render.
+    assert labels.count("fresh") == 1
+
+    await _drive_poll_timers(page)
+    labels = _label_texts(page)
+    assert labels.count("fresh") == 1
+
+
+async def test_render_stream_item_file_changed_malformed_counts(gui: User) -> None:
+    """file/changed with non-numeric added/removed falls back to 0, never raises."""
+    body = {
+        "values": [
+            {
+                "type": "file/changed",
+                "payload": {"path": "a.txt", "added": "lots", "removed": None},
+            }
+        ]
+    }
+    register_viewer(
+        FakeViewerClient(context=CONTEXT, share=SHARE, rpc={"body": body}),
+        "/probe-viewer-file-bad",
+    )
+    page = await gui.open("/probe-viewer-file-bad/share/s1")
+    labels = _label_texts(page)
+    assert "📝 a.txt (+0/-0)" in labels
