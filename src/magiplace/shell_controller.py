@@ -74,6 +74,9 @@ PREVIEWABLE_SUFFIXES = frozenset(
     }
 )
 
+# Initial system/welcome message shown when a fresh, empty session is created.
+WELCOME_MESSAGE = "Welcome! I'm ready to help. Send your first prompt to get started."
+
 
 def _schedule(coro_fn: Callable[[], Any]) -> None:
     """Run an async controller action on the NiceGUI event loop."""
@@ -1184,6 +1187,21 @@ class ShellController:
 
         _schedule(_run)
 
+    def _show_fresh_session_welcome(self, session_id: str) -> None:
+        """Render the pre-prompt welcome message for a fresh, empty session.
+
+        A brand-new session has no turns, so the timeline shows an empty hero.
+        Seed it with an initial assistant (system/welcome) message so the
+        fresh session isn't blank.
+        """
+        session = self.state.get_session(session_id)
+        if session is None or session.turns:
+            return
+        turn = self.state.add_turn("")
+        turn.assistant_text = WELCOME_MESSAGE
+        self.app.timeline.render_turn(turn)
+        self.app._sync_header_chrome()
+
     def new_session(self, workspace: str = "default") -> None:
         """Start a fresh session: the host materializes it on first prompt.
 
@@ -1206,6 +1224,7 @@ class ShellController:
         if self.event_feed is not None:
             self.event_feed.switch_session(session_id)
         self._refresh_session_drawer()
+        self._show_fresh_session_welcome(session_id)
 
     def fork_session(self, session_id: str) -> None:
         """Fork a harness session via HostContract and switch to the host fork."""
