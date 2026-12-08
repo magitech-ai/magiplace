@@ -159,6 +159,43 @@ async def test_refresh_and_sign_out_update_seat(
 
 
 @pytest.mark.asyncio
+async def test_refresh_and_sign_out_rerender_account_view(
+    account_user: User, monkeypatch: Any
+) -> None:
+    """Refreshing or signing out re-renders the account view to match ``self.account``."""
+    captured: list[tuple[str, Any]] = []
+    monkeypatch.setattr(
+        __import__("nicegui_ai.mth.app", fromlist=["MthApp"]).MthApp,
+        "set_shell_view",
+        lambda self, name, renderer=None: captured.append((name, renderer)),
+    )
+    await account_user.open("/account-user-probe")
+    with account_user:
+        transport = _Transport()
+        controller = _controller(transport)
+        controller.navigate("account")
+        assert captured == [("account", controller._render_account)]
+        # Refresh: signed-out seat -> signed-in, view re-renders.
+        await controller.account_refresh()
+        assert controller.account == VIEW
+        assert [name for name, _ in captured] == ["account", "account"]
+        with account_user, ui.column() as box:
+            captured[-1][1](box)
+        labels = [c for c in account_user.find(ui.label).elements]
+        assert any("jev@intelligence.ai" in str(getattr(c, "text", "")) for c in labels)
+        # Sign out: signed-in seat -> None, view re-renders signed-out UI.
+        await controller.account_sign_out()
+        assert controller.account is None
+        assert [name for name, _ in captured] == ["account", "account", "account"]
+        with account_user, ui.column() as box:
+            captured[-1][1](box)
+        checks = [c for c in account_user.find(ui.checkbox).elements]
+        assert any(
+            "Remember this device" in str(getattr(c, "text", "")) for c in checks
+        )
+
+
+@pytest.mark.asyncio
 async def test_account_failures_revert_local_state(
     account_user: User,
 ) -> None:

@@ -1910,17 +1910,7 @@ class ShellController:
             self.app.set_shell_view("workflow", _render_workflow)
             return
         if target == "account":
-
-            def _render_account(box: ui.column) -> None:
-                render_account_view(
-                    box,
-                    self.account,
-                    on_sign_in=self.account_sign_in,
-                    on_refresh=self.account_refresh,
-                    on_sign_out=self.account_sign_out,
-                )
-
-            self.app.set_shell_view("account", _render_account)
+            self.app.set_shell_view("account", self._render_account)
             return
         if target == "liveshare":
             shares_model = OwnerSharesModel(self.contract.transport)
@@ -1963,6 +1953,16 @@ class ShellController:
                         _reload_shares()
 
             self.app.set_shell_view("liveshare", _render_ls)
+
+    def _render_account(self, box: ui.column) -> None:
+        """Re-render the account seat from current ``self.account`` state."""
+        render_account_view(
+            box,
+            self.account,
+            on_sign_in=self.account_sign_in,
+            on_refresh=self.account_refresh,
+            on_sign_out=self.account_sign_out,
+        )
 
     def handle_key(
         self,
@@ -2035,9 +2035,11 @@ class ShellController:
         except Exception:
             ui.notify("Could not refresh the account", type="negative")
             self.account = previous
+            self.app.set_shell_view("account", self._render_account)
             return
         view = result.get("account") if isinstance(result, dict) else None
         self.account = dict(view) if isinstance(view, dict) else previous
+        self.app.set_shell_view("account", self._render_account)
 
     async def account_sign_out(self) -> None:
         """Sign out through the host; restore the seat if the host refuses."""
@@ -2047,8 +2049,10 @@ class ShellController:
         except Exception:
             ui.notify("Could not sign out", type="negative")
             self.account = previous
+            self.app.set_shell_view("account", self._render_account)
             return
         self.account = None
+        self.app.set_shell_view("account", self._render_account)
 
     def _active_session(self) -> str:
         return self.state.active_session_id or self.session_id
