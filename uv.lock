@@ -161,7 +161,7 @@ wheels = [
 
 [[package]]
 name = "animas"
-version = "2.1.0"
+version = "2.2.0"
 source = { editable = "../animas" }
 dependencies = [
     { name = "pydantic" },
@@ -807,7 +807,7 @@ wheels = [
 
 [[package]]
 name = "magimoire"
-version = "0.3.0"
+version = "0.4.0"
 source = { editable = "../magimoire" }
 dependencies = [
     { name = "animas" },
@@ -836,7 +836,7 @@ dev = [
 
 [[package]]
 name = "magiplace"
-version = "0.1.1"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "animas" },
@@ -879,7 +879,7 @@ dev = [
 
 [[package]]
 name = "magirunes"
-version = "0.3.0"
+version = "0.4.0"
 source = { editable = "../magirunes" }
 dependencies = [
     { name = "animas" },
@@ -1228,7 +1228,7 @@ wheels = [
 
 [[package]]
 name = "nicegui-ai"
-version = "0.3.0"
+version = "0.4.0"
 source = { editable = "../nicegui-ai" }
 dependencies = [
     { name = "animas" },
