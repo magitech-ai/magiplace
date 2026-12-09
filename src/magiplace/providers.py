@@ -96,15 +96,15 @@ def _apply_llm_conduit_profiles(
     if pi_fiber is not None:
         merged_providers = _merge_conduit_providers(pi_entry, pi_profiles)
 
-        async def _update_pi_ai() -> None:
+        async def _update_llm_conduit() -> None:
             await pi_fiber.update({"providers": merged_providers})
 
         try:
             asyncio.get_running_loop()
         except RuntimeError:
-            asyncio.run(_update_pi_ai())
+            asyncio.run(_update_llm_conduit())
         else:
-            ctx._schedule_task(_update_pi_ai())
+            ctx._schedule_task(_update_llm_conduit())
         return
 
     if loader is not None and hasattr(ctx, "flush"):
