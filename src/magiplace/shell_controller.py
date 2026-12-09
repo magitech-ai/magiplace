@@ -98,6 +98,7 @@ class ShellController:
         event_feed: SessionEventFeed | None = None,
         root: str = "",
         enabled_ui_bundles: tuple[str, ...] = (),
+        theme_mode: str = "dark",
     ) -> None:
         self.contract = contract
         self.principal = principal
@@ -111,7 +112,7 @@ class ShellController:
         self.schedule_host = automations_host_from_transport(contract, principal)
         self.mcp_accounts = mcp_accounts
         self.root = root.rstrip("/")
-        self.settings = UiSettingsState()
+        self.settings = UiSettingsState(theme_mode=theme_mode)
         self.shortcuts = ShortcutsRegistry()
         self.ingested: int = 0
         self.terminal_id: str | None = None
@@ -131,6 +132,9 @@ class ShellController:
 
         initial_session = MthSession(id=session_id, title=session_id)
         self.state = MthAppState(sessions=[initial_session])
+        # Seed before MthApp construction so its first-paint theme script
+        # uses the persisted mode instead of flipping after hydration.
+        self.state.theme_mode = theme_mode
         self.account: dict[str, Any] | None = None
         self.account_state: str | None = None
         animas_context = getattr(contract.transport, "context", None)

@@ -25,6 +25,7 @@ from magiplace.pages import (
     _install,
     _liveshare_create,
     _liveshare_remove,
+    _resolve_theme_mode,
     register_pages,
 )
 from tests.fakes import InMemoryMarketplace, InMemoryMcpAccounts
@@ -645,3 +646,67 @@ async def test_liveshare_helpers(gui: User) -> None:
         _liveshare_remove(bad_model, principal, "s1")
     await asyncio.sleep(0.2)
     assert bad_model.notices == []
+
+
+class _ThemeStubContract:
+    """Duck-typed contract returning a fixed settings.get payload."""
+
+    def __init__(self, payload: Any) -> None:
+        self.payload = payload
+
+    async def invoke(self, _principal: Any, method: str, _params: Any = None) -> Any:
+        assert method == "settings.get"
+        if isinstance(self.payload, Exception):
+            raise self.payload
+        return self.payload
+
+
+async def test_resolve_theme_mode_from_persisted_preferences() -> None:
+    """Standalone pages must honor the persisted theme_mode, not hardcode dark."""
+    principal = Principal("owner", "probe")
+    light = await _resolve_theme_mode(
+        _ThemeStubContract({"value": {"theme_mode": "light"}}),
+        principal,  # type: ignore[arg-type]
+    )
+    assert light == "light"
+    system = await _resolve_theme_mode(
+        _ThemeStubContract({"value": {"theme_mode": "system"}}),
+        principal,  # type: ignore[arg-type]
+    )
+    assert system == "system"
+
+
+async def test_resolve_theme_mode_falls_back_to_dark() -> None:
+    """Missing/garbage/failing preferences resolve to dark, never raise."""
+    principal = Principal("owner", "probe")
+    for payload in (
+        {"value": {"theme_mode": "neon"}},
+        {"value": {"theme_mode": 7}},
+        {"value": None},
+        {},
+        None,
+        RuntimeError("down"),
+    ):
+        mode = await _resolve_theme_mode(
+            _ThemeStubContract(payload),
+            principal,  # type: ignore[arg-type]
+        )
+        assert mode == "dark", payload
+
+
+async def test_shell_controller_seeded_theme_mode(gui: User) -> None:
+    """Root shell seeds MthApp with the resolved mode so first paint matches
+    every other page (no dark->light flip after hydration)."""
+    from magiplace.shell_controller import ShellController
+
+    await gui.open("/probe-liveshare/liveshare")
+    with gui:
+        controller = ShellController(
+            HostContract(RecordingTransport()),
+            Principal("owner", "probe"),
+            session_id="theme-probe",
+            projector=EventProjector(),
+            theme_mode="light",
+        )
+    assert controller.state.theme_mode == "light"
+    assert controller.settings.theme_mode == "light"
