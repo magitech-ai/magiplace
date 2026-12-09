@@ -139,6 +139,27 @@ def _apply_llm_conduit_profiles(
     ctx.use(_apply_llm_conduit, {"providers": dict(pi_profiles)})
 
 
+def _registered_provider_routes(ctx: Any) -> set[str]:
+    """Provider route ids already registered on the llm service.
+
+    A profile bundle (e.g. ``kilo-provider`` in the profile manifest) mounts
+    its provider during harness boot, before this host mounts the shipped
+    CLI providers itself. Re-mounting would register the same adapter route
+    twice and fail with DUPLICATE_ADAPTER, so callers skip routes already
+    present here.
+    """
+    get = getattr(ctx, "get", None)
+    llm = get("llm", None, strict=False) if callable(get) else None
+    list_providers = getattr(llm, "list_providers", None)
+    if not callable(list_providers):
+        return set()
+    return {
+        entry["id"]
+        for entry in list_providers()
+        if isinstance(entry, Mapping) and isinstance(entry.get("id"), str)
+    }
+
+
 def mount_configured_providers(ctx: Any) -> list[str]:
     """Mount every shipped, configured provider component via Animas; return route ids."""
     mounted: list[str] = []
@@ -159,9 +180,11 @@ def mount_configured_providers(ctx: Any) -> list[str]:
     _apply_llm_conduit_profiles(ctx, loader, pi_profiles)
     mounted.extend(name for name in ANONYMOUS_PROVIDERS)
     mounted.extend(name for name in KEYED_PROVIDERS if os.getenv(KEYED_PROVIDERS[name]))
+    registered_routes = _registered_provider_routes(ctx)
     for name, binary in CLI_PROVIDERS.items():
         if shutil.which(binary):
-            ctx.use(_APPLY[name])
+            if name not in registered_routes:
+                ctx.use(_APPLY[name])
             mounted.append(name)
     mounted.extend(
         name for name, env_var in CONDUIT_PROVIDERS.items() if os.getenv(env_var)

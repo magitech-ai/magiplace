@@ -73,6 +73,96 @@ def test_mount_configured_providers_branches(monkeypatch: pytest.MonkeyPatch) ->
     }
 
 
+def test_mount_configured_providers_skips_already_registered_cli_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A profile bundle already mounting kilo must not be mounted again."""
+    from magiplace.providers import _APPLY
+
+    for var in (
+        "OPENROUTER_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "OPENAI_API_KEY",
+        "GEMINI_API_KEY",
+        "GROQ_API_KEY",
+        "XAI_API_KEY",
+    ):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr(
+        "magiplace.providers.shutil.which", lambda _bin: "/usr/bin/kilo"
+    )
+
+    class _Llm:
+        def list_providers(self) -> list[dict[str, str]]:
+            return [{"id": "kilo", "name": "Kilo Code"}]
+
+    class _Context(_FakeContext):
+        def get(self, key: str, default: Any = None, *, strict: bool = True) -> Any:
+            del default, strict
+            return _Llm() if key == "llm" else _EmptyLoader()
+
+    class _EmptyLoader:
+        def entries(self) -> list[Any]:
+            return []
+
+    ctx = _Context()
+    assert mount_configured_providers(ctx) == [
+        "credentials-local",
+        "pollinations",
+        "kilo",
+    ]
+    # credentials-local + conduit only: the bundle's kilo mount already
+    # serves the route, so no second kilo fiber is created.
+    assert len(ctx.uses) == 2
+    assert all(fn is not _APPLY["kilo"] for fn, _config in ctx.uses)
+
+
+def test_mount_configured_providers_mounts_cli_provider_when_route_absent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Kilo still mounts itself when no bundle registered the route first."""
+    from magiplace.providers import _APPLY
+
+    for var in (
+        "OPENROUTER_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "OPENAI_API_KEY",
+        "GEMINI_API_KEY",
+        "GROQ_API_KEY",
+        "XAI_API_KEY",
+    ):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr(
+        "magiplace.providers.shutil.which", lambda _bin: "/usr/bin/kilo"
+    )
+
+    class _OddLlm:
+        def list_providers(self) -> list[Any]:
+            return [{"id": "other", "name": "Other"}, {"id": 123}, "junk"]
+
+    class _EmptyLoader:
+        def entries(self) -> list[Any]:
+            return []
+
+    class _OddContext(_FakeContext):
+        def get(self, key: str, default: Any = None, *, strict: bool = True) -> Any:
+            del default, strict
+            return _OddLlm() if key == "llm" else _EmptyLoader()
+
+    ctx = _OddContext()
+    assert "kilo" in mount_configured_providers(ctx)
+    assert any(fn is _APPLY["kilo"] for fn, _config in ctx.uses)
+
+    class _BareContext(_FakeContext):
+        def get(self, key: str, default: Any = None, *, strict: bool = True) -> Any:
+            del default, strict
+            return object() if key == "llm" else _EmptyLoader()
+
+    bare_ctx = _BareContext()
+    assert "kilo" in mount_configured_providers(bare_ctx)
+    assert any(fn is _APPLY["kilo"] for fn, _config in bare_ctx.uses)
+
+
 async def test_mount_configured_providers_updates_loader_fiber_in_running_loop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
