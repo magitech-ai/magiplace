@@ -33,7 +33,31 @@ from magiplace.marketplace import (
 )
 from magiplace.mcp_accounts import McpAccounts
 from magiplace.personalized_pages import PersonalizedPagesRegistry
+from magiplace.settings_modal import UiSettingsState
 from magiplace.shell_controller import ShellController
+
+_THEME_MODES = ("dark", "light", "system")
+
+
+async def _resolve_theme_mode(contract: HostContract, principal: Principal) -> str:
+    """Resolve the persisted UI theme mode shared by every page.
+
+    The root shell honors ``ui.preferences`` (applied at hydration), so the
+    standalone pages must resolve the same preference instead of hardcoding
+    dark — otherwise `/` and `/plugins` disagree whenever the user picked
+    light/system. Any failure or garbage value falls back to dark.
+    """
+    try:
+        stored = await contract.invoke(
+            principal, "settings.get", {"key": "ui.preferences"}
+        )
+    except Exception:
+        return "dark"
+    if isinstance(stored, dict) and isinstance(stored.get("value"), dict):
+        mode = UiSettingsState.from_dict(stored["value"]).theme_mode
+        if mode in _THEME_MODES:
+            return str(mode)
+    return "dark"
 
 
 def _install(model: PluginsPageModel, component_id: str) -> None:
@@ -266,6 +290,7 @@ def register_pages(
             event_feed=event_feed,
             root=root,
             enabled_ui_bundles=enabled_ui_bundles,
+            theme_mode=await _resolve_theme_mode(contract, principal),
         )
         await controller.load_model_catalog()
         ui.keyboard(
@@ -330,13 +355,13 @@ def register_pages(
         return RedirectResponse(url=root or "/", status_code=303)
 
     @ui.page(f"{root}/plugins")
-    def _plugins(request: Request) -> Response | None:
+    async def _plugins(request: Request) -> Response | None:
         auth_response = _check_web_auth(
             request, web_auth, f"{root}/plugins", trusted_hosts
         )
         if auth_response is not None:
             return auth_response
-        setup_mth_theme()
+        setup_mth_theme(await _resolve_theme_mode(contract, principal))
         host_market = host_marketplace_from_transport(contract, principal)
         model = PluginsPageModel(marketplace, accounts=mcp_accounts, host=host_market)
         with ui.column().classes("w-full h-screen overflow-hidden mth-canvas gap-0"):
@@ -358,7 +383,7 @@ def register_pages(
         )
         if auth_response is not None:
             return auth_response
-        setup_mth_theme()
+        setup_mth_theme(await _resolve_theme_mode(contract, principal))
         model = OwnerSharesModel(contract.transport)
         with ui.column().classes("w-full h-screen overflow-hidden mth-canvas gap-0"):
             header = _page_header("Liveshare Shares", "cast", root)
@@ -400,7 +425,7 @@ def register_pages(
         )
         if auth_response is not None:
             return auth_response
-        setup_mth_theme()
+        setup_mth_theme(await _resolve_theme_mode(contract, principal))
         with ui.column().classes("w-full h-screen overflow-hidden mth-canvas gap-0"):
             _page_header("Shared Session", "share", root)
             with ui.scroll_area().classes("w-full flex-grow"):
@@ -554,7 +579,7 @@ def register_pages(
         )
         if auth_response is not None:
             return auth_response
-        setup_mth_theme()
+        setup_mth_theme(await _resolve_theme_mode(contract, principal))
         registry = personalized_pages or PersonalizedPagesRegistry()
         entry = registry.get_page(slug)
         with ui.column().classes("w-full min-h-screen mth-canvas p-6 items-center"):
