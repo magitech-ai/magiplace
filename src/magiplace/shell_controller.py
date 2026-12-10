@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 import secrets
@@ -647,6 +648,7 @@ class ShellController:
             try:
                 await self.contract.invoke(self.principal, "session.prompt", params)
             except Exception as exc:
+                self._restore_failed_prompt(text, attachments, target_session)
                 self.app.composer.set_running(False)
                 self.app.timeline.stop_running_tail()
                 ui.notify(str(exc), type="negative")
@@ -655,6 +657,49 @@ class ShellController:
             await self._flush_pending_options(target_session)
 
         _schedule(_run)
+
+    def _remove_failed_turn(self, text: str, target_session: str) -> None:
+        """Drop the optimistic turn rendered for a prompt the host rejected."""
+        session = next((s for s in self.state.sessions if s.id == target_session), None)
+        if session is None:
+            return
+        turn = next((t for t in reversed(session.turns) if t.user_text == text), None)
+        if turn is None:
+            return
+        session.turns.remove(turn)
+        timeline = self.app.timeline
+        timeline.rendered_turns.pop(turn.turn_id, None)
+        container = timeline._turn_containers.pop(turn.turn_id, None)
+        if container is not None:
+            container.delete()
+
+    def _restore_failed_prompt(
+        self,
+        text: str,
+        attachments: list[Any] | None,
+        target_session: str,
+    ) -> None:
+        """Restore a host-rejected prompt's draft and attachments (submission echo)."""
+        self._remove_failed_turn(text, target_session)
+        composer = self.app.composer
+        composer.set_text(text)
+        for att in attachments or []:
+            if not isinstance(att, dict):
+                continue
+            data_b64 = str(att.get("data") or "")
+            media_type = str(att.get("mediaType") or "application/octet-stream")
+            name = str(att.get("name") or att.get("path") or "attachment")
+            try:
+                size = len(base64.b64decode(data_b64)) if data_b64 else 0
+            except Exception:  # noqa: BLE001 - undecodable payload restores at size 0
+                size = 0
+            composer.add_attachment(
+                name=name,
+                size_bytes=size,
+                is_image=media_type.startswith("image/"),
+                data_b64=data_b64,
+                media_type=media_type,
+            )
 
     def select_session(self, session_id: str) -> None:
         """Switch active session id, rebind the live feed, and replay history."""
