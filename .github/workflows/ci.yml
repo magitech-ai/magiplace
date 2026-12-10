@@ -21,12 +21,6 @@ jobs:
         with:
           path: magiplace
       - uses: astral-sh/setup-uv@v6
-      - name: Check out sibling path dependencies
-        run: |
-          git clone --depth 1 https://github.com/magitech-ai/animas.git animas
-          git clone --depth 1 https://github.com/magitech-ai/magimoire.git magimoire
-          git clone --depth 1 https://github.com/magitech-ai/magirunes.git magirunes
-          git clone --depth 1 https://github.com/magitech-ai/nicegui-ai.git nicegui-ai
       - name: Install
         working-directory: magiplace
         run: uv sync --all-groups

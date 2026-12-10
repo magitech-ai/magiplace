@@ -22,12 +22,6 @@ jobs:
           version: "0.13.10"
       - name: Install Python
         run: uv python install 3.13
-      - name: Prepare sibling checkouts
-        run: |
-          git clone --depth 1 https://github.com/magitech-ai/animas.git ../animas
-          git clone --depth 1 https://github.com/magitech-ai/magimoire.git ../magimoire
-          git clone --depth 1 https://github.com/magitech-ai/magirunes.git ../magirunes
-          git clone --depth 1 https://github.com/magitech-ai/nicegui-ai.git ../nicegui-ai
       - name: Build distributions
         run: uv build
       - name: Publish with OIDC

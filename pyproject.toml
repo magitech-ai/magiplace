@@ -18,12 +18,6 @@ dependencies = [
 magi-web = "magiplace.cli:web_main"
 magi-desktop = "magiplace.cli:desktop_main"
 
-[tool.uv.sources]
-animas = { path = "../animas", editable = true }
-magimoire = { path = "../magimoire", editable = true }
-magirunes = { path = "../magirunes", editable = true }
-nicegui-ai = { path = "../nicegui-ai", editable = true }
-
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]
 build-backend = "uv_build"
