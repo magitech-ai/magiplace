@@ -1,0 +1,211 @@
+"""Visual-parity probes for the DSH Web shell-chrome audit (host layer).
+
+Pins the magiplace-side verdicts: Workflow is not a top-level sidebar entry,
+the automations nav uses the DSH label, a persisted active preset buffers
+silently when no live agent exists yet (no error toast on load), the shell
+carries the magiplace build version, and plugin empty states say what is
+actually missing.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from dataclasses import replace
+from typing import Any
+
+import httpx
+import pytest
+from nicegui import app, ui
+from nicegui.testing import User
+
+import magiplace
+from magiplace.contract import HostContract, Principal
+from magiplace.events import EventProjector
+from magiplace.inline_views import render_plugins_view
+from magiplace.marketplace import PluginsPageModel
+from magiplace.shell_controller import ShellController
+from tests.fakes import InMemoryMarketplace
+
+app.config.add_run_config(
+    reload=False,
+    title="probe",
+    viewport="width=device-width",
+    favicon=None,
+    dark=True,
+    language=None,
+    binding_refresh_interval=0.1,
+    reconnect_timeout=3.0,
+    message_history_length=100,
+    tailwind=True,
+    unocss="mini",
+    prod_js=True,
+    show_welcome_message=False,
+    markdown=False,
+)
+
+
+class _Transport:
+    """Records calls; agentPreset/select fails with a configurable message."""
+
+    def __init__(self, *, select_error: str | None = None) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.select_error = select_error
+
+    async def call(self, method: str, params: Any) -> Any:
+        method = method.replace("_", "/")
+        clean = {k: v for k, v in params.items() if k != "principal"}
+        self.calls.append((method, clean))
+        if method == "agentPreset/select" and self.select_error is not None:
+            raise RuntimeError(self.select_error)
+        if method == "agentPreset/select":
+            return {"sessionId": clean["sessionId"], "preset": clean["presetId"]}
+        return {"ok": True}
+
+
+@pytest.fixture
+async def gui() -> AsyncIterator[User]:
+    @ui.page("/visual-parity-probe")
+    def _probe_page() -> None:
+        ui.label("visual-parity-probe")
+
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            yield User(client)
+
+
+def _controller(transport: _Transport) -> ShellController:
+    return ShellController(
+        HostContract(transport),
+        Principal("owner", "probe"),
+        session_id="s-1",
+        projector=EventProjector(),
+    )
+
+
+def _label_texts(element: Any) -> list[str]:
+    return [
+        str(descendant.text)
+        for descendant in element.descendants()
+        if isinstance(descendant, ui.label)
+    ]
+
+
+async def test_host_nav_sections_and_labels(gui: User) -> None:
+    await gui.open("/visual-parity-probe")
+    with gui:
+        controller = _controller(_Transport())
+    plugins = {p.id: p for p in controller.app.ui_plugins.navigation()}
+    assert plugins["workflow"].section == "more"
+    assert plugins["automations"].title == "Automation tasks"
+    assert plugins["plugins"].section == "primary"
+
+
+async def test_shell_carries_magiplace_build_version(gui: User) -> None:
+    await gui.open("/visual-parity-probe")
+    with gui:
+        controller = _controller(_Transport())
+    assert controller.app.session_drawer.build_version == magiplace.__version__
+    assert controller.state.sessions[0].draft is True
+
+
+async def test_apply_active_preset_buffers_when_no_live_agent(gui: User) -> None:
+    await gui.open("/visual-parity-probe")
+    transport = _Transport(select_error="no live agent for session: s-1")
+    with gui:
+        controller = _controller(transport)
+        controller.state.agent_preset = "standard"
+        updated = replace(controller.settings, active_preset="minimal")
+        controller.apply_settings(updated)
+    await asyncio.sleep(0.8)
+    # Buffered for the first prompt instead of reverting with an error toast.
+    assert controller.state.agent_preset == "minimal"
+    assert controller._pending_options["s-1"]["preset"] == "minimal"
+    assert "s-1" in controller._fresh_sessions
+
+
+async def test_apply_active_preset_still_reverts_on_real_failure(gui: User) -> None:
+    await gui.open("/visual-parity-probe")
+    transport = _Transport(select_error="boom")
+    with gui:
+        controller = _controller(transport)
+        controller.state.agent_preset = "standard"
+        updated = replace(controller.settings, active_preset="minimal")
+        controller.apply_settings(updated)
+    await asyncio.sleep(0.8)
+    assert controller.state.agent_preset == "standard"
+    assert "s-1" not in controller._pending_options
+
+
+async def test_plugins_empty_states_say_what_is_missing(gui: User) -> None:
+    await gui.open("/visual-parity-probe")
+    with gui:
+        # No host and no marketplace: honest not-mounted state.
+        bare_box = ui.column()
+        render_plugins_view(bare_box, PluginsPageModel())
+        assert "Plugin manager is not mounted on this host." in _label_texts(bare_box)
+
+        # Marketplace mounted, nothing installed yet.
+        box = ui.column()
+        marketplace = InMemoryMarketplace()
+        model = PluginsPageModel(marketplace)
+        ops = render_plugins_view(box, model)
+        ops["set_tab"]("installed")
+        assert any("No plugins installed yet" in text for text in _label_texts(box))
+
+        # Search with no matches keeps the matching copy.
+        ops["set_tab"]("all")
+        for element in box.descendants():
+            if element.__class__.__name__ == "Input":
+                element.set_value("zzz-none-matching")
+                for listener in list(element._event_listeners.values()):
+                    if listener.type == "input":
+                        listener.handler(None)
+        assert "No matching plugins." in _label_texts(box)
+
+        # Everything discoverable installed: nothing left to discover.
+        for record in marketplace.discover():
+            if record.kind != "connector":
+                model.install(record.id)
+        for element in box.descendants():
+            if element.__class__.__name__ == "Input":
+                element.set_value("")
+                for listener in list(element._event_listeners.values()):
+                    if listener.type == "input":
+                        listener.handler(None)
+        ops["set_tab"]("discover")
+        assert "No plugins available to discover." in _label_texts(box)
+
+        # Empty catalog on the All tab.
+        empty_box = ui.column()
+        empty_ops = render_plugins_view(
+            empty_box, PluginsPageModel(InMemoryMarketplace(records=()))
+        )
+        empty_ops["set_tab"]("all")
+        assert any(
+            "No plugins available yet" in text for text in _label_texts(empty_box)
+        )
+
+
+async def test_host_capabilities_helper_branches() -> None:
+    from magiplace.pages import _host_capabilities
+
+    class _Stub:
+        def __init__(self, result: Any = None, *, raises: bool = False) -> None:
+            self.result = result
+            self.raises = raises
+
+        async def invoke(self, principal: Any, method: str, params: Any = None) -> Any:
+            del principal, method, params
+            if self.raises:
+                raise RuntimeError("down")
+            return self.result
+
+    principal = Principal("owner", "probe")
+    assert await _host_capabilities(_Stub({"plugins": True}), principal) == {  # type: ignore[arg-type]
+        "plugins": True
+    }
+    assert await _host_capabilities(_Stub("nope"), principal) == {}  # type: ignore[arg-type]
+    assert await _host_capabilities(_Stub(raises=True), principal) == {}  # type: ignore[arg-type]

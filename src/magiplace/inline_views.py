@@ -644,11 +644,21 @@ def render_plugins_view(
                                     "mth-btn-accent px-4 text-xs"
                                 )
                     if rendered_rows == 0:
-                        empty_msg = (
-                            "Plugin manager is not mounted on this host."
-                            if model.host is None and model.marketplace is None
-                            else "No matching plugins."
-                        )
+                        if model.host is None and model.marketplace is None:
+                            empty_msg = "Plugin manager is not mounted on this host."
+                        elif query:
+                            empty_msg = "No matching plugins."
+                        elif tab == "installed":
+                            empty_msg = (
+                                "No plugins installed yet. "
+                                "Browse Discover to install one."
+                            )
+                        elif tab == "discover":
+                            empty_msg = "No plugins available to discover."
+                        else:
+                            empty_msg = (
+                                "No plugins available yet. Add one to get started."
+                            )
                         ui.label(empty_msg).classes("text-xs mth-ink-muted py-2")
 
             def _set_tab(tab_id: str) -> None:
