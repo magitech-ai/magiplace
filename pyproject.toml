@@ -9,7 +9,7 @@ dependencies = [
     "magimoire>=0.4.0",
     "magirunes>=0.4.0",
     "nicegui>=3.18.0",
-    "nicegui-ai>=0.4.3",
+    "nicegui-ai>=0.4.4",
     "httpx>=0.27.0",
     "python-dotenv>=1.0",
 ]
