@@ -223,6 +223,7 @@ async def test_startup_hydration(hydration_gui: User) -> None:
     assert _calls(transport, "settings/get") == [
         {"key": "ui.preferences"},
         {"key": "ui.shortcuts"},
+        {"key": "ui.composer_drafts"},
     ]
 
     # A controller whose initial session is already persisted skips the insert.
