@@ -106,6 +106,8 @@ _METHOD_MAP = {
     "actionCards.view": "actionCards/view",
     "actionCards.act": "actionCards/act",
     "session.stats": "session/stats",
+    "openIn.apps": "openIn/apps",
+    "openIn.launch": "openIn/launch",
     "inspector.runtime": "inspector/runtime",
     "inspector.session": "inspector/session",
     "worktree.list": "worktree/list",

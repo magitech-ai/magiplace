@@ -81,6 +81,77 @@ PREVIEWABLE_SUFFIXES = frozenset(
 WELCOME_MESSAGE = "Welcome! I'm ready to help. Send your first prompt to get started."
 
 
+def _message_text(payload: Any) -> str:
+    """Concatenated text blocks of a message payload (host history shape).
+
+    ``user/message`` payloads *are* the message (``{role, content, source}``);
+    ``assistant/message`` payloads wrap it (``{message: {content}}``). Both
+    shapes are accepted, plus a bare ``text`` fallback.
+    """
+    if not isinstance(payload, dict):
+        return ""
+    message = payload.get("message")
+    if isinstance(message, dict):
+        blocks = message.get("content")
+    elif isinstance(payload.get("content"), list):
+        blocks = payload.get("content")
+    else:
+        text = payload.get("text")
+        return str(text) if isinstance(text, str) else ""
+    if not isinstance(blocks, list):
+        return ""
+    parts: list[str] = []
+    for block in blocks:
+        if isinstance(block, dict) and block.get("type") == "text":
+            text = block.get("text")
+            if isinstance(text, str) and text:
+                parts.append(text)
+    return "\n".join(parts)
+
+
+def _is_user_turn(payload: Any) -> bool:
+    """True unless the payload source marks a non-user injection."""
+    if not isinstance(payload, dict):
+        return True
+    source = payload.get("source")
+    if not isinstance(source, dict):
+        return True
+    kind = source.get("kind")
+    return kind is None or kind == "user"
+
+
+def build_session_markdown(rows: Any, title: str) -> str:
+    """Render session history rows as the Copy-as-Markdown transcript.
+
+    Mirrors the DSH shape: ``#`` title, user turns as blockquotes, assistant
+    text as paragraphs, tool calls as list lines. Reasoning blocks and
+    unknown event types are skipped.
+    """
+    lines: list[str] = [f"# {title}", ""]
+    if isinstance(rows, list):
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            kind = str(row.get("type", ""))
+            payload = row.get("payload")
+            if kind == "user/message" and _is_user_turn(payload):
+                text = _message_text(payload)
+                if text:
+                    lines.extend(
+                        f"> {line}" if line else ">" for line in text.splitlines()
+                    )
+                    lines.append("")
+            elif kind == "assistant/message":
+                text = _message_text(payload)
+                if text:
+                    lines.append(text)
+                    lines.append("")
+            elif kind == "tool/call":
+                name = payload.get("name") if isinstance(payload, dict) else None
+                lines.append(f"- Tool: {name or 'unknown'}")
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def _schedule(coro_fn: Callable[[], Any]) -> None:
     """Run an async controller action on the NiceGUI event loop."""
     ui.timer(0.01, coro_fn, once=True)
@@ -194,6 +265,8 @@ class ShellController:
             on_refresh_timeline=self.refresh_timeline_tree,
             on_annotate_timeline=self.annotate_timeline_tree,
             on_refresh_inspector=self.refresh_inspector,
+            on_copy_session_markdown=self.copy_session_markdown,
+            on_open_in_app=self.open_in_app,
             build_version=__version__,
         )
 
@@ -464,6 +537,7 @@ class ShellController:
             ]
             if loaded_plugins:
                 self.builtin_plugins = loaded_plugins
+        await self._load_open_in_apps()
         await self.hydrate_pending()
 
     def _refresh_session_drawer(self) -> None:
@@ -1713,11 +1787,24 @@ class ShellController:
 
         _schedule(_persist)
 
+    def _sync_preset_seat(self) -> None:
+        """Re-sync the hero preset seat with state after host preset RPCs.
+
+        Seat selection is optimistic (timeline updates on click); when the
+        host then rejects or confirms a different preset, the seat must
+        follow the settled state or it keeps showing the failed choice.
+        """
+        if self.agent_presets:
+            self.app.set_agent_presets(
+                self.agent_presets, current=self.state.agent_preset or None
+            )
+
     def select_preset(self, preset: str) -> None:
         """Bind the active session to a declarative host preset."""
         previous = self.state.agent_preset
         self.state.agent_preset = preset
         self.app.composer.agent_preset = preset
+        self._sync_preset_seat()
         session_id = self.state.active_session_id or self.session_id
         if session_id in self._fresh_sessions:
             self._pending_options.setdefault(session_id, {})["preset"] = preset
@@ -1737,14 +1824,17 @@ class ShellController:
                     return
                 self.state.agent_preset = previous
                 self.app.composer.agent_preset = previous
+                self._sync_preset_seat()
                 ui.notify(f"Failed to select preset: {exc}", type="negative")
                 return
             if isinstance(result, dict) and isinstance(result.get("preset"), str):
                 self.state.agent_preset = str(result["preset"])
                 self.app.composer.agent_preset = self.state.agent_preset
+                self._sync_preset_seat()
             else:
                 self.state.agent_preset = previous
                 self.app.composer.agent_preset = previous
+                self._sync_preset_seat()
                 ui.notify("Invalid preset response", type="negative")
                 return
             ui.notify(f"Preset: {self.state.agent_preset}", type="positive")
@@ -1908,6 +1998,7 @@ class ShellController:
         previous = self.state.agent_preset
         self.state.agent_preset = preset
         self.app.composer.agent_preset = preset
+        self._sync_preset_seat()
         session_id = self.state.active_session_id or self.session_id
         if session_id in self._fresh_sessions:
             self._pending_options.setdefault(session_id, {})["preset"] = preset
@@ -1930,14 +2021,17 @@ class ShellController:
                     return
                 self.state.agent_preset = previous
                 self.app.composer.agent_preset = previous
+                self._sync_preset_seat()
                 ui.notify(f"Failed to select preset: {exc}", type="negative")
                 return
             if isinstance(result, dict) and isinstance(result.get("preset"), str):
                 self.state.agent_preset = result["preset"]
                 self.app.composer.agent_preset = self.state.agent_preset
+                self._sync_preset_seat()
             else:
                 self.state.agent_preset = previous
                 self.app.composer.agent_preset = previous
+                self._sync_preset_seat()
                 ui.notify("Invalid preset response", type="negative")
 
         _schedule(_run)
@@ -2261,6 +2355,58 @@ class ShellController:
     def refresh_stats(self) -> None:
         """Refresh per-turn/step observability metrics for the active session."""
         _schedule(self._load_stats)
+
+    async def _copy_session_markdown_async(self) -> None:
+        result = await self._call_or_notify(
+            "session.history",
+            {"sessionId": self._active_session(), "limit": 1000},
+        )
+        if result is None:
+            return
+        events = result.get("events")
+        if not isinstance(events, list):
+            ui.notify("Session history unavailable", type="negative")
+            return
+        active = self.state.get_active_session()
+        title = active.title if active is not None else self.session_id
+        markdown = build_session_markdown(events, title)
+        ui.run_javascript(f"navigator.clipboard.writeText({json.dumps(markdown)})")
+        ui.notify("Session copied as Markdown", type="positive")
+
+    def copy_session_markdown(self) -> None:
+        """Copy the active session transcript as Markdown (DSH More-actions)."""
+        _schedule(self._copy_session_markdown_async)
+
+    async def _load_open_in_apps(self) -> None:
+        """Fetch host-detected Open-in applications (silent when unavailable)."""
+        try:
+            result = await self.contract.invoke(
+                self.principal,
+                "openIn.apps",
+                {"sessionId": self._active_session()},
+            )
+        except Exception:
+            return
+        apps = result.get("apps") if isinstance(result, dict) else None
+        valid = (
+            [entry for entry in apps if isinstance(entry, dict)]
+            if isinstance(apps, list)
+            else []
+        )
+        self.app.set_open_in_apps(valid)
+
+    def open_in_app(self, app_id: str) -> None:
+        """Open the active session directory in a host application."""
+
+        async def _run() -> None:
+            result = await self._call_or_notify(
+                "openIn.launch",
+                {"sessionId": self._active_session(), "appId": app_id},
+            )
+            if result is not None:
+                ui.notify(f"Opened session directory in {app_id}", type="positive")
+
+        _schedule(_run)
 
     async def _load_forge(self) -> None:
         result = await self._call_or_notify(
