@@ -60,6 +60,17 @@ async def _resolve_theme_mode(contract: HostContract, principal: Principal) -> s
     return "dark"
 
 
+async def _host_capabilities(
+    contract: HostContract, principal: Principal
+) -> dict[str, Any]:
+    """Best-effort host capability flags for the standalone pages ({} on failure)."""
+    try:
+        raw = await contract.invoke(principal, "host.capabilities")
+    except Exception:
+        return {}
+    return dict(raw) if isinstance(raw, dict) else {}
+
+
 def _install(model: PluginsPageModel, component_id: str) -> None:
     install_component(model, component_id)
 
@@ -373,6 +384,7 @@ def register_pages(
                     model,
                     on_install=_install,
                     on_account_action=_account_action,
+                    capabilities=await _host_capabilities(contract, principal),
                 )
         return None
 

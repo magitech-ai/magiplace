@@ -123,8 +123,9 @@ async def test_permission_catalog_loads_on_startup(permission_gui: User) -> None
         assert controller.state.permission_preset == "workspace-write"
         composer = controller.app.composer
         assert composer._permission_options == HOST_OPTIONS
-        # The button label follows the host vocabulary, not the old default.
-        assert composer.perm_btn.text == "workspace-write"
+        # The button label follows the host vocabulary, rendered as its
+        # display name rather than the raw wire value.
+        assert composer.perm_btn.text == "Workspace Write"
 
         # A failing catalog leaves the composer's built-in defaults alone.
         failing = _PermissionTransport(fail_on={"permission/catalog"})

@@ -25,6 +25,7 @@ from nicegui_ai.mth.state import (
 )
 from nicegui_ai.mth.ui_bundles import MthUiBundle
 
+from magiplace import __version__
 from magiplace.automations import (
     automations_host_from_transport,
 )
@@ -130,7 +131,7 @@ class ShellController:
         self.agent_presets: list[dict[str, Any]] = []
         self.builtin_plugins: list[dict[str, str]] | None = None
 
-        initial_session = MthSession(id=session_id, title=session_id)
+        initial_session = MthSession(id=session_id, title=session_id, draft=True)
         self.state = MthAppState(sessions=[initial_session])
         # Seed before MthApp construction so its first-paint theme script
         # uses the persisted mode instead of flipping after hydration.
@@ -188,6 +189,7 @@ class ShellController:
             on_refresh_timeline=self.refresh_timeline_tree,
             on_annotate_timeline=self.annotate_timeline_tree,
             on_refresh_inspector=self.refresh_inspector,
+            build_version=__version__,
         )
 
         def _host_ui_provider(ctx: Any, registry: Any) -> tuple[MthUiPlugin, ...]:
@@ -213,15 +215,18 @@ class ShellController:
                 MthUiPlugin("plugins", "Plugins", "extension", _navigate_plugins),
                 MthUiPlugin(
                     "automations",
-                    "Automations",
+                    "Automation tasks",
                     "schedule",
                     _navigate_automations,
                 ),
+                # Workflow runs live under More, not as a top-level entry
+                # (DSH sidebar parity); the view itself is unchanged.
                 MthUiPlugin(
                     "workflow",
                     "Workflow",
                     "account_tree",
                     lambda app, box: self.navigate("workflow"),
+                    "more",
                 ),
                 MthUiPlugin(
                     "liveshare",
@@ -1795,13 +1800,22 @@ class ShellController:
     def _apply_active_preset(
         self, updated: UiSettingsState, previous_preset: str
     ) -> None:
-        """Settle an active-preset change live through ``agentPreset/select``."""
+        """Settle an active-preset change live through ``agentPreset/select``.
+
+        A session with no live agent yet (fresh load, persisted preference)
+        buffers the preset for its first prompt — mirroring
+        :meth:`select_preset` — instead of reverting with an error toast.
+        """
         if updated.active_preset == previous_preset:
             return
         preset = updated.active_preset
         previous = self.state.agent_preset
         self.state.agent_preset = preset
         self.app.composer.agent_preset = preset
+        session_id = self.state.active_session_id or self.session_id
+        if session_id in self._fresh_sessions:
+            self._pending_options.setdefault(session_id, {})["preset"] = preset
+            return
 
         async def _run() -> None:
             try:
@@ -1809,11 +1823,15 @@ class ShellController:
                     self.principal,
                     "agentPreset.select",
                     {
-                        "sessionId": self.state.active_session_id or self.session_id,
+                        "sessionId": session_id,
                         "presetId": preset,
                     },
                 )
             except Exception as exc:
+                if self._is_missing_agent_error(exc):
+                    self._fresh_sessions.add(session_id)
+                    self._pending_options.setdefault(session_id, {})["preset"] = preset
+                    return
                 self.state.agent_preset = previous
                 self.app.composer.agent_preset = previous
                 ui.notify(f"Failed to select preset: {exc}", type="negative")
