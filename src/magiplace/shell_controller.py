@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import re
@@ -116,6 +117,8 @@ class ShellController:
         self.root = root.rstrip("/")
         self.settings = UiSettingsState(theme_mode=theme_mode)
         self.shortcuts = ShortcutsRegistry()
+        self.composer_drafts: dict[str, str] = {}
+        self._draft_generation = 0
         self.ingested: int = 0
         self.terminal_id: str | None = None
         self._terminal_seq: int = 0
@@ -147,6 +150,7 @@ class ShellController:
             on_send_prompt=self.send_prompt,
             on_open_deliverable_host=self.open_deliverable,
             on_send_with_attachments=self.send_prompt,
+            on_draft_change=self._on_draft_change,
             on_abort_turn=self.abort_turn,
             on_run_terminal_command=self.run_terminal_command,
             on_open_settings=self.open_settings,
@@ -327,6 +331,19 @@ class ShellController:
             bindings = None
         if isinstance(bindings, dict) and isinstance(bindings.get("value"), dict):
             self.shortcuts.apply_bindings(bindings["value"])
+        try:
+            drafts = await self.contract.invoke(
+                self.principal, "settings.get", {"key": "ui.composer_drafts"}
+            )
+        except Exception:
+            drafts = None
+        if isinstance(drafts, dict) and isinstance(drafts.get("value"), dict):
+            self.composer_drafts = {
+                str(key): value
+                for key, value in drafts["value"].items()
+                if isinstance(value, str)
+            }
+        self._restore_active_draft()
         try:
             listed = await self.contract.invoke(self.principal, "session.list")
         except Exception:
@@ -701,10 +718,43 @@ class ShellController:
                 media_type=media_type,
             )
 
+    def _on_draft_change(self, key: str, text: str) -> None:
+        """Record a composer TEXT draft (never attachments), debounced persist."""
+        if text:
+            self.composer_drafts[key] = text
+        else:
+            self.composer_drafts.pop(key, None)
+        self._draft_generation += 1
+        generation = self._draft_generation
+
+        async def _flush() -> None:
+            await asyncio.sleep(0.5)
+            if generation == self._draft_generation:
+                await self._persist_drafts()
+
+        _schedule(_flush)
+
+    async def _persist_drafts(self) -> None:
+        """Persist composer drafts through host settings; failure is silent."""
+        try:
+            await self.contract.invoke(
+                self.principal,
+                "settings.set",
+                {"key": "ui.composer_drafts", "value": dict(self.composer_drafts)},
+            )
+        except Exception:
+            return
+
+    def _restore_active_draft(self) -> None:
+        """Show the active session's persisted draft (empty when none)."""
+        key = self.state.active_session_id or "new"
+        self.app.composer.set_text(self.composer_drafts.get(key, ""))
+
     def select_session(self, session_id: str) -> None:
         """Switch active session id, rebind the live feed, and replay history."""
         self.session_id = session_id
         self.state.active_session_id = session_id
+        self._restore_active_draft()
         if self.event_feed is not None:
             self.event_feed.switch_session(session_id)
         _schedule(self._replay_history)
@@ -1302,6 +1352,7 @@ class ShellController:
             session_id = self.state.create_session(workspace=workspace).id
         self.state.active_session_id = session_id
         self.session_id = session_id
+        self._restore_active_draft()
         self._fresh_sessions.add(session_id)
         self.state.plan_mode = False
         self.app.composer.plan_mode = False
