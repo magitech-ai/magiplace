@@ -126,6 +126,21 @@ async def test_apply_active_preset_buffers_when_no_live_agent(gui: User) -> None
     assert "s-1" in controller._fresh_sessions
 
 
+async def test_apply_active_preset_buffers_without_rpc_when_fresh(gui: User) -> None:
+    """A fresh (no live agent) session buffers without any preset RPC."""
+    await gui.open("/visual-parity-probe")
+    transport = _Transport()
+    with gui:
+        controller = _controller(transport)
+        controller.state.agent_preset = "standard"
+        controller._fresh_sessions.add("s-1")
+        controller.apply_settings(replace(controller.settings, active_preset="minimal"))
+    await asyncio.sleep(0.3)
+    assert [call for call in transport.calls if call[0] == "agentPreset/select"] == []
+    assert controller._pending_options["s-1"]["preset"] == "minimal"
+    assert controller.state.agent_preset == "minimal"
+
+
 async def test_apply_active_preset_still_reverts_on_real_failure(gui: User) -> None:
     await gui.open("/visual-parity-probe")
     transport = _Transport(select_error="boom")
