@@ -752,18 +752,20 @@ class ShellController:
                 self.app.timeline.stop_running_tail()
                 ui.notify(str(exc), type="negative")
                 return
-            command_text = (
-                str(result.get("commandResult"))
-                if isinstance(result, dict) and result.get("commandResult")
-                else None
+            command_result = (
+                result.get("commandResult") if isinstance(result, dict) else None
             )
-            if command_text is not None:
+            if command_result is not None:
                 # The host executed a slash command instead of prompting the
                 # model: drop the optimistic turn and surface its result.
+                # Key presence (not truthiness) gates this: an empty result
+                # text must still clear the optimistic turn.
                 self._remove_failed_turn(text, target_session)
                 self.app.composer.set_running(False)
                 self.app.timeline.stop_running_tail()
-                ui.notify(command_text, type="positive")
+                if str(command_result):
+                    ui.notify(str(command_result), type="positive")
+                await self._load_stats()
             self._fresh_sessions.discard(target_session)
             await self._flush_pending_options(target_session)
 

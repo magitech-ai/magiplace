@@ -87,7 +87,10 @@ async def test_command_result_replaces_optimistic_turn(
         ui, "notify", lambda msg, **kw: notices.append((str(msg), kw.get("type", "")))
     )
     transport = _RoutingTransport(
-        {"session_prompt": {"commandResult": "Compacted: pruned tool results."}}
+        {
+            "session_prompt": {"commandResult": "Compacted: pruned tool results."},
+            "session/stats": {"summary": {"contextWindow": 64000}},
+        }
     )
     await probe_gui.open("/slash-probe")
     with probe_gui:
@@ -104,6 +107,51 @@ async def test_command_result_replaces_optimistic_turn(
     assert [turn.user_text for turn in session.turns] == []
     assert running == [False]
     assert notices == [("Compacted: pruned tool results.", "positive")]
+    # Stats refresh after the command reflects post-compaction pressure.
+    assert ctrl.app.state.context_occupancy.context_window == 64000
+
+
+async def test_empty_command_result_still_clears_the_turn(
+    probe_gui: User, run_schedule: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An empty commandResult must not leave the optimistic turn spinning."""
+    notices: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        ui, "notify", lambda msg, **kw: notices.append((str(msg), kw.get("type", "")))
+    )
+    transport = _RoutingTransport({"session_prompt": {"commandResult": ""}})
+    await probe_gui.open("/slash-probe")
+    with probe_gui:
+        ctrl = _controller(transport)
+        ctrl.app.state.add_turn("/compact")
+        running: list[bool] = []
+        ctrl.app.composer.set_running = lambda value: running.append(bool(value))  # type: ignore[method-assign]
+        ctrl.app.timeline.stop_running_tail = lambda: None  # type: ignore[method-assign]
+        ctrl.send_prompt("/compact")
+        await asyncio.sleep(0)
+
+    session = ctrl.state.get_active_session()
+    assert session is not None
+    assert [turn.user_text for turn in session.turns] == []
+    assert running == [False]
+    assert notices == []
+
+
+async def test_non_dict_prompt_result_takes_the_normal_path(
+    probe_gui: User, run_schedule: None
+) -> None:
+    """A non-dict prompt response is a normal prompt: the turn stays."""
+    transport = _RoutingTransport({"session_prompt": "ok"})
+    await probe_gui.open("/slash-probe")
+    with probe_gui:
+        ctrl = _controller(transport)
+        ctrl.app.state.add_turn("hello")
+        ctrl.send_prompt("hello")
+        await asyncio.sleep(0)
+
+    session = ctrl.state.get_active_session()
+    assert session is not None
+    assert [turn.user_text for turn in session.turns] == ["hello"]
 
 
 async def test_replay_loads_stats_as_the_context_window_source(
