@@ -795,7 +795,7 @@ wheels = [
 
 [[package]]
 name = "magimoire"
-version = "0.4.4"
+version = "0.4.5"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "animas" },
@@ -803,9 +803,9 @@ dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6c/cd/c921c90de4c4a73a084f9bf840716da7367c84f670444591ef782b87caa8/magimoire-0.4.4.tar.gz", hash = "sha256:2ae8c35d4a02e886b314d409f4ee74f597822fec002d946db5c9ab2255deef20", size = 667067, upload-time = "2026-12-11T06:39:01.13Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/97/da/cad89504a09adf4ab387fe6b742dc803afc0a7781765c1150f2f8c486abc/magimoire-0.4.5.tar.gz", hash = "sha256:0e80ca2bc419a4be422fa85d3e778bad89c035baca04c495df83ea19e6a40ed0", size = 667124, upload-time = "2026-12-11T08:17:49.719Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1f/65/0cb763057c3dcd184bd2160ae82986ac8105926a155d405d7c114c363ddb/magimoire-0.4.4-py3-none-any.whl", hash = "sha256:b5f8e9e2e7280a7360e9d726c0b3936457586e4d0a591dd3e0b3754843b52972", size = 791481, upload-time = "2026-12-11T06:38:59.958Z" },
+    { url = "https://files.pythonhosted.org/packages/5e/c0/a476b71c04742e8debb7b0b3ba48f83c4d67cbfa3e711c5be000e72b7b57/magimoire-0.4.5-py3-none-any.whl", hash = "sha256:3fe70586dd908e1076a5a93986b7d52d243f8516822465f990f1e9b5bef1fe5e", size = 791532, upload-time = "2026-12-11T08:17:48.641Z" },
 ]
 
 [[package]]
@@ -835,7 +835,7 @@ dev = [
 requires-dist = [
     { name = "animas", specifier = ">=2.1,<3" },
     { name = "httpx", specifier = ">=0.27.0" },
-    { name = "magimoire", specifier = ">=0.4.4" },
+    { name = "magimoire", specifier = ">=0.4.5" },
     { name = "magirunes", specifier = ">=0.4.0" },
     { name = "nicegui", specifier = ">=3.18.0" },
     { name = "nicegui-ai", specifier = ">=0.4.9" },
