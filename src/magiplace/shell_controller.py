@@ -743,13 +743,27 @@ class ShellController:
 
         async def _run() -> None:
             try:
-                await self.contract.invoke(self.principal, "session.prompt", params)
+                result = await self.contract.invoke(
+                    self.principal, "session.prompt", params
+                )
             except Exception as exc:
                 self._restore_failed_prompt(text, attachments, target_session)
                 self.app.composer.set_running(False)
                 self.app.timeline.stop_running_tail()
                 ui.notify(str(exc), type="negative")
                 return
+            command_text = (
+                str(result.get("commandResult"))
+                if isinstance(result, dict) and result.get("commandResult")
+                else None
+            )
+            if command_text is not None:
+                # The host executed a slash command instead of prompting the
+                # model: drop the optimistic turn and surface its result.
+                self._remove_failed_turn(text, target_session)
+                self.app.composer.set_running(False)
+                self.app.timeline.stop_running_tail()
+                ui.notify(command_text, type="positive")
             self._fresh_sessions.discard(target_session)
             await self._flush_pending_options(target_session)
 
@@ -862,6 +876,9 @@ class ShellController:
             )
             self._deliver(projected)
         self.ingested = len(self.projector.events)
+        # session.stats is the single source for contextWindow; loading it on
+        # activation (not only on Stats-tab open) lets the meter render.
+        await self._load_stats()
 
     def abort_turn(self) -> None:
         """Cancel the active turn through the host session controller."""
