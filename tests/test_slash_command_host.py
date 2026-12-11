@@ -174,3 +174,31 @@ async def test_replay_loads_stats_as_the_context_window_source(
     assert ctrl.app.state.context_occupancy.context_window == 128000
     assert ctrl.app.composer.context_meter.visible is True
     assert any(method == "session/stats" for method, _ in transport.calls)
+
+
+async def test_error_command_result_notifies_as_negative(
+    probe_gui: User, run_schedule: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An error-kind commandResult (e.g. /compact with args) notifies negatively."""
+    notices: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        ui, "notify", lambda msg, **kw: notices.append((str(msg), kw.get("type", "")))
+    )
+    transport = _RoutingTransport(
+        {
+            "session_prompt": {
+                "commandResult": "Usage: /compact (no arguments)",
+                "commandResultKind": "error",
+            }
+        }
+    )
+    await probe_gui.open("/slash-probe")
+    with probe_gui:
+        ctrl = _controller(transport)
+        ctrl.app.state.add_turn("/compact now")
+        ctrl.app.composer.set_running = lambda value: None  # type: ignore[method-assign]
+        ctrl.app.timeline.stop_running_tail = lambda: None  # type: ignore[method-assign]
+        ctrl.send_prompt("/compact now")
+        await asyncio.sleep(0)
+
+    assert notices == [("Usage: /compact (no arguments)", "negative")]

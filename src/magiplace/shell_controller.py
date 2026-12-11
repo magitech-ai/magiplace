@@ -755,6 +755,9 @@ class ShellController:
             command_result = (
                 result.get("commandResult") if isinstance(result, dict) else None
             )
+            command_kind = (
+                result.get("commandResultKind") if isinstance(result, dict) else None
+            )
             if command_result is not None:
                 # The host executed a slash command instead of prompting the
                 # model: drop the optimistic turn and surface its result.
@@ -764,7 +767,10 @@ class ShellController:
                 self.app.composer.set_running(False)
                 self.app.timeline.stop_running_tail()
                 if str(command_result):
-                    ui.notify(str(command_result), type="positive")
+                    ui.notify(
+                        str(command_result),
+                        type="negative" if command_kind == "error" else "positive",
+                    )
                 await self._load_stats()
             self._fresh_sessions.discard(target_session)
             await self._flush_pending_options(target_session)
