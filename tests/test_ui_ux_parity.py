@@ -14,7 +14,7 @@ from nicegui.testing import User
 
 from magiplace.contract import HostContract, InProcessTransport, Principal
 from magiplace.events import EventProjector, SessionEventFeed
-from magiplace.pages import register_pages
+from magiplace.pages import BASE_UI_BUNDLE, register_pages
 from magiplace.settings_modal import SettingsModal, UiSettingsState
 from magiplace.shell_controller import WELCOME_MESSAGE, ShellController
 from magiplace.shortcuts_modal import (
@@ -126,6 +126,11 @@ async def test_in_process_transport_slash_resolution() -> None:
     assert res3["method"] == "job_list"
 
 
+def test_base_ui_bundle_id_follows_d_043() -> None:
+    """The host enables the renamed base bundle; no mth-* alias remains."""
+    assert BASE_UI_BUNDLE == "magimoire-base-ui"
+
+
 async def test_shell_controller_mounts_profile_ui_bundles(
     gui: User,
     monkeypatch: pytest.MonkeyPatch,
@@ -152,7 +157,7 @@ async def test_shell_controller_mounts_profile_ui_bundles(
         assert service is not None
         await ctx.flush()
         assert set(service.mounted_ids()) == {
-            "mth-base-ui",
+            "magimoire-base-ui",
             "magiplace-host",
         }
         assert controller.app.ui_plugins.get("plugins") is not None
@@ -166,7 +171,7 @@ async def test_shell_controller_mounts_profile_ui_bundles(
                 plugin.render(controller.app, container)
         assert navigated == ["plugins", "automations", "liveshare"]
         await service.unmount("magiplace-host")
-        await service.unmount("mth-base-ui")
+        await service.unmount("magimoire-base-ui")
         await ctx.flush()
 
 

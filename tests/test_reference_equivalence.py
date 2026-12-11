@@ -236,3 +236,38 @@ async def test_session_event_feed() -> None:
         "s",
     )
     assert await empty.poll() == []
+
+
+def test_usage_projection_forwards_context_window() -> None:
+    """The harness usage record's contextWindow reaches the UI usage event (#31)."""
+    events = project_event(
+        SimpleNamespace(
+            type="assistant/message",
+            payload={
+                "message": {"content": []},
+                "usage": {
+                    "inputTokens": 10,
+                    "outputTokens": 2,
+                    "totalTokens": 12,
+                    "contextWindow": 128000,
+                },
+            },
+            seq=4,
+        )
+    )
+    usage = next(event for event in events if event.kind == "usage")
+    assert usage.payload["contextWindow"] == 128000
+    assert usage.payload["totalTokens"] == 12
+
+    malformed = project_event(
+        SimpleNamespace(
+            type="assistant/message",
+            payload={
+                "message": {"content": []},
+                "usage": {"totalTokens": 1, "contextWindow": "n/a"},
+            },
+            seq=5,
+        )
+    )
+    bad = next(event for event in malformed if event.kind == "usage")
+    assert "contextWindow" not in bad.payload

@@ -202,6 +202,8 @@ class ShellController:
         self._pending_options: dict[str, dict[str, Any]] = {}
         self._pinned_ids: set[str] = set()
         self._archived_ids: set[str] = set()
+        # UI turn id -> harness turn/start event sequence, for turn-boundary forks.
+        self._turn_event_seqs: dict[str, int] = {}
         self.host_capabilities: dict[str, Any] = {}
         self.agent_presets: list[dict[str, Any]] = []
         self.builtin_plugins: list[dict[str, str]] | None = None
@@ -672,6 +674,10 @@ class ShellController:
         """Track pending interactive asks, then apply each event to MthApp."""
         for event in events:
             self._track_pending(event)
+            if event.kind == "turn-start":
+                turn = self.app.state.get_active_turn()
+                if turn is not None:
+                    self._turn_event_seqs[turn.turn_id] = int(event.raw.get("seq", 0))
             self.app.apply_ui_event(event.kind, event.payload, event.raw)
             if event.kind == "action-card-decision":
                 data = event.payload.get("data")
@@ -1436,18 +1442,23 @@ class ShellController:
         self._refresh_session_drawer()
         self._show_fresh_session_welcome(session_id)
 
-    def fork_session(self, session_id: str) -> None:
-        """Fork a harness session via HostContract and switch to the host fork."""
+    def fork_session(self, session_id: str, turn_id: str | None = None) -> None:
+        """Fork a harness session, optionally at a UI turn's event boundary."""
         placeholder = (
             self.state.get_active_session()
             if self.state.active_session_id != self.session_id
             else None
         )
 
+        at_seq = self._turn_event_seqs.get(turn_id) if turn_id is not None else None
+        params: dict[str, Any] = {"sessionId": session_id}
+        if at_seq is not None:
+            params["atSeq"] = at_seq
+
         async def _run() -> None:
             try:
                 result = await self.contract.invoke(
-                    self.principal, "session.fork", {"sessionId": session_id}
+                    self.principal, "session.fork", params
                 )
             except Exception as exc:
                 if placeholder is not None and placeholder in self.state.sessions:

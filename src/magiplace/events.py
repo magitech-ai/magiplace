@@ -53,17 +53,18 @@ def project_event(event: Any) -> list[UiEvent]:
             input_tokens = int(usage.get("inputTokens", 0))
             output_tokens = int(usage.get("outputTokens", 0))
             total_tokens = int(usage.get("totalTokens", input_tokens + output_tokens))
-            result.append(
-                UiEvent(
-                    "usage",
-                    {
-                        "inputTokens": input_tokens,
-                        "outputTokens": output_tokens,
-                        "totalTokens": total_tokens,
-                    },
-                    raw,
-                )
-            )
+            projected: dict[str, Any] = {
+                "inputTokens": input_tokens,
+                "outputTokens": output_tokens,
+                "totalTokens": total_tokens,
+            }
+            try:
+                context_window = int(usage.get("contextWindow", 0))
+            except (TypeError, ValueError):
+                context_window = 0
+            if context_window > 0:
+                projected["contextWindow"] = context_window
+            result.append(UiEvent("usage", projected, raw))
         return result
     if kind == "tool/call":
         return [
@@ -99,6 +100,8 @@ def project_event(event: Any) -> list[UiEvent]:
                 raw,
             )
         ]
+    if kind == "turn/start":
+        return [UiEvent("turn-start", {"turn": payload.get("turn")}, raw)]
     if kind == "turn/end":
         return [UiEvent("turn-end", {"reason": payload.get("reason")}, raw)]
     if kind == "approval/asked":
