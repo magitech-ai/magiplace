@@ -585,14 +585,17 @@ async def test_web_auth_startup_and_gated_routes() -> None:
     assert seen["show"] is False
 
     seen_auth: dict[str, Any] = {}
+    opened: list[str] = []
     cli.serve_web(
         [],
         contract=HostContract(_ParityTransport()),
         run=lambda **kw: seen_auth.update(kw),
         out=None,
+        browser_opener=lambda url, host, port: opened.append(url),
     )
-    assert isinstance(seen_auth["show"], str)
-    assert "?token=" in seen_auth["show"]
+    assert seen_auth["show"] is False
+    assert len(opened) == 1
+    assert "?token=" in opened[0]
 
     async with app.router.lifespan_context(app):
         for route in ("/web-gated", "/web-gated/plugins", "/web-gated/liveshare"):
