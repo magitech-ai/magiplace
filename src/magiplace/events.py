@@ -53,18 +53,18 @@ def project_event(event: Any) -> list[UiEvent]:
             input_tokens = int(usage.get("inputTokens", 0))
             output_tokens = int(usage.get("outputTokens", 0))
             total_tokens = int(usage.get("totalTokens", input_tokens + output_tokens))
-            projected: dict[str, Any] = {
-                "inputTokens": input_tokens,
-                "outputTokens": output_tokens,
-                "totalTokens": total_tokens,
-            }
-            try:
-                context_window = int(usage.get("contextWindow", 0))
-            except (TypeError, ValueError):
-                context_window = 0
-            if context_window > 0:
-                projected["contextWindow"] = context_window
-            result.append(UiEvent("usage", projected, raw))
+            # Token counts only: contextWindow has one source, session.stats.
+            result.append(
+                UiEvent(
+                    "usage",
+                    {
+                        "inputTokens": input_tokens,
+                        "outputTokens": output_tokens,
+                        "totalTokens": total_tokens,
+                    },
+                    raw,
+                )
+            )
         return result
     if kind == "tool/call":
         return [
