@@ -65,9 +65,13 @@ def test_serve_web(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     seen: dict[str, Any] = {}
+    opened: list[tuple[str, str, int]] = []
 
     def _run(**kwargs: Any) -> None:
         seen.update(kwargs)
+
+    def _open(url: str, host: str, port: int) -> None:
+        opened.append((url, host, port))
 
     stream = io.StringIO()
     startup = cli.serve_web(
@@ -88,32 +92,46 @@ def test_serve_web(
         marketplace=InMemoryMarketplace(),
         run=_run,
         out=stream,
+        browser_opener=_open,
     )
     assert startup.public_url == "https://app.example/ui/"
-    assert "magi web: https://app.example/ui/" in stream.getvalue()
+    printed = stream.getvalue().strip()
+    assert printed.startswith("magi web: https://app.example/ui/?token=")
     assert seen["port"] == 9999
     assert seen["ssl_certfile"] == "c.pem"
     assert seen["ssl_keyfile"] == "k.pem"
-    assert isinstance(seen["show"], str)
-    assert seen["show"].startswith("https://app.example/ui/?token=")
+    assert seen["show"] is False
+    assert opened == [(printed.removeprefix("magi web: "), "10.0.0.7", 9999)]
 
     seen.clear()
+    opened.clear()
     cli.serve_web(
         ["--no-open"],
         contract=HostContract(_Transport()),
         run=_run,
         out=io.StringIO(),
+        browser_opener=_open,
     )
     assert seen["show"] is False
+    assert opened == []
     assert "ssl_certfile" not in seen
 
+    third = io.StringIO()
     cli.serve_web(
         ["--host", "10.0.0.7"],
         contract=HostContract(_Transport()),
         run=_run,
-        out=io.StringIO(),
+        out=third,
+        browser_opener=_open,
     )
     assert "plain HTTP" in capsys.readouterr().err
+    assert opened == [
+        (
+            third.getvalue().strip().removeprefix("magi web: "),
+            "10.0.0.7",
+            8080,
+        )
+    ]
 
 
 def test_serve_web_forwards_entry_providers() -> None:
@@ -187,9 +205,11 @@ def test_host_entrypoints_load_env(
     )
     monkeypatch.setattr(cli.ui, "run", lambda **kwargs: seen.append("run"))
     monkeypatch.setattr(cli, "register_pages", lambda *args, **kwargs: None)
+    monkeypatch.setattr(cli, "schedule_browser_open", lambda *args: seen.append("open"))
     cli.serve_web([], out=io.StringIO())
     cli.serve_desktop([])
     assert seen.count("env") == 2
+    assert seen.count("open") == 1
 
 
 def test_serve_desktop_viewer_client_when_relay_configured(

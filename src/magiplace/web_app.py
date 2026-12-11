@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import socket
+import threading
+import time
+import webbrowser
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
@@ -75,3 +79,35 @@ class WebApp:
     def shell_variables(self) -> dict[str, str]:
         """Variables surfaced into the agent's shell environment."""
         return {"MAGI_WEB_URL": self.get_advertised_url()}
+
+
+def _listener_accepts(host: str, port: int) -> bool:
+    """Return True when a TCP connection to the listener succeeds."""
+    try:
+        with socket.create_connection((host, port), timeout=0.25):
+            return True
+    except OSError:
+        return False
+
+
+def schedule_browser_open(
+    url: str,
+    host: str,
+    port: int,
+    *,
+    open_url: Callable[[str], object] = webbrowser.open,
+    probe: Callable[[str, int], bool] = _listener_accepts,
+    delay: Callable[[float], None] = time.sleep,
+) -> threading.Thread:
+    """Open ``url`` in the default browser once ``host:port`` accepts connections."""
+
+    def wait_then_open() -> None:
+        while not probe(host, port):
+            delay(0.1)
+        open_url(url)
+
+    thread = threading.Thread(
+        target=wait_then_open, daemon=True, name="magi-web-browser"
+    )
+    thread.start()
+    return thread

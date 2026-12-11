@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import socket
+
 import pytest
 
 from magiplace.contract import (
@@ -17,7 +19,14 @@ from magiplace.startup import (
     parse_public_url,
     parse_web_args,
 )
-from magiplace.web_app import WebApp, WebEntryUrl, bind_url_host, is_loopback_host
+from magiplace.web_app import (
+    WebApp,
+    WebEntryUrl,
+    _listener_accepts,
+    bind_url_host,
+    is_loopback_host,
+    schedule_browser_open,
+)
 
 
 async def test_principal_and_contract() -> None:
@@ -179,3 +188,31 @@ def test_web_app_service() -> None:
     entries = published.collect_entry_urls()
     assert entries[0] == WebEntryUrl("magi web", "https://app.example/ui/", True)
     assert entries[1].open is False
+
+
+def test_schedule_browser_open_opens_exact_entry_url() -> None:
+    opened: list[str] = []
+    delays: list[float] = []
+    probes = iter([False, True])
+
+    thread = schedule_browser_open(
+        "https://app.example/ui/?token=abc",
+        "127.0.0.1",
+        8080,
+        open_url=opened.append,
+        probe=lambda host, port: next(probes),
+        delay=delays.append,
+    )
+    thread.join(timeout=2)
+    assert not thread.is_alive()
+    assert opened == ["https://app.example/ui/?token=abc"]
+    assert delays == [0.1]
+
+
+def test_listener_accepts_reports_open_and_closed_ports() -> None:
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        assert _listener_accepts("127.0.0.1", port) is True
+    assert _listener_accepts("127.0.0.1", 0) is False

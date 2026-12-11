@@ -30,7 +30,12 @@ from magiplace.startup import (
     parse_desktop_args,
     parse_web_args,
 )
-from magiplace.web_app import EntryProvider, WebApp, WebEntryUrl
+from magiplace.web_app import (
+    EntryProvider,
+    WebApp,
+    WebEntryUrl,
+    schedule_browser_open,
+)
 
 RunFn = Callable[..., None]
 
@@ -116,6 +121,7 @@ def serve_web(
     run: RunFn | None = None,
     out: Any = None,
     entry_providers: Sequence[EntryProvider] = (),
+    browser_opener: Callable[[str, str, int], object] | None = None,
 ) -> WebStartup:
     """Parse, announce and serve the Web GUI."""
     load_host_env()
@@ -169,15 +175,20 @@ def serve_web(
         ui_profile=effective_profile,
         personalized_pages=personalized_pages_from_contract(host_contract),
     )
+    if startup.open_browser and browser_url is not None:
+        # NiceGUI's `show` takes a path relative to its own listener origin, which
+        # cannot express the advertised entry URL (public URL, auth token). Hand the
+        # exact URL to the browser opener once the listener is accepting instead.
+        (browser_opener or schedule_browser_open)(
+            browser_url, startup.host, startup.port
+        )
     options: dict[str, Any] = {
         "host": startup.host,
         "port": startup.port,
         "title": "Magimoire",
         "dark": True,
         "reload": False,
-        "show": (
-            browser_url if startup.open_browser and browser_url is not None else False
-        ),
+        "show": False,
     }
     if startup.tls_cert is not None and startup.tls_key is not None:
         options["ssl_certfile"] = startup.tls_cert
