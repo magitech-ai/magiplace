@@ -37,6 +37,7 @@ from magiplace.settings_modal import UiSettingsState
 from magiplace.shell_controller import ShellController
 
 _THEME_MODES = ("dark", "light", "system")
+BASE_UI_BUNDLE = "magimoire-base-ui"
 
 
 async def _resolve_theme_mode(contract: HostContract, principal: Principal) -> str:
@@ -274,14 +275,14 @@ def register_pages(
     shared_projection = projector or (
         event_feed.projector if event_feed else EventProjector()
     )
-    enabled_ui_bundles: tuple[str, ...] = ("mth-base-ui", "magiplace-host")
+    enabled_ui_bundles: tuple[str, ...] = (BASE_UI_BUNDLE, "magiplace-host")
     if ui_profile:
         from magimoire.profiles.launcher import (
             read_components,
         )
 
         enabled_ui_bundles = (
-            "mth-base-ui",
+            BASE_UI_BUNDLE,
             "magiplace-host",
             *read_components(ui_profile),
         )
