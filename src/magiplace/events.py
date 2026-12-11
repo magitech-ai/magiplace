@@ -99,6 +99,8 @@ def project_event(event: Any) -> list[UiEvent]:
                 raw,
             )
         ]
+    if kind == "turn/start":
+        return [UiEvent("turn-start", {"turn": payload.get("turn")}, raw)]
     if kind == "turn/end":
         return [UiEvent("turn-end", {"reason": payload.get("reason")}, raw)]
     if kind == "approval/asked":
