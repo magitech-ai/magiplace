@@ -261,6 +261,9 @@ class ShellController:
             on_open_deliverable_host=self.open_deliverable,
             on_send_with_attachments=self.send_prompt,
             on_draft_change=self._on_draft_change,
+            on_theme_change=lambda m: self.apply_settings(
+                replace(self.settings, theme_mode=m)
+            ),
             on_abort_turn=self.abort_turn,
             on_run_terminal_command=self.run_terminal_command,
             on_open_settings=self.open_settings,
