@@ -16,7 +16,7 @@ from typing import Any
 
 import httpx
 import pytest
-from nicegui import app, ui
+from nicegui import app, background_tasks, ui
 from nicegui.testing import User
 
 from magiplace.contract import HostContract, Principal
@@ -138,6 +138,41 @@ async def test_replay_history_is_idempotent_per_session(replay_gui: User) -> Non
         assert [t.user_text for t in session.turns] == ["hey"]
         assert len(session.trajectory) == first_trajectory
         assert len(ctrl.app.timeline._turn_containers) == 1  # noqa: SLF001
+
+
+async def test_select_session_runs_replay_as_background_task(
+    replay_gui: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """select_session must not route replay through schedule_once.
+
+    schedule_once's sentinel lives in the drawer slot that the select
+    handler re-renders, so the replay task is cancelled before it runs
+    (observed live: no replay execution on session switch; the feed poll
+    then re-delivers the backlog over state-rendered turns). Replay is
+    data delivery and must run as a plain background task.
+    """
+    scheduled: list[Any] = []
+    real_create = background_tasks.create
+
+    def fake_create(awaitable: Any, **kwargs: Any) -> asyncio.Task[Any]:
+        if kwargs.get("name") == "history-replay":
+            scheduled.append(awaitable)
+            return asyncio.get_running_loop().create_task(awaitable)
+        return real_create(awaitable, **kwargs)
+
+    monkeypatch.setattr(
+        "magiplace.shell_controller.background_tasks.create", fake_create
+    )
+    transport = _FakeTransport()
+    await replay_gui.open("/replay-probe")
+    with replay_gui:
+        ctrl = await _make_controller(replay_gui, transport)
+        ctrl.select_session("s1")
+        assert len(scheduled) == 1
+        await asyncio.sleep(0.5)
+        session = ctrl.state.get_active_session()
+        assert session is not None
+        assert [t.user_text for t in session.turns] == ["hey"]
 
 
 async def _make_controller(
