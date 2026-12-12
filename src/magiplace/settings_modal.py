@@ -60,13 +60,13 @@ class UiSettingsState:
     active_preset: str = "standard"
     default_model: str = ""
     reasoning_effort: str = "medium"
-    # Persisted preference only: no live host consumer exposed this release.
+    # Live host limit: pushed to the host service on settings apply.
     subagent_max_concurrent: int = 4
-    # Persisted preference only: no live host consumer exposed this release.
+    # Live host limit: pushed to the host service on settings apply.
     shell_timeout_ms: int = 120000
-    # Persisted preference only: no live host consumer exposed this release.
+    # Live host limit: pushed to the host service on settings apply.
     shell_max_output_bytes: int = 64000
-    # Persisted preference only: no live host consumer exposed this release.
+    # Live host limit: pushed to the host service on settings apply.
     agent_loop_parallel_cap: int = 4
     custom_presets: list[list[str]] = field(default_factory=list)
 
@@ -536,10 +536,9 @@ class SettingsModal(ui.dialog):
     def _render_service_section(self, section: str) -> None:
         """Render the dsh-style built-in service pages with truthful host state.
 
-        Shell/Agent Loop/Subagent limits are persisted preferences: the host
-        reads service limits from profile configuration at startup and exposes
-        no live RPC for them in this release, so the forms say so plainly
-        instead of pretending to apply live.
+        Shell/Agent Loop/Subagent limits apply live: stepping a value
+        persists the preference and pushes it to the running host service
+        (see ``ShellController._push_service_limits``).
         """
         labels = {sid: label for sid, label, _icon in SERVICE_SECTIONS}
         ui.label(labels.get(section, section)).classes(
@@ -547,8 +546,8 @@ class SettingsModal(ui.dialog):
         )
         if section == "shell":
             ui.label(
-                "Persisted preferences for the shell service. The host reads "
-                "shell limits from profile configuration at startup."
+                "Shell limits apply to the running host immediately. "
+                "Changes also persist as your preferences."
             ).classes("text-[11px] mth-ink-muted pb-2")
             self._font_row(
                 "Command timeout",
@@ -565,8 +564,8 @@ class SettingsModal(ui.dialog):
             return
         if section == "agent-loop":
             ui.label(
-                "Persisted preference for the agent loop. The host reads "
-                "dispatch limits from profile configuration at startup."
+                "The parallel tool-call cap applies to the running host "
+                "immediately. Changes also persist as your preferences."
             ).classes("text-[11px] mth-ink-muted pb-2")
             self._font_row(
                 "Max parallel tool calls",
@@ -577,8 +576,8 @@ class SettingsModal(ui.dialog):
             return
         if section == "subagents":
             ui.label(
-                "Persisted preference for subagents. The host reads "
-                "delegation limits from profile configuration at startup."
+                "The concurrency limit applies to the running host "
+                "immediately. Changes also persist as your preferences."
             ).classes("text-[11px] mth-ink-muted pb-2")
             self._font_row(
                 "Max concurrent subagents",
@@ -638,8 +637,8 @@ class SettingsModal(ui.dialog):
                     )
 
         ui.label(
-            "Runtime Limits are owned by the host services and are not "
-            "exposed through a live RPC in this release."
+            "Runtime limits live on the Shell, Agent Loop and Subagent "
+            "pages above and apply to the running host immediately."
         ).classes("text-[11px] mth-ink-muted pt-2 border-t mth-border-seam w-full")
 
     def _set_plugin_query(self, value: str) -> None:

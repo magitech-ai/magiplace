@@ -98,12 +98,13 @@ async def test_service_settings_pages_render_and_adjust_live_limits(
 
         monkeypatch.setattr(modal, "_font_row", capture_font_row)
 
-        # The shell / agent-loop / subagent service pages render truthfully:
-        # they expose no live limit control in this release (persisted only).
+        # The shell / agent-loop / subagent service pages render live-limit
+        # steppers: shell timeout + output cap, agent-loop cap, subagent
+        # concurrency (4 rows; values push to the host on apply).
         for section in ("shell", "agent-loop", "subagents"):
             modal.set_section(section)
             assert modal.active_section == section
-        assert not steps  # no live-limit font row is rendered for these sections
+        assert len(steps) == 4
 
         # Truthful states where the host owns no dedicated provider/log page.
         modal.set_section("web-search")
