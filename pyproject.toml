@@ -12,6 +12,10 @@ dependencies = [
     "nicegui-ai>=0.4.10",
     "httpx>=0.27.0",
     "python-dotenv>=1.0",
+    "pywebview>=6.0",
+    "PyQt6>=6.0; sys_platform == 'linux'",
+    "PyQt6-WebEngine>=6.0; sys_platform == 'linux'",
+    "QtPy>=2.4; sys_platform == 'linux'",
 ]
 
 [project.scripts]
