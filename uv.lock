@@ -863,7 +863,7 @@ wheels = [
 
 [[package]]
 name = "magiplace"
-version = "0.2.17"
+version = "0.2.18"
 source = { editable = "." }
 dependencies = [
     { name = "animas" },
