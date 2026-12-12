@@ -95,3 +95,97 @@ async def test_hydrate_preserves_active_session_turns(hydrate_gui: User) -> None
         # With turns intact, header chrome syncs on: the view tabs show.
         assert ctrl.app.view_tabs_row.visible
         assert [s.id for s in ctrl.state.sessions] == ["s1", "s2"]
+
+
+class _ListsTransport:
+    """session.list plus the durable workspace.sessionLists settings value."""
+
+    async def call(self, method: str, params: object) -> Any:
+        normalized = method.replace("_", "/")
+        p = dict(params) if isinstance(params, dict) else {}
+        if normalized == "session/list":
+            return {"sessions": ["s1", "s2"]}
+        if normalized == "settings/get" and p.get("key") == "workspace.sessionLists":
+            return {
+                "value": {
+                    "pinnedSessionIds": ["s1"],
+                    "archivedSessionIds": ["s2"],
+                }
+            }
+        return {}
+
+
+async def test_hydrate_restores_pinned_and_archived_flags(
+    hydrate_gui: User,
+) -> None:
+    """Durable pin/archive sets must survive reload (applied at hydrate)."""
+    contract = HostContract(_ListsTransport())  # type: ignore[arg-type]
+    principal = Principal("owner", "hydrate-user")
+    projector = EventProjector()
+    feed = SessionEventFeed(contract, principal, "s1", projector)
+
+    await hydrate_gui.open("/hydrate-probe")
+    with hydrate_gui:
+        ctrl = ShellController(
+            contract,
+            principal,
+            session_id="s1",
+            projector=projector,
+            event_feed=feed,
+        )
+        await ctrl._hydrate_startup()
+
+        s1 = ctrl.state.get_session("s1")
+        s2 = ctrl.state.get_session("s2")
+        assert s1 is not None and s2 is not None
+        assert s1.pinned is True
+        assert s1.archived is False
+        assert s2.pinned is False
+        assert s2.archived is True
+        assert ctrl._pinned_ids == {"s1"}  # noqa: SLF001
+        assert ctrl._archived_ids == {"s2"}  # noqa: SLF001
+
+
+class _RaisingListsTransport(_ListsTransport):
+    async def call(self, method: str, params: object) -> Any:
+        normalized = method.replace("_", "/")
+        p = dict(params) if isinstance(params, dict) else {}
+        if normalized == "settings/get" and p.get("key") == "workspace.sessionLists":
+            raise RuntimeError("boom")
+        return await super().call(method, params)
+
+
+class _MalformedListsTransport(_ListsTransport):
+    async def call(self, method: str, params: object) -> Any:
+        normalized = method.replace("_", "/")
+        p = dict(params) if isinstance(params, dict) else {}
+        if normalized == "settings/get" and p.get("key") == "workspace.sessionLists":
+            return {"value": {"pinnedSessionIds": "s1", "archivedSessionIds": 7}}
+        return await super().call(method, params)
+
+
+async def test_hydrate_tolerates_unavailable_or_malformed_session_lists(
+    hydrate_gui: User,
+) -> None:
+    """Unavailable/malformed sessionLists leaves pin/archive empty."""
+    for transport in (_RaisingListsTransport(), _MalformedListsTransport()):
+        contract = HostContract(transport)  # type: ignore[arg-type]
+        principal = Principal("owner", "hydrate-user")
+        projector = EventProjector()
+        feed = SessionEventFeed(contract, principal, "s1", projector)
+        await hydrate_gui.open("/hydrate-probe")
+        with hydrate_gui:
+            ctrl = ShellController(
+                contract,
+                principal,
+                session_id="s1",
+                projector=projector,
+                event_feed=feed,
+            )
+            await ctrl._hydrate_startup()
+            s1 = ctrl.state.get_session("s1")
+            assert s1 is not None
+            assert s1.pinned is False
+            assert s1.archived is False
+            assert ctrl._pinned_ids == set()  # noqa: SLF001
+            assert ctrl._archived_ids == set()  # noqa: SLF001
