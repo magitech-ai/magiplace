@@ -228,6 +228,10 @@ class ShellController:
         self.permission_options: list[dict[str, Any]] | None = None
         # Pending interactive asks keyed for host settlement: question id →
         # ask callId, and plan-review callId → question id.
+        # Serializes history replay against live feed polls: replay resets
+        # state/timeline and seeds the feed cursor, so a poll must never
+        # interleave with its fetch/reset/deliver sequence.
+        self._replay_lock = asyncio.Lock()
         self._pending_questions: dict[str, dict[str, Any]] = {}
         self._pending_plans: dict[str, dict[str, Any]] = {}
         self._fresh_sessions: set[str] = set()
@@ -790,6 +794,20 @@ class ShellController:
         self.ingested += len(new_events)
         return new_events
 
+    async def poll_live(self) -> None:
+        """Poll the live feed and ingest, serialized against history replay.
+
+        Holding the replay lock across poll+ingest means a poll either
+        completes entirely before a replay fetch (replay then resets and
+        re-seeds the cursor from its snapshot, so any beyond-snapshot tail
+        is re-fetched next poll) or waits until replay seeded the feed
+        cursor (only genuinely new events are then delivered).
+        """
+        async with self._replay_lock:
+            if self.event_feed is not None:
+                await self.event_feed.poll()
+            self.ingest_new_events()
+
     def _deliver(self, events: list[UiEvent]) -> None:
         """Track pending interactive asks, then apply each event to MthApp."""
         for event in events:
@@ -989,27 +1007,49 @@ class ShellController:
 
     async def _replay_history(self) -> None:
         """Replay the selected session's committed log into the timeline."""
-        try:
-            result = await self.contract.invoke(
-                self.principal,
-                "session.history",
-                {"sessionId": self.session_id, "limit": 500},
-            )
-        except Exception:
-            return
-        events = result.get("events", []) if isinstance(result, dict) else []
-        for row in events:
-            if not isinstance(row, dict):
-                continue
-            projected = self.projector.feed(
-                SimpleNamespace(
-                    type=row.get("type", "raw"),
-                    payload=row.get("payload", {}),
-                    seq=row.get("seq", 0),
+        session_id = self.session_id
+        async with self._replay_lock:
+            try:
+                result = await self.contract.invoke(
+                    self.principal,
+                    "session.history",
+                    {"sessionId": session_id, "limit": 500},
                 )
-            )
-            self._deliver(projected)
-        self.ingested = len(self.projector.events)
+            except Exception:
+                return
+            if self.session_id != session_id:
+                # Superseded by a newer selection (its replay is queued on
+                # the lock); delivering now would append to the wrong session.
+                return
+            events = result.get("events", []) if isinstance(result, dict) else []
+            # Replay is not idempotent by itself: the app select handler already
+            # re-rendered this session's state turns, and delivery below appends
+            # via add_turn/render_turn. Reset state + timeline first so switching
+            # away and back shows each turn once, not duplicated.
+            session = self.state.get_session(session_id)
+            if session is not None:
+                session.turns.clear()
+                session.trajectory.clear()
+                self.app.timeline.render_session(session)
+                self.app.trajectory_view.set_entries([])
+            seqs: list[int] = []
+            for row in events:
+                if not isinstance(row, dict):
+                    continue
+                seq = int(row.get("seq", 0))
+                seqs.append(seq)
+                projected = self.projector.feed(
+                    SimpleNamespace(
+                        type=row.get("type", "raw"),
+                        payload=row.get("payload", {}),
+                        seq=seq,
+                    )
+                )
+                self._deliver(projected)
+            if self.event_feed is not None:
+                # Keep the next live poll from re-delivering replayed seqs.
+                self.event_feed.seed_cursor(seqs)
+            self.ingested = len(self.projector.events)
         # session.stats is the single source for contextWindow; loading it on
         # activation (not only on Stats-tab open) lets the meter render.
         await self._load_stats()

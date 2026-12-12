@@ -283,13 +283,31 @@ class SessionEventFeed:
         self.since_seq = 0
         self.seen.clear()
 
+    def seed_cursor(self, seqs: list[int]) -> None:
+        """Replace the cursor with exactly the seqs replay delivered.
+
+        History replay wipes and re-delivers from its snapshot, so the
+        cursor must match that snapshot precisely: union/max semantics would
+        keep beyond-slice seqs (delivered by an earlier poll, wiped by the
+        replay reset) marked seen and lose them forever. Replacing lets the
+        next poll re-fetch any beyond-slice tail from the server.
+        """
+        self.seen = set(seqs)
+        self.since_seq = max(seqs) + 1 if seqs else 0
+
     async def poll(self) -> list[UiEvent]:
         """Read newly published events and project each once."""
+        session_id = self.session_id
         result = await self.contract.invoke(
             self.principal,
             "session.events",
-            {"sessionId": self.session_id, "sinceSeq": self.since_seq},
+            {"sessionId": session_id, "sinceSeq": self.since_seq},
         )
+        if session_id != self.session_id:
+            # Feed was switched mid-RPC; these rows belong to the previous
+            # session. Discard without touching cursor or projector — the
+            # new session's replay/poll owns delivery now.
+            return []
         rows = result.get("events", []) if isinstance(result, dict) else []
         projected: list[UiEvent] = []
         for row in rows:

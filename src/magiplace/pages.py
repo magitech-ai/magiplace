@@ -338,19 +338,16 @@ def register_pages(
                 else None
             )
         )
-        if feed is not None:
-            with contextlib.suppress(ValueError):
-                await feed.poll()
-        controller.ingest_new_events()
+        with contextlib.suppress(ValueError):
+            await controller.poll_live()
         controller.start_terminal_stream()
         if feed is not None:
 
             async def _poll() -> None:
                 try:
-                    await feed.poll()
+                    await controller.poll_live()
                 except ValueError:
                     return
-                controller.ingest_new_events()
 
             ui.timer(0.5, _poll)
         return None
