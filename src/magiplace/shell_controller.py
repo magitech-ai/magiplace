@@ -1628,7 +1628,7 @@ class ShellController:
             except Exception:
                 return
 
-        _schedule(_run)
+        _schedule_detached(_run, name="settings-persist")
 
     def new_session(self, workspace: str = "default") -> None:
         """Start a fresh session: the host materializes it on first prompt.
@@ -2120,7 +2120,7 @@ class ShellController:
             self._persist_setting("ui.workspaceRoot", path)
             ui.notify(f"Workspace: {path}", type="positive")
 
-        _schedule(_verify)
+        _schedule_detached(_verify, name="workspace-change-verify")
 
     def _handle_mode_change(self, mode: str) -> None:
         """Apply a work-details mode change from the header chooser without resetting other settings."""
@@ -2171,7 +2171,7 @@ class ShellController:
             except Exception:
                 return
 
-        _schedule(_persist)
+        _schedule_detached(_persist, name="settings-persist")
 
     def _push_service_limits(self) -> None:
         """Push persisted service limits to the live host services.
