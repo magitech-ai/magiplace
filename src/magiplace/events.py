@@ -283,6 +283,18 @@ class SessionEventFeed:
         self.since_seq = 0
         self.seen.clear()
 
+    def seed_cursor(self, seqs: list[int]) -> None:
+        """Mark already-delivered seqs as seen without regressing the cursor.
+
+        History replay delivers committed events outside ``poll``; seeding
+        keeps the next poll from re-delivering them as duplicates while
+        preserving any newer live seqs already polled.
+        """
+        if not seqs:
+            return
+        self.seen.update(seqs)
+        self.since_seq = max(self.since_seq, max(seqs) + 1)
+
     async def poll(self) -> list[UiEvent]:
         """Read newly published events and project each once."""
         result = await self.contract.invoke(
