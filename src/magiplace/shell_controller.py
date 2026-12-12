@@ -730,6 +730,22 @@ class ShellController:
             self.settings.default_model = self.app.composer.current_model
         return options
 
+    async def load_skill_catalog(self) -> None:
+        """Populate the slash-menu Skills section from the host registry.
+
+        Best-effort by design: older hosts without ``skills/list`` (or older
+        composer builds) degrade to an empty catalog instead of failing
+        page construction.
+        """
+        try:
+            result = await self.contract.invoke(self.principal, "skills.list")
+            rows = result.get("skills", []) if isinstance(result, dict) else []
+            self.app.composer.set_skill_catalog(
+                [row for row in rows if isinstance(row, dict)]
+            )
+        except Exception:
+            return
+
     async def _list_workspace_entries(self, rel_dir: str) -> list[dict[str, Any]]:
         """List one workspace directory for the composer's @ drill-in.
 
