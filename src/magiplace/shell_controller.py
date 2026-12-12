@@ -2008,9 +2008,10 @@ class ShellController:
     def apply_settings(self, updated: UiSettingsState) -> None:
         """Apply updated settings live to MthApp and persist via HostContract.
 
-        Fields with a live host RPC (`default_permission`, `active_preset`) are
-        settled through that RPC with observable same-session effect; the rest
-        are applied to MthApp and persisted to ``ui.preferences`` only.
+        Fields with a live host RPC (`default_permission`, `active_preset`,
+        service limits) are settled through that RPC with observable
+        same-session effect; the rest are applied to MthApp and persisted
+        to ``ui.preferences`` only.
         """
         previous_permission = self.state.permission_preset
         previous_preset = self.state.agent_preset
@@ -2037,6 +2038,7 @@ class ShellController:
 
         self._apply_default_permission(updated, previous_permission)
         self._apply_active_preset(updated, previous_preset)
+        self._push_service_limits()
 
         async def _persist() -> None:
             try:
@@ -2049,6 +2051,41 @@ class ShellController:
                 return
 
         _schedule(_persist)
+
+    def _push_service_limits(self) -> None:
+        """Push persisted service limits to the live host services.
+
+        Best-effort per call: an older host without a limits RPC (or a
+        service that is not mounted) leaves that limit at its host default
+        without failing the settings apply. Also runs on session load via
+        ``apply_settings``, so persisted preferences take effect on connect.
+        """
+        jobs = [
+            (
+                "subagent.setLimits",
+                {"maxActiveSubagents": self.settings.subagent_max_concurrent},
+            ),
+            (
+                "agentLoop.setMaxParallel",
+                {"maxParallelToolCalls": self.settings.agent_loop_parallel_cap},
+            ),
+            (
+                "shell.setLimits",
+                {
+                    "timeoutMs": self.settings.shell_timeout_ms,
+                    "maxOutputBytes": self.settings.shell_max_output_bytes,
+                },
+            ),
+        ]
+
+        async def _run() -> None:
+            for method, params in jobs:
+                try:
+                    await self.contract.invoke(self.principal, method, params)
+                except Exception:
+                    continue
+
+        _schedule(_run)
 
     def _apply_default_permission(
         self, updated: UiSettingsState, previous_permission: str
