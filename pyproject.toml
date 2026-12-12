@@ -12,6 +12,7 @@ dependencies = [
     "nicegui-ai>=0.4.10",
     "httpx>=0.27.0",
     "python-dotenv>=1.0",
+    "qrcode[png]>=7.4",
 ]
 
 [project.scripts]

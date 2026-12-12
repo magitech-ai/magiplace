@@ -18,6 +18,7 @@ from magiplace.liveshare_viewer import HttpViewerRelayClient
 from magiplace.marketplace import Marketplace
 from magiplace.mcp_accounts import McpContractAccounts
 from magiplace.pages import register_pages
+from magiplace.pairing import PairingService
 from magiplace.personalized_pages import (
     attach_personalized_pages,
     personalized_pages_from_contract,
@@ -144,6 +145,11 @@ def serve_web(
     )
     warning = web_app.exposure_warning()
     web_auth = None if startup.no_auth else WebAuth()
+    pairing = (
+        PairingService(issue_cookie=web_auth.cookie_value_for)
+        if web_auth is not None
+        else None
+    )
     stream = out or sys.stdout
     if warning is not None:
         print(warning, file=sys.stderr)
@@ -171,6 +177,7 @@ def serve_web(
         trusted_hosts=startup.trusted_hosts,
         ui_profile=effective_profile,
         personalized_pages=personalized_pages_from_contract(host_contract),
+        pairing=pairing,
     )
     if startup.open_browser and browser_url is not None:
         # NiceGUI's `show` takes a path relative to its own listener origin, which
