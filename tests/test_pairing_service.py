@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import Any
+
 import pytest
 
 from magiplace.auth import SECRET_RE, WebAuth
@@ -220,6 +223,57 @@ def test_invitation_expiry_and_mesh_gate(
     assert not service.invitation_used()
     clock.advance(61.0)
     assert service.exchange_invitation(secret, "10.0.0.32") is None
+
+
+def _persistent_service(path: Path, clock: FakeClock) -> PairingService:
+    web_auth = WebAuth(token="owner-token")
+    return PairingService(
+        issue_cookie=web_auth.cookie_value_for,
+        ttl_seconds=60.0,
+        clock=clock,
+        state_path=path,
+    )
+
+
+def test_devices_persist_across_restart(tmp_path: Path, clock: FakeClock) -> None:
+    state = tmp_path / "pairing-devices.json"
+    service = _persistent_service(state, clock)
+    ticket = service.request_pairing("10.0.0.50")
+    service.decide(ticket.code, True)
+    cookie = service.poll(ticket.ticket_id, ticket.secret).cookie_value
+    assert cookie is not None
+    reloaded = _persistent_service(state, clock)
+    assert reloaded.is_device_cookie(cookie)
+    assert [d.source_ip for d in reloaded.devices()] == ["10.0.0.50"]
+    [device] = reloaded.devices()
+    assert reloaded.revoke(device.device_id)
+    third = _persistent_service(state, clock)
+    assert not third.is_device_cookie(cookie)
+    assert third.devices() == []
+
+
+def test_corrupt_state_file_starts_empty(tmp_path: Path, clock: FakeClock) -> None:
+    state = tmp_path / "pairing-devices.json"
+    state.write_text("{not json", encoding="utf-8")
+    service = _persistent_service(state, clock)
+    assert service.devices() == []
+
+
+def test_save_failure_keeps_in_memory_device(
+    tmp_path: Path, clock: FakeClock, monkeypatch: Any
+) -> None:
+    import magiplace.pairing as pairing_module
+
+    def _boom(*args: Any, **kwargs: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pairing_module.os, "replace", _boom)
+    service = _persistent_service(tmp_path / "pairing-devices.json", clock)
+    ticket = service.request_pairing("10.0.0.51")
+    service.decide(ticket.code, True)
+    cookie = service.poll(ticket.ticket_id, ticket.secret).cookie_value
+    assert cookie is not None
+    assert service.is_device_cookie(cookie)
 
 
 def test_code_collision_retries(

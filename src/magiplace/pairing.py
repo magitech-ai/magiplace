@@ -1,9 +1,12 @@
 """Remote device pairing service (PARITY row 171, D-051).
 
-Pure in-memory credential issuance for second browsers on a private mesh:
-an unauthenticated applicant requests a short pairing code, an authenticated
+Credential issuance for second browsers on a private mesh: an
+unauthenticated applicant requests a short pairing code, an authenticated
 session approves or denies it, and approval mints a per-device HttpOnly
 cookie. One-time QR login invitations coexist with pairing requests.
+Paired-device credentials (key hashes only, never raw tokens) persist to
+``state_path`` when configured so pairings survive restarts; pending
+tickets and invitations stay in-memory (their TTLs are minutes).
 
 Security invariants (D-048 behaviors, now required probes):
 
@@ -23,11 +26,14 @@ from __future__ import annotations
 import hashlib
 import hmac
 import ipaddress
+import json
+import os
 import secrets
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from magiplace.auth import make_secret
 
@@ -129,16 +135,21 @@ class _Invitation:
 
 @dataclass(eq=False)
 class PairingService:
-    """In-memory pairing tickets, device credentials and QR invitations."""
+    """Pairing tickets and QR invitations in memory; devices optionally persisted."""
 
     issue_cookie: Callable[[str], str]
     ttl_seconds: float = 180.0
     clock: Callable[[], float] = time.time
+    state_path: Path | None = None
     _pending: dict[str, _Record] = field(default_factory=dict)
     _by_code: dict[str, str] = field(default_factory=dict)
     _devices: dict[str, _Device] = field(default_factory=dict)
     _invitation: _Invitation | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def __post_init__(self) -> None:
+        if self.state_path is not None:
+            self._load_devices()
 
     # -- applicant side -----------------------------------------------------
 
@@ -244,6 +255,7 @@ class PairingService:
             if len(matches) != 1:
                 return False
             del self._devices[matches[0]]
+            self._save_devices_locked()
             return True
 
     def is_device_cookie(self, presented: str | None) -> bool:
@@ -300,7 +312,48 @@ class PairingService:
         cookie = self.issue_cookie(make_secret())
         key = hashlib.sha256(cookie.encode()).hexdigest()
         self._devices[key] = _Device(source_ip=source_ip, created_at=self.clock())
+        self._save_devices_locked()
         return cookie
+
+    def _load_devices(self) -> None:
+        """Load persisted device key hashes; any damage starts empty."""
+        try:
+            data = json.loads(self.state_path.read_text(encoding="utf-8"))  # type: ignore[union-attr]
+        except (OSError, ValueError):
+            return
+        devices = data.get("devices") if isinstance(data, dict) else None
+        if not isinstance(devices, dict):
+            return
+        for key, row in devices.items():
+            if not isinstance(key, str) or not isinstance(row, dict):
+                continue
+            source_ip = row.get("sourceIp")
+            created_at = row.get("createdAt")
+            if not isinstance(source_ip, str) or not isinstance(
+                created_at, (int, float)
+            ):
+                continue
+            self._devices[key] = _Device(
+                source_ip=source_ip, created_at=float(created_at)
+            )
+
+    def _save_devices_locked(self) -> None:
+        """Persist device key hashes atomically; failures keep memory state."""
+        if self.state_path is None:
+            return
+        payload = {
+            "devices": {
+                key: {"sourceIp": device.source_ip, "createdAt": device.created_at}
+                for key, device in self._devices.items()
+            }
+        }
+        tmp_path = self.state_path.with_suffix(".tmp")
+        try:
+            self.state_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path.write_text(json.dumps(payload), encoding="utf-8")
+            os.replace(tmp_path, self.state_path)
+        except OSError:
+            return
 
     def _fresh_code_locked(self) -> str:
         while True:
