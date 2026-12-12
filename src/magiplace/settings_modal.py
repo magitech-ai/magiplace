@@ -200,7 +200,12 @@ class SettingsModal(ui.dialog):
 
     def _emit_apply(self) -> None:
         if self.on_apply is not None:
-            self.on_apply(self.settings)
+            # Run inside the dialog slot, not the section slot: setters emit
+            # before re-rendering the section, and a persist scheduled with
+            # its sentinel in the about-to-be-cleared section slot gets
+            # cancelled by that teardown (the theme choice never persisted).
+            with self:
+                self.on_apply(self.settings)
 
     def _render_section(self) -> None:
         for sec_id, btn in self.nav_buttons.items():
