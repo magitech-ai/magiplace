@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import gc
+import traceback
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -80,19 +81,35 @@ def captured_errors() -> AsyncIterator[list[BaseException]]:
             handlers.remove(_handler)
 
 
-def _parent_slot_errors(errors: list[BaseException]) -> list[BaseException]:
-    """Errors matching the production Timer traceback signature.
+def _from_scheduling(exc: BaseException) -> bool:
+    """True when the exception traceback passes through magiplace.scheduling."""
+    if exc.__traceback__ is None:
+        return False
+    return any(
+        frame.filename.endswith("magiplace/scheduling.py")
+        for frame in traceback.extract_tb(exc.__traceback__)
+    )
 
-    Other tests in the full suite leave pre-existing background-task noise
-    (e.g. deferred-coroutine reuse from earlier probes) that fires during
-    these tests; baseline main has the same noise. The regression being
-    pinned is specifically the deleted-parent-slot RuntimeError.
+
+def _relevant_errors(errors: list[BaseException]) -> list[BaseException]:
+    """Errors attributable to scheduling, for assertion.
+
+    Matches the production Timer traceback signature (deleted parent slot)
+    and any escape whose traceback originates in magiplace.scheduling, so a
+    regression in the helper itself (e.g. a "client has been deleted" error)
+    cannot hide. Other tests in the full suite leave pre-existing
+    background-task noise (e.g. deferred-coroutine reuse from earlier probes,
+    present on baseline main) whose tracebacks originate in NiceGUI internals
+    of those earlier probes; that noise is not scheduling's to answer for.
     """
     return [
         exc
         for exc in errors
-        if isinstance(exc, RuntimeError)
-        and ("parent slot" in str(exc) or "parent element this slot" in str(exc))
+        if _from_scheduling(exc)
+        or (
+            isinstance(exc, RuntimeError)
+            and ("parent slot" in str(exc) or "parent element this slot" in str(exc))
+        )
     ]
 
 
@@ -127,7 +144,7 @@ async def test_scheduled_action_runs_on_live_client(
             _schedule(_action)
     await asyncio.sleep(0.2)
     assert ran == ["ran"]
-    assert _parent_slot_errors(captured_errors) == []
+    assert _relevant_errors(captured_errors) == []
     assert "scheduled-label" in {
         str(el.text) for el in container.descendants() if hasattr(el, "text")
     }
@@ -152,7 +169,7 @@ async def test_scheduled_action_dropped_silently_when_parent_torn_down(
     gc.collect()
     await asyncio.sleep(0.2)
     assert ran == []
-    assert _parent_slot_errors(captured_errors) == []
+    assert _relevant_errors(captured_errors) == []
 
 
 class _CountingModelsHost:
@@ -181,7 +198,7 @@ async def test_models_auto_load_dropped_silently_when_parent_torn_down(
     gc.collect()
     await asyncio.sleep(0.2)
     assert host.loads == 0
-    assert _parent_slot_errors(captured_errors) == []
+    assert _relevant_errors(captured_errors) == []
 
 
 async def test_scheduled_action_dropped_when_container_deleted(
@@ -201,7 +218,7 @@ async def test_scheduled_action_dropped_when_container_deleted(
         container.delete()
     await asyncio.sleep(0.2)
     assert ran == []
-    assert _parent_slot_errors(captured_errors) == []
+    assert _relevant_errors(captured_errors) == []
 
 
 async def test_scheduled_action_dropped_when_client_deleted(
@@ -221,7 +238,7 @@ async def test_scheduled_action_dropped_when_client_deleted(
         container.client.delete()
     await asyncio.sleep(0.2)
     assert ran == []
-    assert _parent_slot_errors(captured_errors) == []
+    assert _relevant_errors(captured_errors) == []
 
 
 async def test_scheduled_action_dropped_when_torn_down_during_delay(
@@ -243,7 +260,7 @@ async def test_scheduled_action_dropped_when_torn_down_during_delay(
         container.delete()
     await asyncio.sleep(0.4)
     assert ran == []
-    assert _parent_slot_errors(captured_errors) == []
+    assert _relevant_errors(captured_errors) == []
 
 
 async def test_schedule_once_without_slot_context_runs_sync_callback(
@@ -259,7 +276,7 @@ async def test_schedule_once_without_slot_context_runs_sync_callback(
     schedule_once(_action)
     await asyncio.sleep(0.1)
     assert ran == ["ran"]
-    assert _parent_slot_errors(captured_errors) == []
+    assert _relevant_errors(captured_errors) == []
 
 
 async def test_schedule_once_skips_registration_in_script_mode_preflight(
@@ -280,7 +297,7 @@ async def test_schedule_once_skips_registration_in_script_mode_preflight(
     schedule_once(_action)
     await asyncio.sleep(0.1)
     assert ran == []
-    assert _parent_slot_errors(captured_errors) == []
+    assert _relevant_errors(captured_errors) == []
 
 
 async def test_schedule_once_with_orphan_slot_at_capture_is_dropped(
@@ -306,4 +323,96 @@ async def test_schedule_once_with_orphan_slot_at_capture_is_dropped(
             slot.__exit__()
     await asyncio.sleep(0.1)
     assert ran == []
-    assert _parent_slot_errors(captured_errors) == []
+    assert _relevant_errors(captured_errors) == []
+
+
+async def test_scheduled_action_dropped_when_container_cleared(
+    scheduling_gui: User, captured_errors: list[BaseException]
+) -> None:
+    """Exact-parent clear() deletes descendants (incl. the sentinel) and drops.
+
+    Parity with the old Timer element, which clear() deleted as a descendant.
+    """
+    ran: list[str] = []
+    await scheduling_gui.open("/scheduling-probe")
+
+    async def _action() -> None:
+        ran.append("ran")
+
+    with scheduling_gui:
+        container = ui.column()
+        with container:
+            _schedule(_action)
+        container.clear()
+    await asyncio.sleep(0.2)
+    assert ran == []
+    assert _relevant_errors(captured_errors) == []
+
+
+async def test_scheduled_action_dropped_when_scheduled_inside_deleted_container(
+    scheduling_gui: User, captured_errors: list[BaseException]
+) -> None:
+    """Scheduling inside an already-deleted container drops the action."""
+    ran: list[str] = []
+    await scheduling_gui.open("/scheduling-probe")
+
+    async def _action() -> None:
+        ran.append("ran")
+
+    with scheduling_gui:
+        container = ui.column()
+        container.delete()
+        with container:
+            _schedule(_action)
+    await asyncio.sleep(0.2)
+    assert ran == []
+    assert _relevant_errors(captured_errors) == []
+
+
+async def test_running_action_cancelled_when_parent_deleted(
+    scheduling_gui: User, captured_errors: list[BaseException]
+) -> None:
+    """Deleting the parent mid-action cancels it, as a deleted Timer would."""
+    events: list[str] = []
+    await scheduling_gui.open("/scheduling-probe")
+
+    async def _action() -> None:
+        events.append("start")
+        try:
+            await asyncio.sleep(0.3)
+        except asyncio.CancelledError:
+            events.append("cancelled")
+            raise
+        events.append("after-await")
+        ui.label("late-label")
+
+    with scheduling_gui:
+        container = ui.column()
+        with container:
+            _schedule(_action)
+    await asyncio.sleep(0.05)
+    with scheduling_gui:
+        container.delete()
+    await asyncio.sleep(0.45)
+    assert events == ["start", "cancelled"]
+    assert _relevant_errors(captured_errors) == []
+
+
+async def test_raising_action_reaches_app_exception_handlers(
+    scheduling_gui: User, captured_errors: list[BaseException]
+) -> None:
+    """A raising action is forwarded to app exception handlers, not swallowed."""
+    await scheduling_gui.open("/scheduling-probe")
+
+    async def _action() -> None:
+        raise ValueError("boom-marker")
+
+    with scheduling_gui:
+        container = ui.column()
+        with container:
+            _schedule(_action)
+    await asyncio.sleep(0.2)
+    assert any(
+        isinstance(exc, ValueError) and "boom-marker" in str(exc)
+        for exc in captured_errors
+    )

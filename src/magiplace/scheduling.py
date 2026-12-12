@@ -10,10 +10,22 @@ dereference is unguarded there.
 
 ``schedule_once`` runs the action as a background task instead, capturing the
 current client/slot by strong reference and re-checking liveness before
-invoking: a torn-down client or slot drops the action silently, matching the
-``Timer._should_stop`` semantics for deleted elements. The action still waits
-for the client to connect first (as ``Timer._can_start`` did) and still runs
-inside the captured slot when it is alive.
+invoking: a torn-down client or slot drops the action silently. To reproduce
+the old Timer's deletion semantics exactly — including an exact-parent
+``clear()``, which deletes descendants but not the parent itself — each
+scheduled action carries an invisible sentinel element: NiceGUI marks it
+deleted on every teardown route (delete/clear/remove/client deletion), and
+its deletion cancels a still-running action, mirroring
+``Timer._handle_delete(cancel(with_current_invocation=True))``. The sentinel's
+``parent_slot`` is never dereferenced, so the upstream bug cannot recur
+through it. The action still waits for the client to connect first (as
+``Timer._can_start`` did) and still runs inside the captured slot when alive.
+
+Known divergences from ``ui.timer``: scheduling from inside an already-deleted
+container drops the action (a Timer would run it), per-client
+``ui.on_exception`` handlers are bypassed (exceptions reach global handlers
+via the background-task done callback), and a call with no captured slot runs
+without a slot context instead of raising.
 """
 
 from __future__ import annotations
@@ -26,32 +38,65 @@ from typing import Any
 
 from nicegui import background_tasks, core
 from nicegui.client import Client
+from nicegui.context import context
+from nicegui.element import Element
 from nicegui.slot import Slot
+
+
+class _ScheduleSentinel(Element):
+    """Invisible marker element standing in for the deleted Timer element."""
+
+    def __init__(self) -> None:
+        # Set before super().__init__ so the deletion rollback in
+        # Element.__init_subclass__ can call _handle_delete safely.
+        self._task: asyncio.Task[Any] | None = None
+        self._finished = False
+        super().__init__("div")
+        self.style("display: none")
+
+    def arm(self, task: asyncio.Task[Any]) -> None:
+        """Record the task running the action, for delete-cancellation."""
+        self._task = task
+
+    def finish(self) -> None:
+        """Mark the action done; later sentinel deletion must not cancel."""
+        self._finished = True
+
+    def _handle_delete(self) -> None:
+        if not self._finished:
+            task = self._task
+            if task is not None:
+                task.cancel()
+        super()._handle_delete()
 
 
 def schedule_once(coro_fn: Callable[[], Any], *, delay: float = 0.01) -> None:
     """Run *coro_fn* once, promptly, on the NiceGUI event loop.
 
     Waits for the captured client to connect, then for *delay*, then invokes
-    *coro_fn* inside the captured slot — unless the client or the slot's
-    parent element has been torn down, in which case the action is dropped
-    silently instead of raising from a deleted parent slot.
+    *coro_fn* inside the captured slot — unless the client, the sentinel, or
+    the slot's parent element has been torn down, in which case the action is
+    dropped silently instead of raising from a deleted parent slot. Teardown
+    while the action runs cancels it, as a deleted Timer element would.
     """
+    client, slot = _capture_context()
     if core.is_script_mode_preflight():
         # Mirror ui.timer's registration skip: during script-mode preflight
         # page construction the action is re-scheduled on per-client
         # execution. Deferring here instead would re-fire the same coroutine
-        # on every later app startup.
+        # on every later app startup. Capturing first matters: resolving the
+        # slot stack is what activates script mode (pseudo-client) on the
+        # first element creation, exactly as ui.timer's creation does.
         return
-    client, slot = _capture_context()
+    sentinel = _make_sentinel(slot)
     background_tasks.create_or_defer(
-        _run_once(coro_fn, delay, client, slot), name=str(coro_fn)
+        _run_once(coro_fn, delay, client, slot, sentinel), name=str(coro_fn)
     )
 
 
 def _capture_context() -> tuple[Client | None, Slot | None]:
     """Capture the current slot (strongly) and its client, if any."""
-    stack = Slot.get_stack()
+    stack = context.slot_stack
     if not stack:
         return None, None
     slot = stack[-1]
@@ -63,9 +108,26 @@ def _capture_context() -> tuple[Client | None, Slot | None]:
         return None, slot
 
 
-def _is_alive(client: Client | None, slot: Slot | None) -> bool:
-    """True while the captured client and slot parent have not been torn down."""
+def _make_sentinel(slot: Slot | None) -> _ScheduleSentinel | None:
+    """Create the sentinel in *slot*, or None when there is no usable slot."""
+    if slot is None:
+        return None
+    try:
+        with slot:
+            return _ScheduleSentinel()
+    except RuntimeError:
+        # The slot's parent is gone; creation enqueues an update on it.
+        # The liveness check will drop the action.
+        return None
+
+
+def _is_alive(
+    client: Client | None, slot: Slot | None, sentinel: _ScheduleSentinel | None
+) -> bool:
+    """True while the captured client, sentinel, and slot parent survive."""
     if client is not None and (client.is_deleted or client.id not in Client.instances):
+        return False
+    if sentinel is not None and sentinel.is_deleted:
         return False
     if slot is not None:
         try:
@@ -77,21 +139,48 @@ def _is_alive(client: Client | None, slot: Slot | None) -> bool:
     return True
 
 
+def _remove_sentinel(sentinel: _ScheduleSentinel | None) -> None:
+    """Detach the sentinel from the element tree; never raise.
+
+    The sentinel may already be deleted, its slot's children may already have
+    been cleared, or its parent may be gone — all silent no-ops here. Raising
+    from cleanup is exactly the upstream bug this module exists to avoid.
+    """
+    if sentinel is None or sentinel.is_deleted:
+        return
+    try:
+        sentinel.delete()
+    except Exception:  # noqa: BLE001 - cleanup must never raise
+        return
+
+
 async def _run_once(
     coro_fn: Callable[[], Any],
     delay: float,
     client: Client | None,
     slot: Slot | None,
+    sentinel: _ScheduleSentinel | None,
 ) -> None:
-    if client is not None:
-        await client.connected()
-    if not _is_alive(client, slot):
-        return
-    await asyncio.sleep(delay)
-    if not _is_alive(client, slot):
-        return
-    context: AbstractContextManager[Any] = slot if slot is not None else nullcontext()
-    with context:
-        result = coro_fn()
-        if inspect.isawaitable(result):
-            await result
+    try:
+        if client is not None:
+            await client.connected()
+        if not _is_alive(client, slot, sentinel):
+            return
+        await asyncio.sleep(delay)
+        if not _is_alive(client, slot, sentinel):
+            return
+        if sentinel is not None:
+            task = asyncio.current_task()
+            assert task is not None
+            sentinel.arm(task)
+        slot_context: AbstractContextManager[Any] = (
+            slot if slot is not None else nullcontext()
+        )
+        with slot_context:
+            result = coro_fn()
+            if inspect.isawaitable(result):
+                await result
+    finally:
+        if sentinel is not None:
+            sentinel.finish()
+        _remove_sentinel(sentinel)
