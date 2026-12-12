@@ -6,10 +6,10 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "animas>=2.2.1,<3",
-    "magimoire>=0.4.8",
+    "magimoire>=0.4.9",
     "magirunes>=0.4.2",
     "nicegui>=3.18.0",
-    "nicegui-ai>=0.4.11",
+    "nicegui-ai>=0.4.12",
     "httpx>=0.27.0",
     "python-dotenv>=1.0",
     "pywebview>=6.0",

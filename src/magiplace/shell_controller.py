@@ -764,9 +764,23 @@ class ShellController:
         entries = result.get("entries", []) if isinstance(result, dict) else []
         return [entry for entry in entries if isinstance(entry, dict)]
 
+    async def _search_workspace_entries(self, query: str) -> list[dict[str, Any]]:
+        """Recursive fuzzy workspace search for bare @ queries (best-effort)."""
+        try:
+            result = await self.contract.invoke(
+                self.principal,
+                "workspace.search",
+                {"path": self.state.workspace_root, "query": query},
+            )
+        except Exception:
+            return []
+        entries = result.get("entries", []) if isinstance(result, dict) else []
+        return [entry for entry in entries if isinstance(entry, dict)]
+
     def _sync_autocomplete_sources(self) -> None:
         session_names = [s.title for s in self.state.sessions[:6]]
         self.app.composer.set_file_lister(self._list_workspace_entries)
+        self.app.composer.set_file_searcher(self._search_workspace_entries)
         self.app.composer.set_autocomplete_sources(sessions=session_names)
 
     def ingest_new_events(self) -> list[UiEvent]:
