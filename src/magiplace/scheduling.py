@@ -26,6 +26,14 @@ container drops the action (a Timer would run it), per-client
 ``ui.on_exception`` handlers are bypassed (exceptions reach global handlers
 via the background-task done callback), and a call with no captured slot runs
 without a slot context instead of raising.
+
+The sentinel is created eagerly at schedule time, mirroring Timer element
+creation, so teardown between scheduling and task start is still observed.
+If the deferred task never starts (the loop never runs), the
+``display: none`` sentinel remains in the client tree until client teardown:
+at most one hidden div per never-started action, bounded by client lifetime,
+and unreachable from current call paths (preflight returns before creation;
+page builders and handlers run with a live loop).
 """
 
 from __future__ import annotations
@@ -115,9 +123,11 @@ def _make_sentinel(slot: Slot | None) -> _ScheduleSentinel | None:
     try:
         with slot:
             return _ScheduleSentinel()
-    except RuntimeError:
-        # The slot's parent is gone; creation enqueues an update on it.
-        # The liveness check will drop the action.
+    except Exception:  # noqa: BLE001 - sentinel is best-effort
+        # Creation enqueues an update on the slot's parent and rolls back
+        # through element-removal paths; any failure there (parent gone,
+        # rollback errors) must not escape schedule_once synchronously.
+        # The liveness check will drop the action if it cannot run safely.
         return None
 
 
@@ -126,6 +136,10 @@ def _is_alive(
 ) -> bool:
     """True while the captured client, sentinel, and slot parent survive."""
     if client is not None and (client.is_deleted or client.id not in Client.instances):
+        return False
+    if slot is not None and client is None:
+        # A captured slot without a client means capture already failed on a
+        # dead parent/client (see _capture_context); never run into it.
         return False
     if sentinel is not None and sentinel.is_deleted:
         return False

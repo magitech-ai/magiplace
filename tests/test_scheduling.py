@@ -14,6 +14,7 @@ import asyncio
 import gc
 import traceback
 from collections.abc import AsyncIterator
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -21,8 +22,9 @@ import pytest
 from nicegui import app, ui
 from nicegui.testing import User
 
+from magiplace import scheduling
 from magiplace.models_settings import ModelsSectionView, ModelsSnapshot
-from magiplace.scheduling import schedule_once
+from magiplace.scheduling import _is_alive, _make_sentinel, schedule_once
 from magiplace.shell_controller import _schedule
 
 if not app.config.has_run_config:
@@ -86,7 +88,7 @@ def _from_scheduling(exc: BaseException) -> bool:
     if exc.__traceback__ is None:
         return False
     return any(
-        frame.filename.endswith("magiplace/scheduling.py")
+        frame.filename.replace("\\", "/").endswith("magiplace/scheduling.py")
         for frame in traceback.extract_tb(exc.__traceback__)
     )
 
@@ -162,11 +164,17 @@ async def test_scheduled_action_dropped_silently_when_parent_torn_down(
 
     with scheduling_gui:
         container = ui.column()
+        slot = container.default_slot
         with container:
             _schedule(_action)
         _teardown_parent(container)
         del container
     gc.collect()
+    # Loud precondition: the simulated production state really holds — the
+    # slot's parent element is gone while the client lives. If a future
+    # NiceGUI change keeps it alive, fail here instead of silently passing
+    # through a different liveness branch.
+    assert slot._parent() is None  # noqa: SLF001
     await asyncio.sleep(0.2)
     assert ran == []
     assert _relevant_errors(captured_errors) == []
@@ -316,6 +324,7 @@ async def test_schedule_once_with_orphan_slot_at_capture_is_dropped(
         _teardown_parent(container)
         del container
         gc.collect()
+        assert slot._parent() is None  # noqa: SLF001
         slot.__enter__()
         try:
             schedule_once(_action)
@@ -416,3 +425,29 @@ async def test_raising_action_reaches_app_exception_handlers(
         isinstance(exc, ValueError) and "boom-marker" in str(exc)
         for exc in captured_errors
     )
+
+
+def test_is_alive_requires_client_when_slot_present() -> None:
+    """A captured slot without a client is a failed capture: never alive."""
+    live_parent = SimpleNamespace(is_deleted=False)
+    slot = SimpleNamespace(parent=live_parent)
+    assert _is_alive(None, slot, None) is False
+    # No slot and no client (the no-context path) stays alive.
+    assert _is_alive(None, None, None) is True
+
+
+async def test_make_sentinel_swallows_any_creation_error(
+    scheduling_gui: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sentinel creation failure of any kind yields None, never raises."""
+
+    class _Boom:
+        def __init__(self) -> None:
+            raise ValueError("boom")
+
+    await scheduling_gui.open("/scheduling-probe")
+    with scheduling_gui:
+        slot = ui.column().default_slot
+    monkeypatch.setattr(scheduling, "_ScheduleSentinel", _Boom)
+    assert _make_sentinel(slot) is None
+    assert _make_sentinel(None) is None
