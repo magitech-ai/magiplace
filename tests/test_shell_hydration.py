@@ -224,6 +224,7 @@ async def test_startup_hydration(hydration_gui: User) -> None:
         {"key": "ui.preferences"},
         {"key": "ui.shortcuts"},
         {"key": "ui.composer_drafts"},
+        {"key": "workspace.sessionLists"},
     ]
 
     # A controller whose initial session is already persisted skips the insert.

@@ -497,6 +497,27 @@ class ShellController:
                         existing.get(current) or MthSession(id=current, title=current),
                     )
                 self.state.sessions[:] = sessions
+                # Pinned/archived sets are durable host-side
+                # (workspace.sessionLists); restore them so pins survive
+                # reload instead of only living in this client's memory.
+                try:
+                    lists = await self.contract.invoke(
+                        self.principal,
+                        "settings.get",
+                        {"key": "workspace.sessionLists"},
+                    )
+                except Exception:
+                    lists = None
+                if isinstance(lists, dict) and isinstance(lists.get("value"), dict):
+                    raw_pinned = lists["value"].get("pinnedSessionIds", [])
+                    raw_archived = lists["value"].get("archivedSessionIds", [])
+                    if isinstance(raw_pinned, list):
+                        self._pinned_ids = {str(x) for x in raw_pinned}
+                    if isinstance(raw_archived, list):
+                        self._archived_ids = {str(x) for x in raw_archived}
+                    for item in self.state.sessions:
+                        item.pinned = str(item.id) in self._pinned_ids
+                        item.archived = str(item.id) in self._archived_ids
                 self._refresh_session_drawer()
         await self._load_agent_rows()
         await self._load_recommendations()
