@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import os
 import re
 import secrets
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -105,6 +106,39 @@ def _message_text(payload: Any) -> str:
             if isinstance(text, str) and text:
                 parts.append(text)
     return "\n".join(parts)
+
+
+#: Kilo Gateway conduit lane whose picker is free-only while anonymous.
+KILO_GATEWAY_PROVIDER = "kilo-gateway"
+#: Env ref / credential ref that entitles the full Kilo Gateway catalog.
+KILO_GATEWAY_KEY_ENV = "KILO_API_KEY"
+
+
+def _reasoning_effort_ids(raw: Any) -> tuple[str, ...]:
+    """Extract declared reasoning effort ids from an ``llm.models.list`` payload.
+
+    The host shape is ``{"efforts": [{"id": ...}, ...]}``; a bare sequence
+    of ids/entries is accepted too. Anything else (or a missing field on
+    older payloads) declares no efforts.
+    """
+    if isinstance(raw, Mapping):
+        efforts = raw.get("efforts")
+    elif isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
+        efforts = raw
+    else:
+        return ()
+    if not isinstance(efforts, Sequence) or isinstance(efforts, (str, bytes)):
+        return ()
+    ids: list[str] = []
+    for entry in efforts:
+        if isinstance(entry, str):
+            if entry:
+                ids.append(entry)
+        elif isinstance(entry, Mapping):
+            effort_id = entry.get("id")
+            if isinstance(effort_id, str) and effort_id:
+                ids.append(effort_id)
+    return tuple(ids)
 
 
 def _is_user_turn(payload: Any) -> bool:
@@ -595,11 +629,35 @@ class ShellController:
         except Exception as exc:
             ui.notify(f"Failed to apply session option: {exc}", type="negative")
 
+    async def _kilo_gateway_has_credential(self) -> bool:
+        """True when a Kilo credential is available via env or stored credentials.
+
+        Env presence wins without a host round-trip; otherwise the
+        credentials.describe ref is consulted (the models_settings
+        pattern). Any unreadable answer fails closed to anonymous.
+        """
+        if os.getenv(KILO_GATEWAY_KEY_ENV):
+            return True
+        try:
+            raw = await self.contract.invoke(
+                self.principal,
+                "credentials.describe",
+                {"refs": [KILO_GATEWAY_KEY_ENV]},
+            )
+        except Exception:
+            return False
+        creds = raw.get("credentials") if isinstance(raw, dict) else None
+        info = creds.get(KILO_GATEWAY_KEY_ENV) if isinstance(creds, dict) else None
+        return isinstance(info, dict) and bool(info.get("configured", False))
+
     async def load_model_catalog(self) -> list[MthModelOption]:
         """Populate the composer picker from the host's mounted provider routes.
 
         Mirrors dsh: only adapter-discovered models of registered provider
         routes are listed, so an unmounted provider contributes nothing.
+        While the Kilo Gateway lane is anonymous (no credential), only its
+        free models are listed; a credential lists all of them (the
+        Free/Paid badges carry the entitlement truth).
         """
         try:
             raw_providers = await self.contract.invoke(
@@ -612,6 +670,12 @@ class ShellController:
             )
         except Exception:
             return []
+        kilo_credential = False
+        if any(
+            isinstance(info, dict) and str(info.get("id", "")) == KILO_GATEWAY_PROVIDER
+            for info in providers
+        ):
+            kilo_credential = await self._kilo_gateway_has_credential()
         options: list[MthModelOption] = []
         for info in providers:
             if not isinstance(info, dict):
@@ -631,22 +695,30 @@ class ShellController:
             for model in models:
                 if not isinstance(model, dict):
                     continue
+                # Getattr-safe reads: older payloads and fakes may lack fields.
+                free = bool(model.get("free", False))
+                if route == KILO_GATEWAY_PROVIDER and not kilo_credential and not free:
+                    continue
                 badge = model.get("badge")
                 badge_text = (
                     str(badge.get("text", ""))
                     if isinstance(badge, dict)
                     else str(badge or "")
                 )
-                options.append(
-                    MthModelOption(
-                        provider=route,
-                        id=str(model.get("id", "")),
-                        name=str(model.get("name", "")),
-                        description=str(model.get("description", "")),
-                        badge=badge_text,
-                        provider_name=str(info.get("name", "")),
-                    )
+                option = MthModelOption(
+                    provider=route,
+                    id=str(model.get("id", "")),
+                    name=str(model.get("name", "")),
+                    description=str(model.get("description", "")),
+                    badge=badge_text,
+                    provider_name=str(info.get("name", "")),
+                    reasoning_efforts=_reasoning_effort_ids(model.get("reasoning")),
                 )
+                # nicegui-ai gains MthModelOption.free in a sibling PR; set
+                # it attribute-wise so older installed versions (and fakes
+                # read via getattr) still carry the flag until it lands.
+                object.__setattr__(option, "free", free)
+                options.append(option)
         self.state.available_models = options
         self.app.composer.set_available_models(options)
         if options:
@@ -734,12 +806,18 @@ class ShellController:
             "model": self.state.current_model,
         }
         preset = self.state.agent_preset or buffered.get("preset")
-        if preset:
+        # A preset param only seeds a fresh session (or one buffered before
+        # its first prompt); started sessions keep their live preset, so a
+        # stale param must never ride along. _flush_pending_options still
+        # settles a buffered preset live after the prompt materializes.
+        if preset and (target_session in self._fresh_sessions or "preset" in buffered):
             params["preset"] = str(preset)
         option = self._selected_model_option()
         if option is not None and option.provider:
             params["provider"] = option.provider
-        if self.state.reasoning_effort:
+        # Getattr-safe: fakes/older options may lack reasoning_efforts.
+        efforts = getattr(option, "reasoning_efforts", ()) if option is not None else ()
+        if self.state.reasoning_effort and efforts:
             params["effort"] = self.state.reasoning_effort
         if attachments:
             params["images"] = attachments
