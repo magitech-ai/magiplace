@@ -65,7 +65,6 @@ register_pages(
     principal=Principal("owner", "pairing-test"),
     prefix="/pairing-gated",
     session_id="pairing-session",
-    projector=EventProjector(),
     web_auth=WebAuth(token=TOKEN),
     pairing=PAIRING,
 )
@@ -74,7 +73,6 @@ register_pages(
     principal=Principal("owner", "pairing-off"),
     prefix="/pairing-off",
     session_id="pairing-off-session",
-    projector=EventProjector(),
     web_auth=WebAuth(token=TOKEN),
 )
 register_pages(
@@ -82,7 +80,6 @@ register_pages(
     principal=Principal("owner", "pairing-open"),
     prefix="/pairing-open",
     session_id="pairing-open-session",
-    projector=EventProjector(),
     pairing=_make_service(),
 )
 
