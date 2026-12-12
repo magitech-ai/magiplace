@@ -14,7 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from nicegui import ui
+from nicegui import background_tasks, ui
 from nicegui_ai.mth.app import MthApp
 from nicegui_ai.mth.plugins import MthUiPlugin
 from nicegui_ai.mth.state import (
@@ -1003,7 +1003,12 @@ class ShellController:
         self._restore_active_draft()
         if self.event_feed is not None:
             self.event_feed.switch_session(session_id)
-        _schedule(self._replay_history)
+        # Deliberately not _schedule/schedule_once: its sentinel lives in
+        # the drawer slot that the select handler re-renders, so the replay
+        # task is cancelled before it runs and live switching falls back to
+        # feed-poll backlog delivery over state-rendered turns (duplicates).
+        # Replay is data delivery, not slot-bound fire-and-forget UI work.
+        background_tasks.create(self._replay_history(), name="history-replay")
 
     async def _replay_history(self) -> None:
         """Replay the selected session's committed log into the timeline."""
