@@ -3,31 +3,32 @@
 Parity with dsh's model picker: the composer lists only models discovered
 from provider routes actually mounted on the host context. A shipped
 magirunes provider is "configured" when its credential is present
-(keyed) or when it needs none (anonymous / keyless CLI).
+(keyed) or when it needs none (anonymous). The kilo CLI provider is not
+mounted here: it stays opt-in via the marketplace kilo-cli bundle.
 """
 
 from __future__ import annotations
 
 import asyncio
 import os
-import shutil
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from magimoire.llm.conduit.component import apply as _apply_llm_conduit
 from magirunes.credentials_local.component import apply as _apply_credentials_local
 from magirunes.oidc_account.component import apply as _apply_oidc_account
-from magirunes.providers.kilo.component import apply as _apply_kilo
 
-#: Keyless anonymous providers: always configured when shipped.
-ANONYMOUS_PROVIDERS: tuple[str, ...] = ("pollinations",)
+#: The Kilo Gateway conduit lane: mounted by default with an anonymous
+#: profile (free-model catalog visible) and upgraded to a keyed profile
+#: when KILO_API_KEY is present. Pollinations is no longer a default.
+ANONYMOUS_PROVIDERS: tuple[str, ...] = ("kilo-gateway",)
+
+#: Credential env var that switches the Kilo Gateway lane to its keyed profile.
+KILO_GATEWAY_KEY_ENV = "KILO_API_KEY"
 
 #: Keyed providers mapped to the credential env var that configures them.
 KEYED_PROVIDERS: dict[str, str] = {"openrouter": "OPENROUTER_API_KEY"}
-
-#: Keyless providers that need their local CLI binary instead of a key.
-CLI_PROVIDERS: dict[str, str] = {"kilo": "kilo"}
 
 #: Built-in catalog llm-conduit providers mounted when their credential env var is set.
 CONDUIT_PROVIDERS: dict[str, str] = {
@@ -37,10 +38,6 @@ CONDUIT_PROVIDERS: dict[str, str] = {
     "google": "GEMINI_API_KEY",
     "groq": "GROQ_API_KEY",
     "xai": "XAI_API_KEY",
-}
-
-_APPLY: dict[str, Callable[[Any], None]] = {
-    "kilo": _apply_kilo,
 }
 
 
@@ -139,27 +136,6 @@ def _apply_llm_conduit_profiles(
     ctx.use(_apply_llm_conduit, {"providers": dict(pi_profiles)})
 
 
-def _registered_provider_routes(ctx: Any) -> set[str]:
-    """Provider route ids already registered on the llm service.
-
-    A profile bundle (e.g. ``kilo-provider`` in the profile manifest) mounts
-    its provider during harness boot, before this host mounts the shipped
-    CLI providers itself. Re-mounting would register the same adapter route
-    twice and fail with DUPLICATE_ADAPTER, so callers skip routes already
-    present here.
-    """
-    get = getattr(ctx, "get", None)
-    llm = get("llm", None, strict=False) if callable(get) else None
-    list_providers = getattr(llm, "list_providers", None)
-    if not callable(list_providers):
-        return set()
-    return {
-        entry["id"]
-        for entry in list_providers()
-        if isinstance(entry, Mapping) and isinstance(entry.get("id"), str)
-    }
-
-
 def mount_configured_providers(ctx: Any) -> list[str]:
     """Mount every shipped, configured provider component via Animas; return route ids."""
     mounted: list[str] = []
@@ -169,6 +145,10 @@ def mount_configured_providers(ctx: Any) -> list[str]:
     )
     mounted.append("credentials-local")
     pi_profiles: dict[str, dict[str, str]] = {name: {} for name in ANONYMOUS_PROVIDERS}
+    if os.getenv(KILO_GATEWAY_KEY_ENV):
+        # Key present: the same default Kilo Gateway lane mounts keyed
+        # instead of anonymous (first-boot free catalog stays the fallback).
+        pi_profiles["kilo-gateway"] = {"apiKeyEnv": KILO_GATEWAY_KEY_ENV}
     for name, env_var in KEYED_PROVIDERS.items():
         if os.getenv(env_var):
             pi_profiles[name] = {"apiKeyEnv": env_var}
@@ -180,12 +160,6 @@ def mount_configured_providers(ctx: Any) -> list[str]:
     _apply_llm_conduit_profiles(ctx, loader, pi_profiles)
     mounted.extend(name for name in ANONYMOUS_PROVIDERS)
     mounted.extend(name for name in KEYED_PROVIDERS if os.getenv(KEYED_PROVIDERS[name]))
-    registered_routes = _registered_provider_routes(ctx)
-    for name, binary in CLI_PROVIDERS.items():
-        if shutil.which(binary):
-            if name not in registered_routes:
-                ctx.use(_APPLY[name])
-            mounted.append(name)
     mounted.extend(
         name for name, env_var in CONDUIT_PROVIDERS.items() if os.getenv(env_var)
     )

@@ -135,6 +135,7 @@ async def test_preset_rides_first_prompt_and_malformed_payloads(
     with presets_gui:
         controller = _controller(transport)
         controller.state.agent_preset = "minimal"
+        controller._fresh_sessions.add("s-1")
         controller.send_prompt("hello")
     await asyncio.sleep(0.8)
     assert _calls(transport, "session/prompt")[0].get("preset") == "minimal"

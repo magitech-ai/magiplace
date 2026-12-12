@@ -88,7 +88,7 @@ def test_magirunes_index_components_and_malformed_entries(
     """magirunes_index_components parses real index.json and skips non-mapping rows."""
     real = magirunes_index_components()
     assert real
-    assert any(item["id"] == "kilo-provider" for item in real)
+    assert any(item["id"] == "kilo-cli" for item in real)
 
     monkeypatch.setattr(
         "magiplace.marketplace.load_index",

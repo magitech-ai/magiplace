@@ -31,7 +31,12 @@ class _FakeContext:
 
 
 def test_mount_configured_providers_branches(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Mount anonymous always; mount keyed, CLI, and pi-ai routes only when configured."""
+    """Kilo Gateway mounts by default; pollinations and the kilo CLI do not.
+
+    Anonymous (no KILO_API_KEY) mounts an empty kilo-gateway profile so the
+    free catalog is visible; a present key upgrades the same lane to the
+    keyed profile. Keyed and pi-ai routes mount only when configured.
+    """
     for var in (
         "OPENROUTER_API_KEY",
         "ANTHROPIC_API_KEY",
@@ -39,45 +44,56 @@ def test_mount_configured_providers_branches(monkeypatch: pytest.MonkeyPatch) ->
         "GEMINI_API_KEY",
         "GROQ_API_KEY",
         "XAI_API_KEY",
+        "KILO_API_KEY",
     ):
         monkeypatch.delenv(var, raising=False)
-    monkeypatch.setattr("magiplace.providers.shutil.which", lambda _bin: None)
 
     ctx_min = _FakeContext()
     mounted_min = mount_configured_providers(ctx_min)
-    assert mounted_min == ["credentials-local", "pollinations"]
+    assert mounted_min == ["credentials-local", "kilo-gateway"]
+    assert "pollinations" not in mounted_min
+    assert "kilo" not in mounted_min
     assert len(ctx_min.uses) == 2
+    assert ctx_min.uses[1][1] == {"providers": {"kilo-gateway": {}}}
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "or-secret")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "ant-secret")
-    monkeypatch.setattr(
-        "magiplace.providers.shutil.which", lambda _bin: "/usr/bin/kilo"
-    )
+    monkeypatch.setenv("KILO_API_KEY", "kilo-secret")
 
     ctx_all = _FakeContext()
     mounted_all = mount_configured_providers(ctx_all)
     assert mounted_all == [
         "credentials-local",
-        "pollinations",
+        "kilo-gateway",
         "openrouter",
-        "kilo",
         "anthropic",
     ]
-    assert len(ctx_all.uses) == 3
+    assert len(ctx_all.uses) == 2
     assert ctx_all.uses[1][1] == {
         "providers": {
-            "pollinations": {},
+            "kilo-gateway": {"apiKeyEnv": "KILO_API_KEY"},
             "openrouter": {"apiKeyEnv": "OPENROUTER_API_KEY"},
             "anthropic": {"apiKeyEnv": "ANTHROPIC_API_KEY"},
         }
     }
 
 
-def test_mount_configured_providers_skips_already_registered_cli_provider(
+def test_mount_configured_providers_never_mounts_kilo_cli(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A profile bundle already mounting kilo must not be mounted again."""
-    from magiplace.providers import _APPLY
+    """The kilo CLI provider is opt-in via the marketplace bundle, never here.
+
+    Even when a profile bundle already registered a ``kilo`` route (or none
+    did), magiplace mounts no CLI provider itself and carries no dead CLI
+    machinery (``CLI_PROVIDERS`` / ``_APPLY`` / ``_registered_provider_routes``).
+    """
+    import magiplace.providers as providers_module
+
+    assert providers_module.ANONYMOUS_PROVIDERS == ("kilo-gateway",)
+    assert "pollinations" not in providers_module.ANONYMOUS_PROVIDERS
+    assert not hasattr(providers_module, "CLI_PROVIDERS")
+    assert not hasattr(providers_module, "_APPLY")
+    assert not hasattr(providers_module, "_registered_provider_routes")
 
     for var in (
         "OPENROUTER_API_KEY",
@@ -86,81 +102,30 @@ def test_mount_configured_providers_skips_already_registered_cli_provider(
         "GEMINI_API_KEY",
         "GROQ_API_KEY",
         "XAI_API_KEY",
+        "KILO_API_KEY",
     ):
         monkeypatch.delenv(var, raising=False)
-    monkeypatch.setattr(
-        "magiplace.providers.shutil.which", lambda _bin: "/usr/bin/kilo"
-    )
 
     class _Llm:
         def list_providers(self) -> list[dict[str, str]]:
             return [{"id": "kilo", "name": "Kilo Code"}]
+
+    class _EmptyLoader:
+        def entries(self) -> list[Any]:
+            return []
 
     class _Context(_FakeContext):
         def get(self, key: str, default: Any = None, *, strict: bool = True) -> Any:
             del default, strict
             return _Llm() if key == "llm" else _EmptyLoader()
 
-    class _EmptyLoader:
-        def entries(self) -> list[Any]:
-            return []
-
     ctx = _Context()
-    assert mount_configured_providers(ctx) == [
-        "credentials-local",
-        "pollinations",
-        "kilo",
-    ]
-    # credentials-local + conduit only: the bundle's kilo mount already
-    # serves the route, so no second kilo fiber is created.
+    mounted = mount_configured_providers(ctx)
+    assert mounted == ["credentials-local", "kilo-gateway"]
+    assert "kilo" not in mounted
+    # credentials-local + conduit only: no kilo fiber is ever created here.
     assert len(ctx.uses) == 2
-    assert all(fn is not _APPLY["kilo"] for fn, _config in ctx.uses)
-
-
-def test_mount_configured_providers_mounts_cli_provider_when_route_absent(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Kilo still mounts itself when no bundle registered the route first."""
-    from magiplace.providers import _APPLY
-
-    for var in (
-        "OPENROUTER_API_KEY",
-        "ANTHROPIC_API_KEY",
-        "OPENAI_API_KEY",
-        "GEMINI_API_KEY",
-        "GROQ_API_KEY",
-        "XAI_API_KEY",
-    ):
-        monkeypatch.delenv(var, raising=False)
-    monkeypatch.setattr(
-        "magiplace.providers.shutil.which", lambda _bin: "/usr/bin/kilo"
-    )
-
-    class _OddLlm:
-        def list_providers(self) -> list[Any]:
-            return [{"id": "other", "name": "Other"}, {"id": 123}, "junk"]
-
-    class _EmptyLoader:
-        def entries(self) -> list[Any]:
-            return []
-
-    class _OddContext(_FakeContext):
-        def get(self, key: str, default: Any = None, *, strict: bool = True) -> Any:
-            del default, strict
-            return _OddLlm() if key == "llm" else _EmptyLoader()
-
-    ctx = _OddContext()
-    assert "kilo" in mount_configured_providers(ctx)
-    assert any(fn is _APPLY["kilo"] for fn, _config in ctx.uses)
-
-    class _BareContext(_FakeContext):
-        def get(self, key: str, default: Any = None, *, strict: bool = True) -> Any:
-            del default, strict
-            return object() if key == "llm" else _EmptyLoader()
-
-    bare_ctx = _BareContext()
-    assert "kilo" in mount_configured_providers(bare_ctx)
-    assert any(fn is _APPLY["kilo"] for fn, _config in bare_ctx.uses)
+    assert all("kilo" not in getattr(fn, "__module__", "") for fn, _config in ctx.uses)
 
 
 async def test_mount_configured_providers_updates_loader_fiber_in_running_loop(
@@ -173,6 +138,7 @@ async def test_mount_configured_providers_updates_loader_fiber_in_running_loop(
         "GEMINI_API_KEY",
         "GROQ_API_KEY",
         "XAI_API_KEY",
+        "KILO_API_KEY",
     ):
         monkeypatch.delenv(var, raising=False)
 
@@ -195,12 +161,11 @@ async def test_mount_configured_providers_updates_loader_fiber_in_running_loop(
         def _schedule_task(self, coroutine: Any) -> None:
             scheduled.append(coroutine)
 
-    monkeypatch.setattr("magiplace.providers.shutil.which", lambda _bin: None)
     ctx = _Context()
-    assert mount_configured_providers(ctx) == ["credentials-local", "pollinations"]
+    assert mount_configured_providers(ctx) == ["credentials-local", "kilo-gateway"]
     assert len(scheduled) == 1
     await scheduled.pop()
-    assert updates == [{"providers": {"pollinations": {}}}]
+    assert updates == [{"providers": {"kilo-gateway": {}}}]
 
 
 async def test_mount_configured_providers_merges_existing_profile_config(
@@ -213,10 +178,10 @@ async def test_mount_configured_providers_merges_existing_profile_config(
         "GEMINI_API_KEY",
         "GROQ_API_KEY",
         "XAI_API_KEY",
+        "KILO_API_KEY",
     ):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("OPENAI_API_KEY", "env-openai-key")
-    monkeypatch.setattr("magiplace.providers.shutil.which", lambda _bin: None)
 
     updates: list[dict[str, Any]] = []
     scheduled: list[Any] = []
@@ -264,13 +229,13 @@ async def test_mount_configured_providers_merges_existing_profile_config(
 
     ctx = _Context()
     mounted = mount_configured_providers(ctx)
-    assert mounted == ["credentials-local", "pollinations", "openai"]
+    assert mounted == ["credentials-local", "kilo-gateway", "openai"]
     assert len(scheduled) == 1
     await scheduled.pop()
     assert updates == [
         {
             "providers": {
-                "pollinations": {},
+                "kilo-gateway": {},
                 "openai": {
                     "apiKeyEnv": "CUSTOM_OPENAI_KEY",
                     "baseURL": "https://proxy.example/v1",
@@ -310,13 +275,19 @@ class _CatalogTransport:
         models_by_provider: dict[str, Any] | None = None,
         fail_providers: bool = False,
         fail_models_for: set[str] | None = None,
+        credentials_result: Any = None,
+        fail_credentials: bool = False,
     ) -> None:
         self.providers_result = providers_result
         self.models_by_provider = models_by_provider or {}
         self.fail_providers = fail_providers
         self.fail_models_for = fail_models_for or set()
+        self.credentials_result = credentials_result
+        self.fail_credentials = fail_credentials
+        self.calls: list[tuple[str, Any]] = []
 
     async def call(self, method: str, params: object) -> Any:
+        self.calls.append((method, params))
         if method == "llm/providers/list":
             if self.fail_providers:
                 raise RuntimeError("providers failed")
@@ -327,7 +298,14 @@ class _CatalogTransport:
             if route in self.fail_models_for:
                 raise RuntimeError(f"models failed for {route}")
             return self.models_by_provider.get(route, {"models": []})
+        if method == "credentials/describe":
+            if self.fail_credentials:
+                raise RuntimeError("credentials failed")
+            return self.credentials_result
         return {"ok": True}
+
+    def params_for(self, method: str) -> list[Any]:
+        return [params for name, params in self.calls if name == method]
 
 
 async def test_shell_controller_load_model_catalog_and_settings_sync(
@@ -740,7 +718,8 @@ async def test_default_contract_flush_in_running_loop_and_pending_loader_branche
     await ctx.flush()
     await asyncio.sleep(0)
     providers = ctx.llm.list_providers()
-    assert any(p["id"] == "pollinations" for p in providers)
+    assert any(p["id"] == "kilo-gateway" for p in providers)
+    assert all(p["id"] != "pollinations" for p in providers)
     loader = ctx.get("loader", None, strict=False)
     conduit = next(e for e in loader.entries() if e.id == "llm-conduit")
     assert conduit.fiber.error is None
@@ -764,7 +743,6 @@ async def test_default_contract_flush_in_running_loop_and_pending_loader_branche
             scheduled.append(coroutine)
 
     standalone_ctx = _PendingStandaloneCtx()
-    monkeypatch.setattr("magiplace.providers.shutil.which", lambda _bin: None)
     mount_configured_providers(standalone_ctx)
     assert len(scheduled) == 1
     await scheduled.pop()
@@ -780,3 +758,266 @@ async def test_default_contract_flush_in_running_loop_and_pending_loader_branche
     mount_configured_providers(sync_ctx)
     assert len(sync_ctx.uses) == 2
     monkeypatch.setattr("magiplace.providers.asyncio.get_running_loop", orig_get_loop)
+
+
+def _free_of(option: MthModelOption) -> bool:
+    return bool(getattr(option, "free", False))
+
+
+async def test_load_model_catalog_maps_reasoning_and_free(
+    catalog_gui: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reasoning efforts and free flags pass through; anonymous kilo-gateway is free-only."""
+    monkeypatch.delenv("KILO_API_KEY", raising=False)
+    transport = _CatalogTransport(
+        providers_result={
+            "providers": [
+                {"id": "kilo-gateway", "name": "Kilo Gateway"},
+                {"id": "openrouter", "name": "OpenRouter"},
+            ]
+        },
+        models_by_provider={
+            "kilo-gateway": {
+                "models": [
+                    {
+                        "id": "kg-free",
+                        "name": "KG Free",
+                        "free": True,
+                        "reasoning": {
+                            "efforts": [
+                                {"id": "low"},
+                                {"id": "high"},
+                                {"name": "no-id"},
+                                "medium",
+                                "",
+                                42,
+                            ]
+                        },
+                    },
+                    {"id": "kg-paid", "name": "KG Paid"},
+                ]
+            },
+            "openrouter": {
+                "models": [
+                    {
+                        "id": "or-free",
+                        "free": True,
+                        "reasoning": ["high", {"id": "low"}, 7],
+                    },
+                    {"id": "or-paid"},
+                    {"id": "or-junk", "reasoning": "junk"},
+                    {"id": "or-bad-efforts", "reasoning": {"efforts": "junk"}},
+                ]
+            },
+        },
+        credentials_result={"credentials": {"KILO_API_KEY": {"configured": False}}},
+    )
+    await catalog_gui.open("/catalog-probe")
+    with catalog_gui:
+        ctrl = ShellController(
+            HostContract(transport),
+            Principal("owner", "kg"),
+            session_id="s-kg",
+            projector=EventProjector(),
+        )
+        loaded = await ctrl.load_model_catalog()
+
+    by_id = {option.id: option for option in loaded}
+    # Anonymous kilo-gateway lists free models only; other providers unaffected.
+    assert "kg-free" in by_id
+    assert "kg-paid" not in by_id
+    assert set(by_id) == {"kg-free", "or-free", "or-paid", "or-junk", "or-bad-efforts"}
+    assert by_id["kg-free"].reasoning_efforts == ("low", "high", "medium")
+    assert _free_of(by_id["kg-free"]) is True
+    assert by_id["or-free"].reasoning_efforts == ("high", "low")
+    assert _free_of(by_id["or-free"]) is True
+    assert by_id["or-paid"].reasoning_efforts == ()
+    assert _free_of(by_id["or-paid"]) is False
+    assert by_id["or-junk"].reasoning_efforts == ()
+    assert by_id["or-bad-efforts"].reasoning_efforts == ()
+    describe_params = transport.params_for("credentials/describe")
+    assert len(describe_params) == 1
+    assert describe_params[0]["refs"] == ["KILO_API_KEY"]
+
+
+async def test_load_model_catalog_kilo_gateway_with_env_credential_lists_all(
+    catalog_gui: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A KILO_API_KEY in env lists every kilo-gateway model without a describe call."""
+    monkeypatch.setenv("KILO_API_KEY", "kilo-test-key")
+    transport = _CatalogTransport(
+        providers_result={
+            "providers": [{"id": "kilo-gateway", "name": "Kilo Gateway"}]
+        },
+        models_by_provider={
+            "kilo-gateway": {
+                "models": [
+                    {"id": "kg-free", "free": True},
+                    {"id": "kg-paid"},
+                ]
+            }
+        },
+        credentials_result={"credentials": {"KILO_API_KEY": {"configured": False}}},
+    )
+    await catalog_gui.open("/catalog-probe")
+    with catalog_gui:
+        ctrl = ShellController(
+            HostContract(transport),
+            Principal("owner", "kg-env"),
+            session_id="s-kg-env",
+            projector=EventProjector(),
+        )
+        loaded = await ctrl.load_model_catalog()
+
+    assert {option.id for option in loaded} == {"kg-free", "kg-paid"}
+    assert transport.params_for("credentials/describe") == []
+
+
+async def test_load_model_catalog_kilo_gateway_with_stored_credential_lists_all(
+    catalog_gui: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stored KILO_API_KEY (describe configured) lists every kilo-gateway model."""
+    monkeypatch.delenv("KILO_API_KEY", raising=False)
+    transport = _CatalogTransport(
+        providers_result={
+            "providers": [{"id": "kilo-gateway", "name": "Kilo Gateway"}]
+        },
+        models_by_provider={
+            "kilo-gateway": {
+                "models": [
+                    {"id": "kg-free", "free": True},
+                    {"id": "kg-paid"},
+                ]
+            }
+        },
+        credentials_result={"credentials": {"KILO_API_KEY": {"configured": True}}},
+    )
+    await catalog_gui.open("/catalog-probe")
+    with catalog_gui:
+        ctrl = ShellController(
+            HostContract(transport),
+            Principal("owner", "kg-stored"),
+            session_id="s-kg-stored",
+            projector=EventProjector(),
+        )
+        loaded = await ctrl.load_model_catalog()
+
+    assert {option.id for option in loaded} == {"kg-free", "kg-paid"}
+
+
+async def test_load_model_catalog_kilo_gateway_unreadable_credential_is_free_only(
+    catalog_gui: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Describe failure or junk payloads fail closed to the free-only picker."""
+    monkeypatch.delenv("KILO_API_KEY", raising=False)
+    variants: list[_CatalogTransport] = [
+        _CatalogTransport(fail_credentials=True),
+        _CatalogTransport(credentials_result="junk"),
+        _CatalogTransport(credentials_result={"credentials": "junk"}),
+        _CatalogTransport(credentials_result={"credentials": {"KILO_API_KEY": "junk"}}),
+    ]
+    providers_result = {"providers": [{"id": "kilo-gateway", "name": "Kilo Gateway"}]}
+    models_by_provider = {
+        "kilo-gateway": {"models": [{"id": "kg-free", "free": True}, {"id": "kg-paid"}]}
+    }
+    await catalog_gui.open("/catalog-probe")
+    for index, transport in enumerate(variants):
+        transport.providers_result = providers_result
+        transport.models_by_provider = models_by_provider
+        with catalog_gui:
+            ctrl = ShellController(
+                HostContract(transport),
+                Principal("owner", f"kg-junk-{index}"),
+                session_id=f"s-kg-junk-{index}",
+                projector=EventProjector(),
+            )
+            loaded = await ctrl.load_model_catalog()
+        assert {option.id for option in loaded} == {"kg-free"}
+
+
+def _prompt_params(transport: _CatalogTransport) -> list[dict[str, Any]]:
+    # The contract maps session.prompt to the underscore transport form.
+    return [
+        {k: v for k, v in params.items() if k != "principal"}
+        for params in transport.params_for("session_prompt")
+    ]
+
+
+async def test_send_prompt_effort_and_preset_gating(
+    catalog_gui: User,
+) -> None:
+    """Effort rides only for models declaring it; preset rides only fresh/pending."""
+    await catalog_gui.open("/catalog-probe")
+
+    async def _send(configure: Any) -> dict[str, Any]:
+        transport = _CatalogTransport(providers_result={"providers": []})
+        with catalog_gui:
+            ctrl = ShellController(
+                HostContract(transport),
+                Principal("owner", "send"),
+                session_id="s-send",
+                projector=EventProjector(),
+            )
+            configure(ctrl)
+            ctrl.send_prompt("hello")
+        await asyncio.sleep(0.35)
+        prompts = _prompt_params(transport)
+        assert len(prompts) == 1
+        return prompts[0]
+
+    def _no_effort_model(ctrl: ShellController) -> None:
+        ctrl.state.available_models = [
+            MthModelOption(provider="kilo-gateway", id="kg-free")
+        ]
+        ctrl.state.current_model = "kg-free"
+        ctrl.state.reasoning_effort = "high"
+
+    prompt = await _send(_no_effort_model)
+    assert prompt["provider"] == "kilo-gateway"
+    assert "effort" not in prompt
+
+    def _effort_model(ctrl: ShellController) -> None:
+        ctrl.state.available_models = [
+            MthModelOption(
+                provider="kilo-gateway",
+                id="kg-free",
+                reasoning_efforts=("low", "high"),
+            )
+        ]
+        ctrl.state.current_model = "kg-free"
+        ctrl.state.reasoning_effort = "high"
+
+    prompt = await _send(_effort_model)
+    assert prompt["effort"] == "high"
+
+    def _unknown_model(ctrl: ShellController) -> None:
+        ctrl.state.available_models = []
+        ctrl.state.current_model = "unknown-model"
+        ctrl.state.reasoning_effort = "high"
+
+    prompt = await _send(_unknown_model)
+    assert "effort" not in prompt
+    assert "provider" not in prompt
+
+    def _started_preset(ctrl: ShellController) -> None:
+        ctrl.state.agent_preset = "minimal"
+
+    prompt = await _send(_started_preset)
+    assert "preset" not in prompt
+
+    def _fresh_preset(ctrl: ShellController) -> None:
+        ctrl.state.agent_preset = "minimal"
+        ctrl._fresh_sessions.add(ctrl.session_id)
+
+    prompt = await _send(_fresh_preset)
+    assert prompt["preset"] == "minimal"
+
+    def _pending_preset(ctrl: ShellController) -> None:
+        ctrl._pending_options[ctrl.session_id] = {"preset": "minimal"}
+
+    prompt = await _send(_pending_preset)
+    assert prompt["preset"] == "minimal"

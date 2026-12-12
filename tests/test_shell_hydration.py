@@ -280,6 +280,7 @@ async def test_prompt_carries_provider_effort_and_images(
                 description="",
                 badge="",
                 provider_name="OpenRouter",
+                reasoning_efforts=("low", "high"),
             )
         ]
         controller.state.current_model = "free/auto"

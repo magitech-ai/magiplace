@@ -161,15 +161,15 @@ wheels = [
 
 [[package]]
 name = "animas"
-version = "2.2.0"
+version = "2.2.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/07/2c/1408d3a0fdbe1a13d298922105048921f1c78ecf70f434e7b2821dc0d1bc/animas-2.2.0.tar.gz", hash = "sha256:680ca836904c6f56331e159fc0458cadfbdad811bbf7f73c725d6f6f9c20298c", size = 105167, upload-time = "2026-12-09T05:04:16.105Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ba/d2/276f07b80d82efbace2cfbcaad048d97664cdd90fc5d957515011e3d2d60/animas-2.2.1.tar.gz", hash = "sha256:99aefd79514b52d674e073069852e8d7d02d8ad50958f772964e1a44278386e1", size = 105166, upload-time = "2026-12-12T04:56:43.379Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ae/5a/6ea3ef9f60da89a700dc8c7581b2178871668b1989e9ef59a2a7fc133d26/animas-2.2.0-py3-none-any.whl", hash = "sha256:fc0746467496d002acd564dc21349940ea3955edaccb33ab61846b1a6384d08d", size = 113183, upload-time = "2026-12-09T05:04:14.584Z" },
+    { url = "https://files.pythonhosted.org/packages/d2/50/eb9a472221a3d4fd2ab520f7c618dbe544c5f37beb131ecd2e09db7df4ec/animas-2.2.1-py3-none-any.whl", hash = "sha256:aa4d335b1d8b9910016721c1321ad76b318da5e3b8187e46b266c199b0b4ee93", size = 113183, upload-time = "2026-12-12T04:56:42.389Z" },
 ]
 
 [[package]]
@@ -795,7 +795,7 @@ wheels = [
 
 [[package]]
 name = "magimoire"
-version = "0.4.5"
+version = "0.4.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "animas" },
@@ -803,9 +803,9 @@ dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/97/da/cad89504a09adf4ab387fe6b742dc803afc0a7781765c1150f2f8c486abc/magimoire-0.4.5.tar.gz", hash = "sha256:0e80ca2bc419a4be422fa85d3e778bad89c035baca04c495df83ea19e6a40ed0", size = 667124, upload-time = "2026-12-11T08:17:49.719Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/92/d2/3e17bf3c5cda96270f137456bb029d46e996c2627874d9adbdbe1bde20ee/magimoire-0.4.6.tar.gz", hash = "sha256:1e03a0bf19f8ad34d993fa08bc2906bf4867985c74724c34fe4dfc9e0d056e3f", size = 670337, upload-time = "2026-12-12T05:06:32.449Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5e/c0/a476b71c04742e8debb7b0b3ba48f83c4d67cbfa3e711c5be000e72b7b57/magimoire-0.4.5-py3-none-any.whl", hash = "sha256:3fe70586dd908e1076a5a93986b7d52d243f8516822465f990f1e9b5bef1fe5e", size = 791532, upload-time = "2026-12-11T08:17:48.641Z" },
+    { url = "https://files.pythonhosted.org/packages/46/7b/40a24a00d0c40613753f4fdd46e8b5b4ce70fa6741821c1d15b020da9688/magimoire-0.4.6-py3-none-any.whl", hash = "sha256:24e47272e67fd3c4cbd76cbac3211f47148dafe3dd092ede1623c13b2314c889", size = 794819, upload-time = "2026-12-12T05:06:31.374Z" },
 ]
 
 [[package]]
@@ -833,12 +833,12 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "animas", specifier = ">=2.1,<3" },
+    { name = "animas", specifier = ">=2.2.1,<3" },
     { name = "httpx", specifier = ">=0.27.0" },
-    { name = "magimoire", specifier = ">=0.4.5" },
-    { name = "magirunes", specifier = ">=0.4.0" },
+    { name = "magimoire", specifier = ">=0.4.6" },
+    { name = "magirunes", specifier = ">=0.4.2" },
     { name = "nicegui", specifier = ">=3.18.0" },
-    { name = "nicegui-ai", specifier = ">=0.4.9" },
+    { name = "nicegui-ai", specifier = ">=0.4.10" },
     { name = "python-dotenv", specifier = ">=1.0" },
 ]
 
@@ -853,7 +853,7 @@ dev = [
 
 [[package]]
 name = "magirunes"
-version = "0.4.1"
+version = "0.4.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "animas" },
@@ -863,9 +863,9 @@ dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/2b/61/4b56ec6b5f9580998b0a9a782ab124cb0542d7384a67a28699fd05db29ef/magirunes-0.4.1.tar.gz", hash = "sha256:d7b6543d8762d85fffeb5e2445514f900ced0e96dd5750868170a76866300071", size = 537253, upload-time = "2026-12-10T02:36:56.237Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/9b/09/b90c1fc053c492fb27a2657b0e117223315e75b9da2f700590a21f1004df/magirunes-0.4.2.tar.gz", hash = "sha256:14775d7c063cef501e7abc86b12bf34b6094bf0e48fe15c73492702616752817", size = 537782, upload-time = "2026-12-12T05:21:48.09Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/24/b8/0aeb1a2febc8c959535b7ecce1ca0c3c60cd1cd3b89da9aa59fe299b191e/magirunes-0.4.1-py3-none-any.whl", hash = "sha256:37bcb20f0a03a8f0ad9e581bf0d11cb201bba5a08704e816974a694d4b9c3657", size = 401004, upload-time = "2026-12-10T02:36:54.816Z" },
+    { url = "https://files.pythonhosted.org/packages/13/a2/b3af5aac00cdaa87ba11d7d620448a79df1bd526d0ffb6b2d45d505f7344/magirunes-0.4.2-py3-none-any.whl", hash = "sha256:d41f5f056302862f447abf4f1294fce98c08c471323f5262c16717258f336874", size = 400828, upload-time = "2026-12-12T05:21:46.77Z" },
 ]
 
 [[package]]
@@ -1185,15 +1185,15 @@ wheels = [
 
 [[package]]
 name = "nicegui-ai"
-version = "0.4.9"
+version = "0.4.10"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "animas" },
     { name = "nicegui" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/68/ef/4648a4ce763203cdab807e1f4cce409d4087a29dcf839d8cb3f7d171be54/nicegui_ai-0.4.9.tar.gz", hash = "sha256:7f592ddecf72218eaf4e35809aa32b254dce64418f651a9391c65dbca41c63b1", size = 264544, upload-time = "2026-12-11T05:50:52.218Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/cb/1e/995dccfd0372a7155e450d4c4a978595f93560b582f476d0df1d043972f4/nicegui_ai-0.4.10.tar.gz", hash = "sha256:d0f7ae99c0345bda23da2ab670a70ff4a43e9118cffb1918ba2e735aafc59bf1", size = 266431, upload-time = "2026-12-12T05:01:14.718Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/29/15/7f5d9160372435e13c10c63c41d04bcd9b4facc03a040c2e61c699bd5dea/nicegui_ai-0.4.9-py3-none-any.whl", hash = "sha256:5b1548b6b2403985300b1eb2c1e1ba9d82c8233a9763f0052131dd3cb90f3420", size = 296345, upload-time = "2026-12-11T05:50:50.805Z" },
+    { url = "https://files.pythonhosted.org/packages/9b/dd/d8ce0bf17838579344c73a0251c62060d18097a042bb4a300cd4f6beb985/nicegui_ai-0.4.10-py3-none-any.whl", hash = "sha256:1089d0b7406d033acb41e3aea8d573b7aaa9b8fb6392407e9b1762446e15ae74", size = 298205, upload-time = "2026-12-12T05:01:13.288Z" },
 ]
 
 [[package]]

@@ -5,11 +5,11 @@ description = "NiceGUI Web and Desktop hosts for Magimoire"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "animas>=2.1,<3",
-    "magimoire>=0.4.5",
-    "magirunes>=0.4.0",
+    "animas>=2.2.1,<3",
+    "magimoire>=0.4.6",
+    "magirunes>=0.4.2",
     "nicegui>=3.18.0",
-    "nicegui-ai>=0.4.9",
+    "nicegui-ai>=0.4.10",
     "httpx>=0.27.0",
     "python-dotenv>=1.0",
 ]
