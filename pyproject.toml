@@ -1,6 +1,6 @@
 [project]
 name = "magiplace"
-version = "0.2.9"
+version = "0.2.10"
 description = "NiceGUI Web and Desktop hosts for Magimoire"
 readme = "README.md"
 requires-python = ">=3.13"
