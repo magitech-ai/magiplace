@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from nicegui import ui
+from nicegui_ai.mth.live_search import bind_live_search
 
 from magiplace.automations import AutomationsHost
 from magiplace.contract import Principal
@@ -462,8 +463,8 @@ def render_plugins_view(
                         ui.input(placeholder="Search plugins...")
                         .props("dense borderless")
                         .classes("flex-grow text-xs")
-                        .on("input", lambda _: _on_search())
                     )
+                    bind_live_search(search_input, lambda _: _on_search())
 
             plugins_grid = ui.column().classes("w-full gap-3")
 
