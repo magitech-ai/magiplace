@@ -7,7 +7,8 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from fastapi import Request
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
+from nicegui import app as ng_app
 from nicegui import ui
 from nicegui.elements.timer import Timer
 from nicegui_ai.mth.icons import install_coolicons
@@ -32,7 +33,9 @@ from magiplace.marketplace import (
     host_marketplace_from_transport,
 )
 from magiplace.mcp_accounts import McpAccounts
+from magiplace.pairing import PairingRefused, PairingService, is_mesh_address
 from magiplace.personalized_pages import PersonalizedPagesRegistry
+from magiplace.remote_connection import render_pairing_landing
 from magiplace.settings_modal import UiSettingsState
 from magiplace.shell_controller import ShellController
 
@@ -118,11 +121,26 @@ def _page_header(title: str, icon: str, root: str) -> ui.row:
     return header
 
 
+async def _json_payload(request: Request) -> dict[str, Any]:
+    """Best-effort JSON object body for pairing endpoints ({} on garbage)."""
+    try:
+        payload = await request.json()
+    except Exception:
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def _request_source_ip(request: Request) -> str:
+    """Socket source address of a request; forwarded headers never trusted."""
+    return request.client.host if request.client is not None else ""
+
+
 def _check_web_auth(
     request: Request,
     web_auth: WebAuth | None,
     redirect_path: str,
     trusted_hosts: Sequence[str] = (),
+    pairing: PairingService | None = None,
 ) -> Response | None:
     """Enforce trusted hosts and tokenized startup auth; return Response on block."""
     if trusted_hosts:
@@ -147,6 +165,10 @@ def _check_web_auth(
         )
         return resp
     if web_auth.is_authorized(request.cookies):
+        return None
+    if pairing is not None and pairing.is_device_cookie(
+        request.cookies.get(WEB_COOKIE_NAME)
+    ):
         return None
     return Response(
         content="Unauthorized: open the tokenized URL printed at startup",
@@ -268,6 +290,7 @@ def register_pages(
     trusted_hosts: Sequence[str] = (),
     ui_profile: str | None = None,
     personalized_pages: PersonalizedPagesRegistry | None = None,
+    pairing: PairingService | None = None,
 ) -> None:
     """Register the Web frontend routes on the active NiceGUI app."""
     install_coolicons()
@@ -289,9 +312,15 @@ def register_pages(
 
     @ui.page(root or "/")
     async def _shell(request: Request) -> Response | None:
-        auth_response = _check_web_auth(request, web_auth, root or "/", trusted_hosts)
+        auth_response = _check_web_auth(
+            request, web_auth, root or "/", trusted_hosts, pairing
+        )
         if auth_response is not None:
+            if pairing is not None and auth_response.status_code == 401:
+                render_pairing_landing(root)
+                return None
             return auth_response
+        base_url = f"{request.url.scheme}://{request.url.netloc}{root}"
         controller = ShellController(
             contract,
             principal,
@@ -303,6 +332,10 @@ def register_pages(
             root=root,
             enabled_ui_bundles=enabled_ui_bundles,
             theme_mode=await _resolve_theme_mode(contract, principal),
+            pairing=pairing,
+            access_url=(
+                web_auth.entry_url(base_url) if web_auth is not None else base_url
+            ),
         )
         await controller.load_model_catalog()
         ui.keyboard(
@@ -334,6 +367,134 @@ def register_pages(
 
             ui.timer(0.5, _poll)
         return None
+
+    if pairing is not None:
+        svc = pairing
+
+        def _pairing_owner_ok(request: Request) -> bool:
+            if web_auth is None:
+                return True
+            if web_auth.is_authorized(request.cookies):
+                return True
+            return svc.is_device_cookie(request.cookies.get(WEB_COOKIE_NAME))
+
+        def _with_pairing_cookie(response: Response, cookie: str) -> Response:
+            response.set_cookie(
+                key=WEB_COOKIE_NAME,
+                value=cookie,
+                httponly=True,
+                samesite="lax",
+                path="/",
+            )
+            return response
+
+        @ng_app.post(f"{root}/pairing/request")
+        async def _pairing_request(request: Request) -> Response:
+            try:
+                ticket = svc.request_pairing(_request_source_ip(request))
+            except PairingRefused:
+                return JSONResponse({"error": "outside_mesh"}, status_code=403)
+            return JSONResponse(
+                {
+                    "id": ticket.ticket_id,
+                    "secret": ticket.secret,
+                    "code": ticket.code,
+                    "sourceIp": ticket.source_ip,
+                    "expiresInSeconds": ticket.expires_in_seconds,
+                }
+            )
+
+        @ng_app.post(f"{root}/pairing/status")
+        async def _pairing_status(request: Request) -> Response:
+            payload = await _json_payload(request)
+            result = svc.poll(
+                str(payload.get("id", "")), str(payload.get("secret", ""))
+            )
+            response = JSONResponse({"state": result.state})
+            if result.cookie_value is not None:
+                _with_pairing_cookie(response, result.cookie_value)
+            return response
+
+        @ng_app.post(f"{root}/pairing/cancel")
+        async def _pairing_cancel(request: Request) -> Response:
+            payload = await _json_payload(request)
+            cancelled = svc.cancel(
+                str(payload.get("id", "")), str(payload.get("secret", ""))
+            )
+            return Response(status_code=204 if cancelled else 404)
+
+        @ng_app.post(f"{root}/pairing/qr-exchange")
+        async def _pairing_qr_exchange(request: Request) -> Response:
+            source_ip = _request_source_ip(request)
+            if not is_mesh_address(source_ip):
+                return Response(status_code=403)
+            payload = await _json_payload(request)
+            cookie = svc.exchange_invitation(str(payload.get("secret", "")), source_ip)
+            if cookie is None:
+                return Response(status_code=410)
+            return _with_pairing_cookie(Response(status_code=204), cookie)
+
+        @ng_app.get(f"{root}/pairing/requests")
+        async def _pairing_requests(request: Request) -> Response:
+            if not _pairing_owner_ok(request):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            return JSONResponse(
+                {
+                    "requests": [
+                        {
+                            "code": view.code,
+                            "sourceIp": view.source_ip,
+                            "expiresInSeconds": view.expires_in_seconds,
+                        }
+                        for view in svc.pending()
+                    ]
+                }
+            )
+
+        @ng_app.post(f"{root}/pairing/decide")
+        async def _pairing_decide(request: Request) -> Response:
+            if not _pairing_owner_ok(request):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            payload = await _json_payload(request)
+            result = svc.decide(
+                str(payload.get("code", "")), bool(payload.get("approve"))
+            )
+            if result is None:
+                return JSONResponse({"error": "unknown_code"}, status_code=404)
+            return JSONResponse({"result": result})
+
+        @ng_app.post(f"{root}/pairing/login-qr")
+        async def _pairing_login_qr(request: Request) -> Response:
+            if not _pairing_owner_ok(request):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            secret = svc.create_invitation()
+            base = f"{request.url.scheme}://{request.url.netloc}{root}"
+            return JSONResponse({"url": f"{base}/?login=qr#{secret}"})
+
+        @ng_app.get(f"{root}/pairing/devices")
+        async def _pairing_devices(request: Request) -> Response:
+            if not _pairing_owner_ok(request):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            return JSONResponse(
+                {
+                    "devices": [
+                        {
+                            "id": device.device_id,
+                            "sourceIp": device.source_ip,
+                            "createdAt": device.created_at,
+                        }
+                        for device in svc.devices()
+                    ]
+                }
+            )
+
+        @ng_app.post(f"{root}/pairing/revoke")
+        async def _pairing_revoke(request: Request) -> Response:
+            if not _pairing_owner_ok(request):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            payload = await _json_payload(request)
+            revoked = svc.revoke(str(payload.get("id", "")))
+            return Response(status_code=204 if revoked else 404)
 
     @ui.page(f"{root}/account/callback")
     async def _account_callback(request: Request) -> Response:
@@ -369,7 +530,7 @@ def register_pages(
     @ui.page(f"{root}/plugins")
     async def _plugins(request: Request) -> Response | None:
         auth_response = _check_web_auth(
-            request, web_auth, f"{root}/plugins", trusted_hosts
+            request, web_auth, f"{root}/plugins", trusted_hosts, pairing
         )
         if auth_response is not None:
             return auth_response
@@ -392,7 +553,7 @@ def register_pages(
     @ui.page(f"{root}/liveshare")
     async def _liveshare(request: Request) -> Response | None:
         auth_response = _check_web_auth(
-            request, web_auth, f"{root}/liveshare", trusted_hosts
+            request, web_auth, f"{root}/liveshare", trusted_hosts, pairing
         )
         if auth_response is not None:
             return auth_response
@@ -588,7 +749,7 @@ def register_pages(
     @ui.page(f"{root}/pages/{{slug}}")
     async def _personalized_page(slug: str, request: Request) -> Response | None:
         auth_response = _check_web_auth(
-            request, web_auth, f"{root}/pages/{slug}", trusted_hosts
+            request, web_auth, f"{root}/pages/{slug}", trusted_hosts, pairing
         )
         if auth_response is not None:
             return auth_response
