@@ -91,6 +91,14 @@ def default_contract(
         ("github-forge", "magirunes.forge_github.service:GitHubForgeService", {}),
         ("timeline", "magirunes.timeline.service:TimelineService", {}),
         ("voice", "magirunes.experimental.voice.service:VoiceService", {}),
+        (
+            "skills-filesystem",
+            "magirunes.bridges.skills_filesystem.component:apply",
+            {
+                "skills_dir": str(Path.home() / ".agents" / "skills"),
+                "scope": "user",
+            },
+        ),
     )
     extra_rows = [
         {"id": row_id, "name": target, "config": cfg}

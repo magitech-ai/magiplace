@@ -100,6 +100,7 @@ _METHOD_MAP = {
     "llm.providers.configure": "llm/providers/configure",
     "llm.providers.remove": "llm/providers/remove",
     "llm.discoverModels": "llm/discover-models",
+    "skills.list": "skills/list",
     "credentials.describe": "credentials/describe",
     "credentials.set": "credentials/set",
     "credentials.unset": "credentials/unset",
