@@ -64,7 +64,16 @@ class WebAuth:
 
     def cookie_value(self) -> str:
         """Return the HttpOnly cookie digest exchanged for a valid token."""
-        return sha256(f"web-cookie:{self.token}".encode()).hexdigest()
+        return self.cookie_value_for(self.token)
+
+    def cookie_value_for(self, token: str) -> str:
+        """Derive the HttpOnly cookie digest for any issued credential.
+
+        Pairing mints per-device tokens through the same derivation, so the
+        owner cookie and paired-device cookies share one wire shape while
+        staying independently revocable.
+        """
+        return sha256(f"web-cookie:{token}".encode()).hexdigest()
 
     def is_authorized(self, cookies: Mapping[str, str]) -> bool:
         """Validate the active browser session cookie."""

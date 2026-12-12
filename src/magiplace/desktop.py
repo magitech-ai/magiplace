@@ -15,7 +15,6 @@ from nicegui import ui
 from magiplace import __version__
 from magiplace.auth import DesktopAuth, make_secret
 from magiplace.contract import HostContract, Principal
-from magiplace.events import EventProjector, SessionEventFeed
 from magiplace.liveshare_viewer import ViewerRelayClient
 from magiplace.marketplace import Marketplace
 from magiplace.mcp_accounts import McpContractAccounts
@@ -138,18 +137,12 @@ class DesktopApplication:
         contract: HostContract,
         principal: Principal,
         marketplace: Marketplace | None = None,
-        projector: EventProjector | None = None,
-        event_feed: SessionEventFeed | None = None,
         viewer_client: ViewerRelayClient | None = None,
     ) -> None:
         self.startup = startup
         self.contract = contract
         self.principal = principal
         self.marketplace = marketplace
-        self.projection = projector or (
-            event_feed.projector if event_feed else EventProjector()
-        )
-        self.event_feed = event_feed
         self.viewer_client = viewer_client
         self._secret = make_secret()
         self.auth = DesktopAuth(lambda: self._secret)
@@ -172,8 +165,7 @@ class DesktopApplication:
             mcp_accounts=McpContractAccounts(self.contract, self.principal),
             prefix=prefix,
             session_id="desktop-session",
-            projector=self.projection,
-            event_feed=self.event_feed,
+            live_feed=True,
             viewer_client=self.viewer_client,
             personalized_pages=personalized_pages_from_contract(self.contract),
         )

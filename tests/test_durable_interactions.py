@@ -239,7 +239,12 @@ async def test_approval_decision_roundtrip(interactions_gui: User) -> None:
         assert len(controller.projector.events) == 1
         controller.ingest_new_events()  # the counter is already advanced
 
-    await asyncio.sleep(0.15)
+    # Scheduled decide tasks run on the client loop; poll briefly instead of
+    # trusting one fixed sleep (CI runners are slower than local loops).
+    for _ in range(50):
+        await asyncio.sleep(0.1)
+        if len(_decide_calls(transport, "approval/decide")) == 3:
+            break
     decides = _decide_calls(transport, "approval/decide")
     assert [d["outcome"] for d in decides] == [
         "allowed-once",

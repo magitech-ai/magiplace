@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from nicegui import ui
+from nicegui_ai.mth.live_search import bind_live_search
 
 
 @dataclass
@@ -214,8 +215,8 @@ class ShortcutsModal(ui.dialog):
                     ui.input(placeholder="Search shortcuts...")
                     .props("dense borderless autofocus")
                     .classes("flex-grow text-xs")
-                    .on("input", self._on_search)
                 )
+                bind_live_search(self.search_input, self._on_search)
 
             with ui.scroll_area().classes("w-full flex-grow"):
                 self.list_container = ui.column().classes("w-full gap-2 pr-1")

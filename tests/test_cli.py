@@ -224,8 +224,6 @@ def test_serve_desktop_viewer_client_when_relay_configured(
         contract,
         principal,
         marketplace=None,
-        projector=None,
-        event_feed=None,
         viewer_client=None,
     ) -> None:
         seen["viewer_client"] = viewer_client
@@ -235,8 +233,6 @@ def test_serve_desktop_viewer_client_when_relay_configured(
             contract,
             principal,
             marketplace,
-            projector,
-            event_feed,
             viewer_client,
         )
 
@@ -269,8 +265,6 @@ def test_serve_desktop_no_viewer_client_when_relay_not_configured(
         contract,
         principal,
         marketplace=None,
-        projector=None,
-        event_feed=None,
         viewer_client=None,
     ) -> None:
         seen["viewer_client"] = viewer_client
@@ -280,8 +274,6 @@ def test_serve_desktop_no_viewer_client_when_relay_not_configured(
             contract,
             principal,
             marketplace,
-            projector,
-            event_feed,
             viewer_client,
         )
 
