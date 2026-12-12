@@ -11,12 +11,13 @@ import pytest
 from animas import Context
 from nicegui import app, ui
 from nicegui.testing import User
+from nicegui_ai.mth.composer import DEFAULT_PLACEHOLDER
 
 from magiplace.contract import HostContract, InProcessTransport, Principal
 from magiplace.events import EventProjector, SessionEventFeed
 from magiplace.pages import BASE_UI_BUNDLE, register_pages
 from magiplace.settings_modal import SettingsModal, UiSettingsState
-from magiplace.shell_controller import WELCOME_MESSAGE, ShellController
+from magiplace.shell_controller import ShellController
 from magiplace.shortcuts_modal import (
     ShortcutsModal,
     ShortcutsRegistry,
@@ -406,8 +407,10 @@ async def test_shell_controller_error_and_fallback_branches(gui: User) -> None:
     await asyncio.sleep(0.15)
 
 
-async def test_new_session_shows_welcome_pre_prompt(gui: User) -> None:
-    """Creating a fresh session seeds the timeline with a welcome pre-prompt."""
+async def test_new_session_stays_on_empty_hero_until_first_prompt(
+    gui: User,
+) -> None:
+    """A fresh session has no turns, so the timeline keeps the empty hero."""
     await gui.open("/parity-ui")
     transport = _ParityTransport()
     with gui:
@@ -422,16 +425,11 @@ async def test_new_session_shows_welcome_pre_prompt(gui: User) -> None:
         assert len(ctrl.state.sessions) == before + 1
         session = ctrl.state.get_active_session()
         assert session is not None
-        assert len(session.turns) == 1
-        assert session.turns[-1].assistant_text == WELCOME_MESSAGE
+        assert session.turns == []
+        assert ctrl.app.timeline.rendered_turns == {}
+        assert ctrl.app.timeline.hero_stage.visible is True
+        assert ctrl.app.composer.input._props.get("placeholder") == DEFAULT_PLACEHOLDER
         assert ctrl.session_id in ctrl._fresh_sessions
-
-        # A session that already has turns (or does not exist) is left alone:
-        # no second welcome turn is seeded.
-        ctrl._show_fresh_session_welcome(ctrl.session_id)
-        assert len(session.turns) == 1
-        ctrl._show_fresh_session_welcome("no-such-session")
-        assert ctrl.state.get_session("no-such-session") is None
 
 
 async def test_plugins_page_filtering_and_refresh(gui: User) -> None:
