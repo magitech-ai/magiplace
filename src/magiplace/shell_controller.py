@@ -998,6 +998,16 @@ class ShellController:
         except Exception:
             return
         events = result.get("events", []) if isinstance(result, dict) else []
+        # Replay is not idempotent by itself: the app select handler already
+        # re-rendered this session's state turns, and delivery below appends
+        # via add_turn/render_turn. Reset state + timeline first so switching
+        # away and back shows each turn once, not duplicated.
+        session = self.state.get_session(self.session_id)
+        if session is not None:
+            session.turns.clear()
+            session.trajectory.clear()
+            self.app.timeline.render_session(session)
+            self.app.trajectory_view.set_entries([])
         for row in events:
             if not isinstance(row, dict):
                 continue
