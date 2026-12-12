@@ -798,9 +798,10 @@ class ShellController:
         """Poll the live feed and ingest, serialized against history replay.
 
         Holding the replay lock across poll+ingest means a poll either
-        completes entirely before a replay fetch (its events are inside the
-        replay snapshot or seeded by it) or waits until replay seeded the
-        feed cursor (only genuinely new events are then delivered).
+        completes entirely before a replay fetch (replay then resets and
+        re-seeds the cursor from its snapshot, so any beyond-snapshot tail
+        is re-fetched next poll) or waits until replay seeded the feed
+        cursor (only genuinely new events are then delivered).
         """
         async with self._replay_lock:
             if self.event_feed is not None:

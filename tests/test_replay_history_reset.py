@@ -84,6 +84,10 @@ class _FakeTransport:
     def __init__(self) -> None:
         self.history_gate: asyncio.Event | None = None
         self.history_entered = asyncio.Event()
+        self.events_gate: asyncio.Event | None = None
+        self.events_entered = asyncio.Event()
+        self.history_rows: list[dict[str, Any]] = _history_rows()
+        self.events_rows: dict[str, list[dict[str, Any]]] = {}
 
     async def call(self, method: str, params: object) -> Any:
         normalized = method.replace("_", "/")
@@ -92,11 +96,16 @@ class _FakeTransport:
             self.history_entered.set()
             if self.history_gate is not None:
                 await self.history_gate.wait()
-            return {"events": _history_rows()}
+            return {"events": self.history_rows}
         if normalized == "session/events":
+            self.events_entered.set()
+            if self.events_gate is not None:
+                gate, self.events_gate = self.events_gate, None
+                await gate.wait()
             since = int(p.get("sinceSeq", 0))
-            rows = [r for r in [*_history_rows(), _later_row()] if r["seq"] >= since]
-            return {"events": rows}
+            session_id = str(p.get("sessionId", ""))
+            rows = self.events_rows.get(session_id, [*_history_rows(), _later_row()])
+            return {"events": [r for r in rows if r["seq"] >= since]}
         if normalized == "session/stats":
             return {"summary": {}, "turns": [], "steps": []}
         return {}
@@ -216,3 +225,86 @@ def test_seed_cursor_empty_is_noop() -> None:
     feed.seed_cursor([])
     assert feed.since_seq == 0
     assert feed.seen == set()
+    # Replace semantics: seeding a shorter snapshot rewinds the cursor so a
+    # subsequent poll re-fetches any beyond-snapshot tail.
+    feed.seed_cursor([1, 2, 3])
+    assert feed.seen == {1, 2, 3}
+    assert feed.since_seq == 4
+    feed.seed_cursor([1])
+    assert feed.seen == {1}
+    assert feed.since_seq == 2
+
+
+async def test_poll_before_replay_truncated_history_recovers_tail(
+    replay_gui: User,
+) -> None:
+    """Poll-first + truncated history: tail must be re-fetched after replay."""
+    transport = _FakeTransport()
+    transport.history_rows = _history_rows()[:1]  # server slice (limit=500)
+    await replay_gui.open("/replay-probe")
+    with replay_gui:
+        ctrl = await _make_controller(replay_gui, transport)
+        session = ctrl.state.get_active_session()
+        assert session is not None
+
+        await ctrl.poll_live()
+        assert [t.user_text for t in session.turns] == ["hey", "later"]
+
+        await ctrl._replay_history()
+        assert [t.user_text for t in session.turns] == ["hey"]
+
+        await ctrl.poll_live()
+        assert [t.user_text for t in session.turns] == ["hey", "later"]
+
+
+async def test_switch_during_poll_discards_stale_rows(replay_gui: User) -> None:
+    """Rows fetched for the previous session must not land in the new one."""
+    from nicegui_ai.mth.state import MthSession
+
+    transport = _FakeTransport()
+    events_gate = asyncio.Event()
+    transport.events_gate = events_gate
+    transport.events_rows = {
+        "s1": [
+            {
+                "type": "user/message",
+                "seq": 5,
+                "time": 1_700_000_005,
+                "payload": {"content": [{"type": "text", "text": "s1spill"}]},
+            }
+        ],
+        "s2": [
+            {
+                "type": "user/message",
+                "seq": 1,
+                "time": 1_700_000_010,
+                "payload": {"content": [{"type": "text", "text": "s2hey"}]},
+            }
+        ],
+    }
+    await replay_gui.open("/replay-probe")
+    with replay_gui:
+        ctrl = await _make_controller(replay_gui, transport)
+        s1 = ctrl.state.get_active_session()
+        assert s1 is not None
+        s2 = MthSession(id="s2", title="s2")
+        ctrl.state.sessions.append(s2)
+
+        poll_task = asyncio.create_task(ctrl.poll_live())
+        await asyncio.wait_for(transport.events_entered.wait(), timeout=5)
+        # User selects s2 while the s1 poll RPC is in flight.
+        assert ctrl.event_feed is not None
+        ctrl.event_feed.switch_session("s2")
+        ctrl.session_id = "s2"
+        ctrl.state.active_session_id = "s2"
+        events_gate.set()
+        await asyncio.wait_for(poll_task, timeout=5)
+
+        assert ctrl.event_feed.seen == set()
+        assert ctrl.event_feed.since_seq == 0
+        assert s1.turns == []
+        assert s2.turns == []
+
+        await ctrl.poll_live()
+        assert [t.user_text for t in s2.turns] == ["s2hey"]
+        assert s1.turns == []
