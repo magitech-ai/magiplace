@@ -418,7 +418,7 @@ async def test_owner_view_empty_state(pairing_gui: Any) -> None:
     assert "No pending pairing requests." in content
 
 
-async def test_shell_navigate_remote_connection(pairing_gui: Any) -> None:
+async def test_settings_remote_connection_section(pairing_gui: Any) -> None:
     user, _client = pairing_gui
     await user.open("/pairing-probe")
     ticket = PAIRING.request_pairing("10.9.9.5")
@@ -431,12 +431,16 @@ async def test_shell_navigate_remote_connection(pairing_gui: Any) -> None:
             pairing=PAIRING,
             access_url="http://test/pairing-gated",
         )
-        controller.navigate("remote-connection")
+        # Placement parity: the console lives in Settings (dsh), not the
+        # sidebar More menu.
+        assert "remote-connection" not in [
+            plugin.id for plugin in controller.app.ui_plugins.navigation()
+        ]
+        modal = controller.open_settings()
+        modal.set_section("remote-connection")
     content = _all_text(user)
     assert "Remote connection" in content
     assert group_code(ticket.code) in content
-    plugin_ids = [plugin.id for plugin in controller.app.ui_plugins.navigation()]
-    assert "remote-connection" in plugin_ids
 
 
 async def test_landing_renderer_direct(pairing_gui: Any) -> None:

@@ -15,6 +15,8 @@ from nicegui_ai.mth.state import MthModelOption
 from magiplace import __version__
 from magiplace.marketplace import magirunes_index_components
 from magiplace.models_settings import ModelsHostOperations, ModelsSectionView
+from magiplace.pairing import PairingService
+from magiplace.remote_connection import render_remote_connection_view
 
 APPEARANCE_MODES = ("light", "dark", "system")
 PERMISSION_PRESETS = ("auto", "workspace-write", "read-only", "danger-full-access")
@@ -119,6 +121,8 @@ class SettingsModal(ui.dialog):
         permission_options: list[dict[str, Any]] | None = None,
         agent_presets: list[dict[str, Any]] | None = None,
         builtin_plugins: list[dict[str, str]] | None = None,
+        pairing: PairingService | None = None,
+        access_url: str = "",
     ) -> None:
         super().__init__()
         self.settings = settings
@@ -131,6 +135,8 @@ class SettingsModal(ui.dialog):
         self.permission_options: list[dict[str, Any]] = list(permission_options or [])
         self.agent_presets: list[dict[str, Any]] = list(agent_presets or [])
         self.builtin_plugins = builtin_plugins
+        self.pairing = pairing
+        self.access_url = access_url
         self.models_view: ModelsSectionView | None = None
         self._default_model_container: ui.column | None = None
         self.active_section: str = "general"
@@ -167,6 +173,7 @@ class SettingsModal(ui.dialog):
                             ("models", "Models", "memory"),
                             ("presets", "Agent Presets", "smart_toy"),
                             ("plugins", "Built-in Plugins", "extension"),
+                            ("remote-connection", "Remote connection", "devices"),
                             *SERVICE_SECTIONS,
                         ):
                             btn = (
@@ -229,6 +236,12 @@ class SettingsModal(ui.dialog):
                 self._render_presets()
             elif self.active_section == "plugins":
                 self._render_builtin_plugins()
+            elif self.active_section == "remote-connection":
+                render_remote_connection_view(
+                    self.section_container,
+                    self.pairing,
+                    access_url=self.access_url,
+                )
             else:
                 self._render_service_section(self.active_section)
 
