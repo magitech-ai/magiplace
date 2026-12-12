@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 from collections.abc import Callable, Sequence
 from typing import Any
@@ -15,7 +16,7 @@ from nicegui_ai.mth.theme import setup_mth_theme
 
 from magiplace.auth import WEB_COOKIE_NAME, WebAuth
 from magiplace.contract import HostContract, Principal
-from magiplace.events import EventProjector, SessionEventFeed, UiEvent
+from magiplace.events import EventProjector, SessionEventFeed
 from magiplace.inline_views import (
     install_component,
     liveshare_create_action,
@@ -154,25 +155,6 @@ def _check_web_auth(
     )
 
 
-class ShellEventView:
-    """Renders newly projected UI events into one NiceGUI container."""
-
-    def __init__(self, projector: EventProjector) -> None:
-        self.projector = projector
-        self.rendered = 0
-
-    def render_new(self, container: ui.element) -> None:
-        for event in self.projector.events[self.rendered :]:
-            with container:
-                ui.label(self._text(event))
-            self.rendered += 1
-
-    @staticmethod
-    def _text(event: UiEvent) -> str:
-        payload = json.dumps(event.payload, sort_keys=True, default=str)
-        return f"{event.kind}#{event.raw['seq']}:{payload}"
-
-
 def _render_stream_item(item: Any, container: ui.element) -> None:
     """Render one stream event value as structured content (not a str() dump).
 
@@ -261,8 +243,7 @@ def register_pages(
     mcp_accounts: McpAccounts | None = None,
     prefix: str = "",
     session_id: str = "web-session",
-    projector: EventProjector | None = None,
-    event_feed: SessionEventFeed | None = None,
+    live_feed: bool = False,
     viewer_client: ViewerRelayClient | None = None,
     web_auth: WebAuth | None = None,
     trusted_hosts: Sequence[str] = (),
@@ -272,9 +253,6 @@ def register_pages(
     """Register the Web frontend routes on the active NiceGUI app."""
     install_coolicons()
     root = prefix.rstrip("/")
-    shared_projection = projector or (
-        event_feed.projector if event_feed else EventProjector()
-    )
     enabled_ui_bundles: tuple[str, ...] = (BASE_UI_BUNDLE, "magiplace-host")
     if ui_profile:
         from magimoire.profiles.launcher import (
@@ -292,14 +270,23 @@ def register_pages(
         auth_response = _check_web_auth(request, web_auth, root or "/", trusted_hosts)
         if auth_response is not None:
             return auth_response
+        # Per-client feed/projector: replay is bounded by this session's own
+        # history instead of a process-wide projection whose unbounded
+        # accumulation made every cold load slower (and leaked other
+        # sessions' payloads into every page).
+        feed = (
+            SessionEventFeed(contract, principal, session_id, EventProjector())
+            if live_feed
+            else None
+        )
         controller = ShellController(
             contract,
             principal,
             session_id=session_id,
-            projector=shared_projection,
+            projector=feed.projector if feed else EventProjector(),
             marketplace=marketplace,
             mcp_accounts=mcp_accounts,
-            event_feed=event_feed,
+            event_feed=feed,
             root=root,
             enabled_ui_bundles=enabled_ui_bundles,
             theme_mode=await _resolve_theme_mode(contract, principal),
@@ -317,20 +304,19 @@ def register_pages(
                 else None
             )
         )
+        if feed is not None:
+            with contextlib.suppress(ValueError):
+                await feed.poll()
         controller.ingest_new_events()
         controller.start_terminal_stream()
-        view = ShellEventView(shared_projection)
-        timeline = ui.column().classes("hidden")
-        view.render_new(timeline)
-        if event_feed is not None:
+        if feed is not None:
 
             async def _poll() -> None:
                 try:
-                    await event_feed.poll()
+                    await feed.poll()
                 except ValueError:
                     return
                 controller.ingest_new_events()
-                view.render_new(timeline)
 
             ui.timer(0.5, _poll)
         return None
