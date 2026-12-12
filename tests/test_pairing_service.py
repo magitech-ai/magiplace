@@ -259,6 +259,23 @@ def test_corrupt_state_file_starts_empty(tmp_path: Path, clock: FakeClock) -> No
     assert service.devices() == []
 
 
+def test_wrong_shape_state_file_starts_empty(tmp_path: Path, clock: FakeClock) -> None:
+    state = tmp_path / "pairing-devices.json"
+    state.write_text('{"devices": [1, 2]}', encoding="utf-8")
+    service = _persistent_service(state, clock)
+    assert service.devices() == []
+
+
+def test_malformed_device_rows_are_skipped(tmp_path: Path, clock: FakeClock) -> None:
+    state = tmp_path / "pairing-devices.json"
+    state.write_text(
+        '{"devices": {"abc": "not-a-dict", "def": {"sourceIp": 1, "createdAt": "x"}}}',
+        encoding="utf-8",
+    )
+    service = _persistent_service(state, clock)
+    assert service.devices() == []
+
+
 def test_save_failure_keeps_in_memory_device(
     tmp_path: Path, clock: FakeClock, monkeypatch: Any
 ) -> None:
