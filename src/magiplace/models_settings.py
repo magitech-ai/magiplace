@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 from nicegui import ui
 
 from magiplace.contract import HostContract, Principal
+from magiplace.scheduling import schedule_once
 
 PROTOCOL_LABELS: dict[str, str] = {
     "openai-completions": "OpenAI Chat Completions",
@@ -1114,7 +1115,7 @@ class ModelsSectionView:
 
         self.render()
         if auto_load:
-            ui.timer(0.01, self.load, once=True)
+            schedule_once(self.load)
 
     @property
     def switch_locked(self) -> bool:

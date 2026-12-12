@@ -11,6 +11,7 @@ from magiplace.automations import AutomationsHost
 from magiplace.contract import Principal
 from magiplace.liveshare import OwnerSharesModel
 from magiplace.marketplace import MarketplaceError, PluginsPageModel
+from magiplace.scheduling import schedule_once
 from magiplace.settings_modal import UiSettingsState
 
 CAPABILITY_LABELS: dict[str, tuple[str, str]] = {
@@ -82,7 +83,7 @@ def trigger_account_action(model: PluginsPageModel, action: str, server: str) ->
         else:
             ui.notify(f"{action} {view['server']}: {view['state']}", type="positive")
 
-    ui.timer(0.01, _run, once=True)
+    schedule_once(_run)
 
 
 def refresh_host_plugins(
@@ -102,7 +103,7 @@ def refresh_host_plugins(
         if on_done is not None:
             on_done()
 
-    ui.timer(0.01, _run, once=True)
+    schedule_once(_run)
 
 
 def install_host_plugin(
@@ -122,7 +123,7 @@ def install_host_plugin(
         if on_done is not None:
             on_done()
 
-    ui.timer(0.01, _run, once=True)
+    schedule_once(_run)
 
 
 def set_host_plugin_enabled(
@@ -146,7 +147,7 @@ def set_host_plugin_enabled(
         if on_done is not None:
             on_done()
 
-    ui.timer(0.01, _run, once=True)
+    schedule_once(_run)
 
 
 def remove_host_plugin(
@@ -166,7 +167,7 @@ def remove_host_plugin(
         if on_done is not None:
             on_done()
 
-    ui.timer(0.01, _run, once=True)
+    schedule_once(_run)
 
 
 def show_host_plugin_detail(model: PluginsPageModel, name: str) -> None:
@@ -206,7 +207,7 @@ def show_host_plugin_detail(model: PluginsPageModel, name: str) -> None:
                 ).classes("mth-btn-neutral px-4")
         dlg.open()
 
-    ui.timer(0.01, _run, once=True)
+    schedule_once(_run)
 
 
 def liveshare_create_action(
@@ -235,7 +236,7 @@ def liveshare_create_action(
             if on_done is not None:
                 on_done()
 
-    ui.timer(0.01, _run, once=True)
+    schedule_once(_run)
 
 
 def open_create_share_dialog(
@@ -329,7 +330,7 @@ def liveshare_remove_action(
             if on_done is not None:
                 on_done()
 
-    ui.timer(0.01, _run, once=True)
+    schedule_once(_run)
 
 
 def render_plugins_view(
@@ -757,7 +758,7 @@ def render_plugins_view(
                                     "mth-btn-neutral px-3 text-xs"
                                 )
 
-            ui.timer(0.5, _render_accounts, once=True)
+            schedule_once(_render_accounts, delay=0.5)
 
     return {
         "refresh": _refresh_plugins,
@@ -906,7 +907,7 @@ def render_host_automations_view(
                     )
                     await refresh_tasks()
 
-                ui.timer(0.01, _run, once=True)
+                schedule_once(_run)
 
             with ui.row().classes("w-full justify-end gap-2"):
                 ui.button("Cancel", on_click=dlg.close).props(
@@ -1024,7 +1025,7 @@ def render_host_automations_view(
             else:
                 ui.notify(f"triggered {task_id}", type="positive")
 
-        ui.timer(0.01, _run, once=True)
+        schedule_once(_run)
 
     def _toggle(task_id: str, active: bool) -> None:
         async def _run() -> None:
@@ -1036,7 +1037,7 @@ def render_host_automations_view(
                 ui.notify(f"{'enabled' if active else 'paused'} {task_id}", type="info")
             await refresh_tasks()
 
-        ui.timer(0.01, _run, once=True)
+        schedule_once(_run)
 
     def _delete(task_id: str) -> None:
         async def _run() -> None:
@@ -1048,11 +1049,11 @@ def render_host_automations_view(
                 ui.notify(f"removed {task_id}", type="positive")
             await refresh_tasks()
 
-        ui.timer(0.01, _run, once=True)
+        schedule_once(_run)
 
     _render()
     if model.tasks is None:
-        ui.timer(0.01, refresh_tasks, once=True)
+        schedule_once(refresh_tasks)
     return {
         "refresh": refresh_tasks,
         "open_new_task": lambda: _open_task_dialog(None),

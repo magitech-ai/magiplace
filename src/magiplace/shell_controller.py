@@ -58,6 +58,7 @@ from magiplace.marketplace import (
 )
 from magiplace.mcp_accounts import McpAccounts
 from magiplace.models_settings import ModelsHostOperations
+from magiplace.scheduling import schedule_once
 from magiplace.settings_modal import SettingsModal, UiSettingsState
 from magiplace.shortcuts_modal import ShortcutsModal, ShortcutsRegistry
 
@@ -150,8 +151,13 @@ def build_session_markdown(rows: Any, title: str) -> str:
 
 
 def _schedule(coro_fn: Callable[[], Any]) -> None:
-    """Run an async controller action on the NiceGUI event loop."""
-    ui.timer(0.01, coro_fn, once=True)
+    """Run an async controller action on the NiceGUI event loop.
+
+    Delegates to :func:`magiplace.scheduling.schedule_once`; deliberately not
+    ``ui.timer(..., once=True)`` — a Timer element whose parent is torn down
+    before it fires raises from its deleted parent slot (see scheduling.py).
+    """
+    schedule_once(coro_fn)
 
 
 class ShellController:
