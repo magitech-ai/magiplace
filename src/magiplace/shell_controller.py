@@ -37,6 +37,7 @@ from magiplace.events import (
     EventProjector,
     SessionEventFeed,
     UiEvent,
+    is_user_turn_payload,
     project_event,
 )
 from magiplace.inline_views import (
@@ -141,17 +142,6 @@ def _reasoning_effort_ids(raw: Any) -> tuple[str, ...]:
     return tuple(ids)
 
 
-def _is_user_turn(payload: Any) -> bool:
-    """True unless the payload source marks a non-user injection."""
-    if not isinstance(payload, dict):
-        return True
-    source = payload.get("source")
-    if not isinstance(source, dict):
-        return True
-    kind = source.get("kind")
-    return kind is None or kind == "user"
-
-
 def build_session_markdown(rows: Any, title: str) -> str:
     """Render session history rows as the Copy-as-Markdown transcript.
 
@@ -166,7 +156,7 @@ def build_session_markdown(rows: Any, title: str) -> str:
                 continue
             kind = str(row.get("type", ""))
             payload = row.get("payload")
-            if kind == "user/message" and _is_user_turn(payload):
+            if kind == "user/message" and is_user_turn_payload(payload):
                 text = _message_text(payload)
                 if text:
                     lines.extend(
