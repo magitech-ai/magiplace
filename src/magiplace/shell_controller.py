@@ -59,6 +59,7 @@ from magiplace.marketplace import (
 )
 from magiplace.mcp_accounts import McpAccounts
 from magiplace.models_settings import ModelsHostOperations
+from magiplace.providers import KILO_GATEWAY_KEY_ENV
 from magiplace.scheduling import schedule_once
 from magiplace.settings_modal import SettingsModal, UiSettingsState
 from magiplace.shortcuts_modal import ShortcutsModal, ShortcutsRegistry
@@ -109,9 +110,8 @@ def _message_text(payload: Any) -> str:
 
 
 #: Kilo Gateway conduit lane whose picker is free-only while anonymous.
+#: (Its credential env ref is single-sourced as providers.KILO_GATEWAY_KEY_ENV.)
 KILO_GATEWAY_PROVIDER = "kilo-gateway"
-#: Env ref / credential ref that entitles the full Kilo Gateway catalog.
-KILO_GATEWAY_KEY_ENV = "KILO_API_KEY"
 
 
 def _reasoning_effort_ids(raw: Any) -> tuple[str, ...]:
@@ -705,20 +705,18 @@ class ShellController:
                     if isinstance(badge, dict)
                     else str(badge or "")
                 )
-                option = MthModelOption(
-                    provider=route,
-                    id=str(model.get("id", "")),
-                    name=str(model.get("name", "")),
-                    description=str(model.get("description", "")),
-                    badge=badge_text,
-                    provider_name=str(info.get("name", "")),
-                    reasoning_efforts=_reasoning_effort_ids(model.get("reasoning")),
+                options.append(
+                    MthModelOption(
+                        provider=route,
+                        id=str(model.get("id", "")),
+                        name=str(model.get("name", "")),
+                        description=str(model.get("description", "")),
+                        badge=badge_text,
+                        provider_name=str(info.get("name", "")),
+                        reasoning_efforts=_reasoning_effort_ids(model.get("reasoning")),
+                        free=free,
+                    )
                 )
-                # nicegui-ai gains MthModelOption.free in a sibling PR; set
-                # it attribute-wise so older installed versions (and fakes
-                # read via getattr) still carry the flag until it lands.
-                object.__setattr__(option, "free", free)
-                options.append(option)
         self.state.available_models = options
         self.app.composer.set_available_models(options)
         if options:
