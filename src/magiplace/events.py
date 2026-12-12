@@ -23,11 +23,55 @@ class UiEvent:
     raw: dict[str, Any]
 
 
+#: ``user/message`` source kinds that carry a real user turn. Everything else
+#: (runtime-context snapshots, instruction baselines) is injected context and
+#: projects as a raw trajectory row only, never a user bubble.
+_USER_TURN_KINDS = (None, "user", "user-rpc")
+
+
+def is_user_turn_payload(payload: Any) -> bool:
+    """True when a ``user/message`` payload is a real user turn, not injected context."""
+    if not isinstance(payload, dict):
+        return True
+    source = payload.get("source")
+    if not isinstance(source, dict):
+        return True
+    return source.get("kind") in _USER_TURN_KINDS
+
+
+def _content_text(payload: dict[str, Any]) -> str:
+    """Concatenated text blocks of a message-shaped payload."""
+    blocks = payload.get("content")
+    if not isinstance(blocks, list):
+        return ""
+    return "\n".join(
+        str(block["text"])
+        for block in blocks
+        if isinstance(block, dict)
+        and block.get("type") == "text"
+        and isinstance(block.get("text"), str)
+        and block["text"]
+    )
+
+
 def project_event(event: Any) -> list[UiEvent]:
     """Project one harness session event into zero or more UI events."""
-    raw = {"type": event.type, "payload": dict(event.payload), "seq": event.seq}
+    raw = {
+        "type": event.type,
+        "payload": dict(event.payload),
+        "seq": event.seq,
+    }
+    if getattr(event, "time", None) is not None:
+        raw["time"] = event.time
     payload = raw["payload"]
     kind = str(event.type)
+    if kind == "user/message":
+        if not is_user_turn_payload(payload):
+            return [UiEvent("raw", {}, raw)]
+        text = _content_text(payload)
+        if not text:
+            return []
+        return [UiEvent("user-message", {"text": text, "time": raw.get("time")}, raw)]
     if kind == "assistant/message":
         result: list[UiEvent] = []
         message = payload.get("message")
@@ -260,6 +304,7 @@ class SessionEventFeed:
                         type=row.get("type", "raw"),
                         payload=row.get("payload", {}),
                         seq=seq,
+                        time=row.get("time"),
                     )
                 )
             )

@@ -13,7 +13,7 @@ from nicegui.testing import User
 from nicegui_ai.mth.app import MthApp
 
 from magiplace.contract import HostContract, Principal
-from magiplace.events import EventProjector, SessionEventFeed, project_event
+from magiplace.events import EventProjector, SessionEventFeed
 from magiplace.liveshare import LiveshareError, OwnerSharesModel, OwnerSharesTransport
 from magiplace.marketplace import (
     MarketplaceError,
@@ -148,24 +148,6 @@ register_pages(
     prefix="/probe-failed-boot",
 )
 
-EVENT_PROJECTOR = EventProjector()
-EVENT_PROJECTOR.feed(
-    type(
-        "Ev",
-        (),
-        {
-            "type": "assistant/message",
-            "payload": {
-                "message": {
-                    "role": "assistant",
-                    "content": [{"type": "text", "text": "seeded"}],
-                }
-            },
-            "seq": 1,
-        },
-    )()
-)
-
 
 class _EventContract:
     def __init__(self) -> None:
@@ -186,12 +168,6 @@ class _EventContract:
         }
 
 
-EVENT_FEED = SessionEventFeed(
-    HostContract(_EventContract()),  # type: ignore[arg-type]
-    Principal("owner", "probe"),
-    "probe-events",
-    EVENT_PROJECTOR,
-)
 ACCOUNTS = InMemoryMcpAccounts(
     ("mcp-demo", "mcp-connecting", "mcp-error", "mcp-connected")
 )
@@ -219,8 +195,8 @@ register_pages(
     principal=Principal("owner", "probe"),
     marketplace=MARKET,
     prefix="/probe-events",
-    projector=EVENT_PROJECTOR,
-    event_feed=EVENT_FEED,
+    session_id="probe-events",
+    live_feed=True,
 )
 register_pages(
     LIVESHARE_CONTRACT,
@@ -367,40 +343,24 @@ async def test_prompt_sender_and_install(gui: User) -> None:
 
 
 async def test_shell_consumes_projection(gui: User) -> None:
+    """Per-client feed: only this session's events are consumed, with no hidden raw stream."""
     page = await gui.open("/probe-events")
     labels = [
         element.text
         for element in page.elements.values()
         if element.__class__.__name__ == "Label"
     ]
-    assert any("text-delta#1" in str(text) for text in labels)
+    assert not any("tool-call#" in str(text) for text in labels)
 
-    timers = [
-        element
-        for element in page.elements.values()
-        if element.__class__.__name__ == "Timer"
-    ]
-    assert timers
-    # The page now owns several timers (hydration, terminal stream, poll);
-    # drive all of them once so the poll ingest runs regardless of order.
-    for timer in timers:
-        await timer.callback()
-    labels = [
-        element.text
-        for element in page.elements.values()
-        if element.__class__.__name__ == "Label"
-    ]
-    assert any("tool-call#2" in str(text) for text in labels)
-
-
-def test_shell_event_text_uses_lossless_raw() -> None:
-    from magiplace.pages import ShellEventView
-
-    event = project_event(
-        type("Ev", (), {"type": "turn/end", "payload": {"reason": "stop"}, "seq": 9})()
-    )[0]
-    assert ShellEventView._text(event) == 'turn-end#9:{"reason": "stop"}'
-    assert ShellEventView(EventProjector()).rendered == 0
+    feed = SessionEventFeed(
+        HostContract(_EventContract()),  # type: ignore[arg-type]
+        Principal("owner", "probe"),
+        "probe-events",
+    )
+    await feed.poll()
+    assert [e.kind for e in feed.projector.events] == ["tool-call"]
+    await feed.poll()
+    assert [e.kind for e in feed.projector.events] == ["tool-call"]
 
 
 async def test_mcp_account_card(gui: User) -> None:
