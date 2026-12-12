@@ -62,7 +62,6 @@ from magiplace.mcp_accounts import McpAccounts
 from magiplace.models_settings import ModelsHostOperations
 from magiplace.pairing import PairingService
 from magiplace.providers import KILO_GATEWAY_KEY_ENV
-from magiplace.remote_connection import render_remote_connection_view
 from magiplace.scheduling import schedule_once
 from magiplace.settings_modal import SettingsModal, UiSettingsState
 from magiplace.shortcuts_modal import ShortcutsModal, ShortcutsRegistry
@@ -356,13 +355,6 @@ class ShellController:
                     "Account",
                     "person",
                     _navigate_account,
-                    "more",
-                ),
-                MthUiPlugin(
-                    "remote-connection",
-                    "Remote connection",
-                    "devices",
-                    lambda app, box: self.navigate("remote-connection"),
                     "more",
                 ),
             )
@@ -2239,6 +2231,8 @@ class ShellController:
             permission_options=self.permission_options,
             agent_presets=self.agent_presets,
             builtin_plugins=self.builtin_plugins,
+            pairing=self.pairing,
+            access_url=self.access_url,
         )
         modal.open()
         return modal
@@ -2350,14 +2344,6 @@ class ShellController:
                         _reload_shares()
 
             self.app.set_shell_view("liveshare", _render_ls)
-            return
-        if target == "remote-connection":
-            self.app.set_shell_view(
-                "remote-connection",
-                lambda box: render_remote_connection_view(
-                    box, self.pairing, access_url=self.access_url
-                ),
-            )
             return
 
     def _render_account(self, box: ui.column) -> None:

@@ -153,11 +153,14 @@ def serve_web(
     )
     warning = web_app.exposure_warning()
     web_auth = None if startup.no_auth else WebAuth()
-    pairing = (
-        PairingService(issue_cookie=web_auth.cookie_value_for)
-        if web_auth is not None
-        else None
-    )
+    pairing = None
+    if web_auth is not None:
+        from magimoire.profiles.launcher import default_home_dir
+
+        pairing = PairingService(
+            issue_cookie=web_auth.cookie_value_for,
+            state_path=default_home_dir() / "pairing-devices.json",
+        )
     stream = out or sys.stdout
     if warning is not None:
         print(warning, file=sys.stderr)
