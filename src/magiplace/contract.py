@@ -48,6 +48,7 @@ _METHOD_MAP = {
     "workspace.read": "workspace_read",
     "workspace.readBinary": "workspace/readBinary",
     "workspace.list": "workspace_list",
+    "workspace.search": "workspace/search",
     "subagent.setLimits": "subagent/setLimits",
     "agentLoop.setMaxParallel": "agentLoop/setMaxParallel",
     "shell.setLimits": "shell/setLimits",
