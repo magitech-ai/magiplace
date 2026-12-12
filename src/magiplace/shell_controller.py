@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from nicegui import background_tasks, ui
+from nicegui.context import context as _nicegui_context
 from nicegui_ai.mth.app import MthApp
 from nicegui_ai.mth.plugins import MthUiPlugin
 from nicegui_ai.mth.state import (
@@ -183,6 +184,21 @@ def _schedule(coro_fn: Callable[[], Any]) -> None:
     before it fires raises from its deleted parent slot (see scheduling.py).
     """
     schedule_once(coro_fn)
+
+
+def _schedule_detached(coro_fn: Callable[[], Any], name: str) -> None:
+    """Run *coro_fn* as a plain background task, surviving slot teardown.
+
+    For actions invoked from drawer rows: schedule_once's sentinel lands in
+    the row slot that the handler's re-render deletes, silently dropping
+    the action. Data-delivery actions (history replay, session pin/rename/
+    fork/archive/close RPCs) must not be slot-bound — but they still need
+    the client context (e.g. ``ui.notify`` on RPC failure), so run inside
+    the captured slot via ``create(context=...)``, which resolves the
+    client eagerly even if the slot's parent is deleted right after.
+    """
+    slot = _nicegui_context.slot_stack[-1] if _nicegui_context.slot_stack else None
+    background_tasks.create(coro_fn(), name=name, context=slot)
 
 
 class ShellController:
@@ -1003,12 +1019,7 @@ class ShellController:
         self._restore_active_draft()
         if self.event_feed is not None:
             self.event_feed.switch_session(session_id)
-        # Deliberately not _schedule/schedule_once: its sentinel lives in
-        # the drawer slot that the select handler re-renders, so the replay
-        # task is cancelled before it runs and live switching falls back to
-        # feed-poll backlog delivery over state-rendered turns (duplicates).
-        # Replay is data delivery, not slot-bound fire-and-forget UI work.
-        background_tasks.create(self._replay_history(), name="history-replay")
+        _schedule_detached(self._replay_history, name="history-replay")
 
     async def _replay_history(self) -> None:
         """Replay the selected session's committed log into the timeline."""
@@ -1666,7 +1677,7 @@ class ShellController:
                 self._refresh_session_drawer()
                 await self._replay_history()
 
-        _schedule(_run)
+        _schedule_detached(_run, name="session-fork")
 
     def pin_session(self, session_id: str) -> None:
         """Pin or unpin a session in the durable host registry."""
@@ -1695,7 +1706,7 @@ class ShellController:
                         item.pinned = str(item.id) in self._pinned_ids
                     self._refresh_session_drawer()
 
-        _schedule(_run)
+        _schedule_detached(_run, name="session-pin")
 
     def rename_session(self, session_id: str, title: str) -> None:
         """Rename a session with a durable, user-sourced title event."""
@@ -1716,7 +1727,7 @@ class ShellController:
                         item.title = str(result["title"])
                 self._refresh_session_drawer()
 
-        _schedule(_run)
+        _schedule_detached(_run, name="session-rename")
 
     def archive_session(self, session_id: str) -> None:
         """Archive or unarchive a session in the durable host registry."""
@@ -1747,7 +1758,7 @@ class ShellController:
                         item.archived = str(item.id) in self._archived_ids
                     self._refresh_session_drawer()
 
-        _schedule(_run)
+        _schedule_detached(_run, name="session-archive")
 
     def close_session(self, session_id: str) -> None:
         """Close a harness session via HostContract and refresh the drawer."""
@@ -1768,7 +1779,7 @@ class ShellController:
                     self.event_feed.switch_session(next_id)
             self._refresh_session_drawer()
 
-        _schedule(_run)
+        _schedule_detached(_run, name="session-close")
 
     def run_terminal_command(self, command: str) -> None:
         """Open/write/read a host terminal session via HostContract."""
