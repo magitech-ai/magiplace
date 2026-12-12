@@ -459,15 +459,23 @@ class ShellController:
         except Exception:
             listed = None
         if isinstance(listed, dict):
+            # Reuse existing session objects by id: root-load ingest may have
+            # already rendered turns into the seeded active session, and
+            # replacing it with a fresh turn-less object orphans those turns
+            # (blank pane: header chrome syncs to a no-turns session).
+            existing = {s.id: s for s in self.state.sessions}
             sessions = [
-                MthSession(id=str(row), title=str(row))
+                existing.get(str(row)) or MthSession(id=str(row), title=str(row))
                 for row in listed.get("sessions", [])
                 if isinstance(row, str) and row
             ]
             if sessions:
                 current = self.state.active_session_id or self.session_id
                 if all(s.id != current for s in sessions):
-                    sessions.insert(0, MthSession(id=current, title=current))
+                    sessions.insert(
+                        0,
+                        existing.get(current) or MthSession(id=current, title=current),
+                    )
                 self.state.sessions[:] = sessions
                 self._refresh_session_drawer()
         await self._load_agent_rows()
