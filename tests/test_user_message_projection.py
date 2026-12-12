@@ -46,6 +46,23 @@ def test_injected_context_message_stays_raw() -> None:
     assert [e.kind for e in projected] == ["raw"]
 
 
+def test_user_message_without_list_content_projects_nothing() -> None:
+    projected = project_event(_event({"source": {"kind": "user-rpc"}}))
+    assert projected == []
+
+
+def test_user_message_without_text_blocks_projects_nothing() -> None:
+    projected = project_event(
+        _event(
+            {
+                "content": [{"type": "image", "data": "x"}],
+                "source": {"kind": "user"},
+            }
+        )
+    )
+    assert projected == []
+
+
 def test_markdown_export_includes_user_rpc_turns() -> None:
     rows = [
         {
