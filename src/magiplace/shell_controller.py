@@ -724,17 +724,28 @@ class ShellController:
             self.settings.default_model = self.app.composer.current_model
         return options
 
-    def _sync_autocomplete_sources(self) -> None:
+    async def _list_workspace_entries(self, rel_dir: str) -> list[dict[str, Any]]:
+        """List one workspace directory for the composer's @ drill-in.
+
+        Best-effort by design: a failed listing yields no rows for that
+        directory (the Sessions group still lists), mirroring dsh's
+        per-domain quiet failure.
+        """
+        root = Path(self.state.workspace_root)
+        path = str(root / rel_dir) if rel_dir else str(root)
         try:
-            root = Path(self.state.workspace_root)
-            files = sorted(p.name for p in root.iterdir())[:12] if root.exists() else []
-        except OSError:
-            files = []
+            result = await self.contract.invoke(
+                self.principal, "workspace.list", {"path": path}
+            )
+        except Exception:
+            return []
+        entries = result.get("entries", []) if isinstance(result, dict) else []
+        return [entry for entry in entries if isinstance(entry, dict)]
+
+    def _sync_autocomplete_sources(self) -> None:
         session_names = [s.title for s in self.state.sessions[:6]]
-        self.app.composer.set_autocomplete_sources(
-            files=files,
-            sessions=session_names,
-        )
+        self.app.composer.set_file_lister(self._list_workspace_entries)
+        self.app.composer.set_autocomplete_sources(sessions=session_names)
 
     def ingest_new_events(self) -> list[UiEvent]:
         """Feed newly projected events from EventProjector into MthApp."""
