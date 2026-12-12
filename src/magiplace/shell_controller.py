@@ -37,6 +37,7 @@ from magiplace.events import (
     EventProjector,
     SessionEventFeed,
     UiEvent,
+    is_user_turn_payload,
     project_event,
 )
 from magiplace.inline_views import (
@@ -59,7 +60,9 @@ from magiplace.marketplace import (
 )
 from magiplace.mcp_accounts import McpAccounts
 from magiplace.models_settings import ModelsHostOperations
+from magiplace.pairing import PairingService
 from magiplace.providers import KILO_GATEWAY_KEY_ENV
+from magiplace.remote_connection import render_remote_connection_view
 from magiplace.scheduling import schedule_once
 from magiplace.settings_modal import SettingsModal, UiSettingsState
 from magiplace.shortcuts_modal import ShortcutsModal, ShortcutsRegistry
@@ -141,17 +144,6 @@ def _reasoning_effort_ids(raw: Any) -> tuple[str, ...]:
     return tuple(ids)
 
 
-def _is_user_turn(payload: Any) -> bool:
-    """True unless the payload source marks a non-user injection."""
-    if not isinstance(payload, dict):
-        return True
-    source = payload.get("source")
-    if not isinstance(source, dict):
-        return True
-    kind = source.get("kind")
-    return kind is None or kind == "user"
-
-
 def build_session_markdown(rows: Any, title: str) -> str:
     """Render session history rows as the Copy-as-Markdown transcript.
 
@@ -166,7 +158,7 @@ def build_session_markdown(rows: Any, title: str) -> str:
                 continue
             kind = str(row.get("type", ""))
             payload = row.get("payload")
-            if kind == "user/message" and _is_user_turn(payload):
+            if kind == "user/message" and is_user_turn_payload(payload):
                 text = _message_text(payload)
                 if text:
                     lines.extend(
@@ -210,6 +202,8 @@ class ShellController:
         root: str = "",
         enabled_ui_bundles: tuple[str, ...] = (),
         theme_mode: str = "dark",
+        pairing: PairingService | None = None,
+        access_url: str = "",
     ) -> None:
         self.contract = contract
         self.principal = principal
@@ -223,6 +217,8 @@ class ShellController:
         self.schedule_host = automations_host_from_transport(contract, principal)
         self.mcp_accounts = mcp_accounts
         self.root = root.rstrip("/")
+        self.pairing = pairing
+        self.access_url = access_url
         self.settings = UiSettingsState(theme_mode=theme_mode)
         self.shortcuts = ShortcutsRegistry()
         self.composer_drafts: dict[str, str] = {}
@@ -261,6 +257,9 @@ class ShellController:
             on_open_deliverable_host=self.open_deliverable,
             on_send_with_attachments=self.send_prompt,
             on_draft_change=self._on_draft_change,
+            on_theme_change=lambda m: self.apply_settings(
+                replace(self.settings, theme_mode=m)
+            ),
             on_abort_turn=self.abort_turn,
             on_run_terminal_command=self.run_terminal_command,
             on_open_settings=self.open_settings,
@@ -357,6 +356,13 @@ class ShellController:
                     "Account",
                     "person",
                     _navigate_account,
+                    "more",
+                ),
+                MthUiPlugin(
+                    "remote-connection",
+                    "Remote connection",
+                    "devices",
+                    lambda app, box: self.navigate("remote-connection"),
                     "more",
                 ),
             )
@@ -2021,9 +2027,10 @@ class ShellController:
     def apply_settings(self, updated: UiSettingsState) -> None:
         """Apply updated settings live to MthApp and persist via HostContract.
 
-        Fields with a live host RPC (`default_permission`, `active_preset`) are
-        settled through that RPC with observable same-session effect; the rest
-        are applied to MthApp and persisted to ``ui.preferences`` only.
+        Fields with a live host RPC (`default_permission`, `active_preset`,
+        service limits) are settled through that RPC with observable
+        same-session effect; the rest are applied to MthApp and persisted
+        to ``ui.preferences`` only.
         """
         previous_permission = self.state.permission_preset
         previous_preset = self.state.agent_preset
@@ -2050,6 +2057,7 @@ class ShellController:
 
         self._apply_default_permission(updated, previous_permission)
         self._apply_active_preset(updated, previous_preset)
+        self._push_service_limits()
 
         async def _persist() -> None:
             try:
@@ -2062,6 +2070,41 @@ class ShellController:
                 return
 
         _schedule(_persist)
+
+    def _push_service_limits(self) -> None:
+        """Push persisted service limits to the live host services.
+
+        Best-effort per call: an older host without a limits RPC (or a
+        service that is not mounted) leaves that limit at its host default
+        without failing the settings apply. Also runs on session load via
+        ``apply_settings``, so persisted preferences take effect on connect.
+        """
+        jobs = [
+            (
+                "subagent.setLimits",
+                {"maxActiveSubagents": self.settings.subagent_max_concurrent},
+            ),
+            (
+                "agentLoop.setMaxParallel",
+                {"maxParallelToolCalls": self.settings.agent_loop_parallel_cap},
+            ),
+            (
+                "shell.setLimits",
+                {
+                    "timeoutMs": self.settings.shell_timeout_ms,
+                    "maxOutputBytes": self.settings.shell_max_output_bytes,
+                },
+            ),
+        ]
+
+        async def _run() -> None:
+            for method, params in jobs:
+                try:
+                    await self.contract.invoke(self.principal, method, params)
+                except Exception:
+                    continue
+
+        _schedule(_run)
 
     def _apply_default_permission(
         self, updated: UiSettingsState, previous_permission: str
@@ -2282,6 +2325,15 @@ class ShellController:
                         _reload_shares()
 
             self.app.set_shell_view("liveshare", _render_ls)
+            return
+        if target == "remote-connection":
+            self.app.set_shell_view(
+                "remote-connection",
+                lambda box: render_remote_connection_view(
+                    box, self.pairing, access_url=self.access_url
+                ),
+            )
+            return
 
     def _render_account(self, box: ui.column) -> None:
         """Re-render the account seat from current ``self.account`` state."""

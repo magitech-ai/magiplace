@@ -14,7 +14,7 @@ from nicegui.testing import User
 from nicegui_ai.mth.composer import DEFAULT_PLACEHOLDER
 
 from magiplace.contract import HostContract, InProcessTransport, Principal
-from magiplace.events import EventProjector, SessionEventFeed
+from magiplace.events import EventProjector
 from magiplace.pages import BASE_UI_BUNDLE, register_pages
 from magiplace.settings_modal import SettingsModal, UiSettingsState
 from magiplace.shell_controller import ShellController
@@ -769,17 +769,13 @@ async def test_settings_extensions_and_inline_views(
             async def call(self, method: str, params: object) -> Any:
                 raise ValueError("session not found")
 
-        missing_feed = SessionEventFeed(
-            HostContract(_MissingSessionContract()),  # type: ignore[arg-type]
-            Principal("owner", "p"),
-            "missing-sess",
-        )
         register_pages(
-            PARITY_CONTRACT,
+            HostContract(_MissingSessionContract()),  # type: ignore[arg-type]
             principal=Principal("owner", "p"),
             marketplace=PARITY_MARKET,
             prefix="/poll-missing",
-            event_feed=missing_feed,
+            session_id="missing-sess",
+            live_feed=True,
         )
 
     await asyncio.sleep(0.55)

@@ -14,11 +14,11 @@ from nicegui import ui
 from magiplace.auth import WebAuth
 from magiplace.contract import HostContract, InProcessTransport, Principal
 from magiplace.desktop import DesktopApplication
-from magiplace.events import EventProjector, SessionEventFeed
 from magiplace.liveshare_viewer import HttpViewerRelayClient
 from magiplace.marketplace import Marketplace
 from magiplace.mcp_accounts import McpContractAccounts
 from magiplace.pages import register_pages
+from magiplace.pairing import PairingService
 from magiplace.personalized_pages import (
     attach_personalized_pages,
     personalized_pages_from_contract,
@@ -142,7 +142,6 @@ def serve_web(
     host_contract = contract or default_contract(effective_profile)
     caller = principal or Principal("owner", "web")
     components = marketplace
-    feed = SessionEventFeed(host_contract, caller, "web-session", EventProjector())
     relay_url = (os.getenv("MAGI_LIVESHARE_RELAY_URL") or "").strip()
     viewer_client = (
         HttpViewerRelayClient(
@@ -154,6 +153,11 @@ def serve_web(
     )
     warning = web_app.exposure_warning()
     web_auth = None if startup.no_auth else WebAuth()
+    pairing = (
+        PairingService(issue_cookie=web_auth.cookie_value_for)
+        if web_auth is not None
+        else None
+    )
     stream = out or sys.stdout
     if warning is not None:
         print(warning, file=sys.stderr)
@@ -175,13 +179,13 @@ def serve_web(
         principal=caller,
         marketplace=components,
         mcp_accounts=McpContractAccounts(host_contract, caller),
-        projector=feed.projector,
-        event_feed=feed,
+        live_feed=True,
         viewer_client=viewer_client,
         web_auth=web_auth,
         trusted_hosts=startup.trusted_hosts,
         ui_profile=effective_profile,
         personalized_pages=personalized_pages_from_contract(host_contract),
+        pairing=pairing,
     )
     if startup.open_browser and browser_url is not None:
         # NiceGUI's `show` takes a path relative to its own listener origin, which
@@ -229,7 +233,6 @@ def serve_desktop(
         ctx.provide("profileContext", profile_ctx)
     caller = principal or Principal("owner", "desktop")
     components = marketplace
-    feed = SessionEventFeed(host_contract, caller, "desktop-session", EventProjector())
     relay_url = (os.getenv("MAGI_LIVESHARE_RELAY_URL") or "").strip()
     viewer_client = (
         HttpViewerRelayClient(
@@ -244,8 +247,6 @@ def serve_desktop(
         host_contract,
         caller,
         components,
-        projector=feed.projector,
-        event_feed=feed,
         viewer_client=viewer_client,
     )
     app.register()
