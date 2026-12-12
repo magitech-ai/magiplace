@@ -40,7 +40,6 @@ SERVICE_SECTIONS: tuple[tuple[str, str, str], ...] = (
     ("agent-loop", "Agent Loop", "account_tree"),
     ("subagents", "Subagent", "smart_toy"),
     ("web-search", "Web Search", "search"),
-    ("session-log", "Session Log", "description"),
 )
 
 
@@ -65,6 +64,8 @@ class UiSettingsState:
     subagent_max_concurrent: int = 4
     # Persisted preference only: no live host consumer exposed this release.
     shell_timeout_ms: int = 120000
+    # Persisted preference only: no live host consumer exposed this release.
+    shell_max_output_bytes: int = 64000
     # Persisted preference only: no live host consumer exposed this release.
     agent_loop_parallel_cap: int = 4
     custom_presets: list[list[str]] = field(default_factory=list)
@@ -533,16 +534,58 @@ class SettingsModal(ui.dialog):
         self._render_section()
 
     def _render_service_section(self, section: str) -> None:
-        """Render the dsh-style built-in service pages with truthful host state."""
+        """Render the dsh-style built-in service pages with truthful host state.
+
+        Shell/Agent Loop/Subagent limits are persisted preferences: the host
+        reads service limits from profile configuration at startup and exposes
+        no live RPC for them in this release, so the forms say so plainly
+        instead of pretending to apply live.
+        """
         labels = {sid: label for sid, label, _icon in SERVICE_SECTIONS}
         ui.label(labels.get(section, section)).classes(
             "text-sm font-semibold mth-ink-primary pb-2"
         )
-        if section in ("shell", "agent-loop", "subagents"):
+        if section == "shell":
             ui.label(
-                "No live settings are exposed by the host for this service in "
-                "this release; values shown here are persisted preferences only."
-            ).classes("text-[11px] mth-ink-muted")
+                "Persisted preferences for the shell service. The host reads "
+                "shell limits from profile configuration at startup."
+            ).classes("text-[11px] mth-ink-muted pb-2")
+            self._font_row(
+                "Command timeout",
+                self.settings.shell_timeout_ms,
+                lambda d: self._adjust_shell_timeout(d * 10000),
+                unit="ms",
+            )
+            self._font_row(
+                "Output cap per stream",
+                self.settings.shell_max_output_bytes,
+                lambda d: self._bump("shell_max_output_bytes", d * 8192, 8192, 1048576),
+                unit="bytes",
+            )
+            return
+        if section == "agent-loop":
+            ui.label(
+                "Persisted preference for the agent loop. The host reads "
+                "dispatch limits from profile configuration at startup."
+            ).classes("text-[11px] mth-ink-muted pb-2")
+            self._font_row(
+                "Max parallel tool calls",
+                self.settings.agent_loop_parallel_cap,
+                lambda d: self._bump("agent_loop_parallel_cap", d, 1, 32),
+                unit="",
+            )
+            return
+        if section == "subagents":
+            ui.label(
+                "Persisted preference for subagents. The host reads "
+                "delegation limits from profile configuration at startup."
+            ).classes("text-[11px] mth-ink-muted pb-2")
+            self._font_row(
+                "Max concurrent subagents",
+                self.settings.subagent_max_concurrent,
+                lambda d: self._bump("subagent_max_concurrent", d, 1, 16),
+                unit="",
+            )
             return
         if section == "web-search":
             ui.label(
@@ -553,12 +596,6 @@ class SettingsModal(ui.dialog):
                 "no separate search-provider settings are mounted here."
             ).classes("text-[11px] mth-ink-muted")
             return
-        ui.label("Session events are append-only in the host log.").classes(
-            "text-xs mth-ink-secondary"
-        )
-        ui.label(
-            "Export a session from the composer when you need a local copy."
-        ).classes("text-[11px] mth-ink-muted")
 
     def _render_builtin_plugins(self) -> None:
         with ui.row().classes(
@@ -628,12 +665,15 @@ class SettingsModal(ui.dialog):
             ).classes("w-full mth-recessed rounded-xl text-xs")
         cfg_dlg.open()
 
-    def _adjust_shell_timeout(self, delta_ms: int) -> None:
-        self.settings.shell_timeout_ms = max(
-            10000, min(600000, self.settings.shell_timeout_ms + delta_ms)
-        )
+    def _bump(self, field: str, delta: int, minimum: int, maximum: int) -> None:
+        """Clamp-adjust an int settings field, persist it, and re-render."""
+        current = int(getattr(self.settings, field))
+        setattr(self.settings, field, max(minimum, min(maximum, current + delta)))
         self._emit_apply()
         self._render_section()
+
+    def _adjust_shell_timeout(self, delta_ms: int) -> None:
+        self._bump("shell_timeout_ms", delta_ms, 10000, 600000)
 
     def _font_row(
         self,
@@ -652,7 +692,7 @@ class SettingsModal(ui.dialog):
                     "dense flat round size=xs"
                 ).classes("mth-btn-neutral")
                 ui.label(f"{current}{unit}").classes(
-                    "mth-font-mono text-xs mth-ink-primary w-12 text-center"
+                    "mth-font-mono text-xs mth-ink-primary min-w-12 px-1 text-center"
                 )
                 ui.button("+", on_click=lambda: on_step(1)).props(
                     "dense flat round size=xs"
@@ -683,10 +723,7 @@ class SettingsModal(ui.dialog):
         self._render_section()
 
     def _adjust_font(self, field: str, delta: int, minimum: int, maximum: int) -> None:
-        current = int(getattr(self.settings, field))
-        setattr(self.settings, field, max(minimum, min(maximum, current + delta)))
-        self._emit_apply()
-        self._render_section()
+        self._bump(field, delta, minimum, maximum)
 
     def _set_field(self, field: str, value: Any) -> None:
         setattr(self.settings, field, value)
