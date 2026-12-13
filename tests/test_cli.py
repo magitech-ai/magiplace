@@ -173,6 +173,34 @@ def test_serve_desktop(monkeypatch: pytest.MonkeyPatch) -> None:
     assert seen["frameless"] is True
 
 
+def test_serve_passes_generous_reconnect_timeout() -> None:
+    """Heavy timeline replays block the client main thread for >2s.
+
+    NiceGUI's default reconnect_timeout (3s) sets a 2s ping timeout;
+    a client busy rendering a large replay misses pongs and the socket
+    drops mid-replay ("Connection lost" popup, delayed updates). Both
+    serve entry points must pass a generous reconnect_timeout.
+    """
+    web_seen: dict[str, Any] = {}
+    cli.serve_web(
+        ["--no-open"],
+        contract=HostContract(_Transport()),
+        run=lambda **kwargs: web_seen.update(kwargs),
+        out=io.StringIO(),
+    )
+    assert web_seen["reconnect_timeout"] >= 30.0
+
+    desktop_seen: dict[str, Any] = {}
+    cli.serve_desktop(
+        [],
+        contract=HostContract(_Transport()),
+        principal=Principal("owner", "probe-timeout"),
+        marketplace=InMemoryMarketplace(),
+        run=lambda **kwargs: desktop_seen.update(kwargs),
+    )
+    assert desktop_seen["reconnect_timeout"] >= 30.0
+
+
 def test_entry_points(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[str] = []
     monkeypatch.setattr(cli, "serve_web", lambda: seen.append("web"))
