@@ -865,7 +865,7 @@ class ShellController:
                     details=dict(data) if isinstance(data, dict) else None,
                 )
             elif event.kind == "turn-end":
-                _schedule(self._sync_action_cards)
+                _schedule_detached(self._sync_action_cards, name="action-cards-sync")
 
     def _track_pending(self, event: UiEvent) -> None:
         if event.kind == "user-question":
@@ -881,7 +881,7 @@ class ShellController:
                     "questionId": str(event.payload.get("questionId", "plan-review"))
                 }
         elif event.kind == "deliverables-presented":
-            _schedule(self.refresh_deliverables)
+            self.refresh_deliverables()
         elif event.kind == "turn-end":
             # Asks never survive their turn: drop stale tracking entries.
             self._pending_questions.clear()
@@ -1475,7 +1475,7 @@ class ShellController:
                 )
                 timeline.add_deliverable(turn.turn_id, item)
 
-        _schedule(_run)
+        _schedule_detached(_run, name="deliverables-refresh")
 
     def export_session(self) -> None:
         """Download the active session's bounded event trace as NDJSON."""
@@ -2397,7 +2397,7 @@ class ShellController:
                         cards = ui.column().classes("w-full gap-3")
 
                         def _reload_shares() -> None:
-                            _schedule(
+                            _schedule_detached(
                                 lambda: render_liveshare_cards(
                                     cards,
                                     shares_model,
@@ -2405,7 +2405,8 @@ class ShellController:
                                     on_remove=lambda m, p, sid: liveshare_remove_action(
                                         m, p, sid, on_done=_reload_shares
                                     ),
-                                )
+                                ),
+                                name="liveshare-reload",
                             )
 
                         with ui.row().classes("w-full items-center justify-between"):
