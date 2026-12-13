@@ -10,6 +10,7 @@ from typing import Any
 
 import yaml  # type: ignore[import-untyped]
 from nicegui import ui
+from nicegui_ai.mth.live_search import bind_live_search
 from nicegui_ai.mth.state import MthModelOption
 
 from magiplace import __version__
@@ -141,6 +142,7 @@ class SettingsModal(ui.dialog):
         self._default_model_container: ui.column | None = None
         self.active_section: str = "general"
         self.plugin_query: str = ""
+        self._plugin_grid: ui.column | None = None
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -622,10 +624,27 @@ class SettingsModal(ui.dialog):
                 .props("dense borderless")
                 .classes("flex-grow text-xs")
             )
-            q_input.on(
-                "input", lambda _: self._set_plugin_query(str(q_input.value or ""))
+            # bind_live_search (input + update:model-value), not "input"
+            # alone: on "input" the server value has not synced yet, so
+            # the handler read '' and the catalog never filtered live.
+            bind_live_search(
+                q_input, lambda _: self._set_plugin_query(str(q_input.value or ""))
             )
 
+        # Grid-only rebuild on query change: re-rendering the whole section
+        # would recreate the search input per keystroke, dropping focus
+        # and the DOM value mid-typing (same pattern as the model menu).
+        self._plugin_grid = ui.column().classes("w-full")
+        self._render_plugin_grid()
+
+        ui.label(
+            "Runtime limits live on the Shell, Agent Loop and Subagent "
+            "pages above and apply to the running host immediately."
+        ).classes("text-[11px] mth-ink-muted pt-2 border-t mth-border-seam w-full")
+
+    def _render_plugin_grid(self) -> None:
+        if self._plugin_grid is None:
+            return
         catalog = (
             self.builtin_plugins
             if self.builtin_plugins is not None
@@ -639,24 +658,23 @@ class SettingsModal(ui.dialog):
             or query in str(row.get("name", "")).lower()
             or query in str(row.get("description", "")).lower()
         ]
-        with ui.row().classes("w-full grid grid-cols-2 gap-2.5 mb-3"):
-            for row in matching:
-                with ui.card().classes("mth-recessed rounded-xl p-3 gap-1 shadow-none"):
-                    ui.label(str(row.get("name", ""))).classes(
-                        "text-xs font-semibold mth-ink-primary"
-                    )
-                    ui.label(str(row.get("description", ""))).classes(
-                        "text-[11px] mth-ink-secondary"
-                    )
-
-        ui.label(
-            "Runtime limits live on the Shell, Agent Loop and Subagent "
-            "pages above and apply to the running host immediately."
-        ).classes("text-[11px] mth-ink-muted pt-2 border-t mth-border-seam w-full")
+        self._plugin_grid.clear()
+        with self._plugin_grid:
+            with ui.row().classes("w-full grid grid-cols-2 gap-2.5 mb-3"):
+                for row in matching:
+                    with ui.card().classes(
+                        "mth-recessed rounded-xl p-3 gap-1 shadow-none"
+                    ):
+                        ui.label(str(row.get("name", ""))).classes(
+                            "text-xs font-semibold mth-ink-primary"
+                        )
+                        ui.label(str(row.get("description", ""))).classes(
+                            "text-[11px] mth-ink-secondary"
+                        )
 
     def _set_plugin_query(self, value: str) -> None:
         self.plugin_query = value
-        self._render_section()
+        self._render_plugin_grid()
 
     def _open_config_viewer(self) -> None:
         if self.on_open_config is not None:
