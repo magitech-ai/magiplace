@@ -39,6 +39,13 @@ from magiplace.web_app import (
 
 RunFn = Callable[..., None]
 
+# NiceGUI's default reconnect_timeout (3s) derives a 2s socket ping
+# timeout. Replaying a large session timeline blocks the client main
+# thread for over a second, so pongs slip and the socket drops
+# mid-replay ("Connection lost" popup, stalled updates). The host is a
+# local/mesh app, not a public web app: allow a generous window.
+RECONNECT_TIMEOUT_SECONDS = 30.0
+
 
 def load_host_env() -> None:
     """Load the host's `.env` before provider configuration is read."""
@@ -204,6 +211,7 @@ def serve_web(
         "dark": True,
         "reload": False,
         "show": False,
+        "reconnect_timeout": RECONNECT_TIMEOUT_SECONDS,
     }
     if startup.tls_cert is not None and startup.tls_key is not None:
         options["ssl_certfile"] = startup.tls_cert
@@ -263,6 +271,7 @@ def serve_desktop(
         native=True,
         window_size=startup.window_size,
         frameless=app.window.frameless,
+        reconnect_timeout=RECONNECT_TIMEOUT_SECONDS,
     )
     return app
 
