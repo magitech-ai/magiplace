@@ -193,6 +193,50 @@ def test_host_marketplace_gate_and_rows() -> None:
     assert _calls(transport, "plugins/list") == [{}]
 
 
+def test_host_rows_official_enabled_counts_as_installed() -> None:
+    """Official bundles: install means enable; enabled ones read as installed.
+
+    The host plugin manager reports official bundles as installed=False
+    (that flag means profile-installed third-party) even after install
+    enables them, so the Plugins page Installed tab would stay empty and
+    the All tab would keep offering Install. Enabled officials must read
+    as installed; disabled officials must not.
+    """
+
+    class _OfficialTransport(_PluginTransport):
+        async def call(self, method: str, params: Any) -> Any:
+            if method == "plugins/list":
+                return {
+                    "bundles": [
+                        {
+                            "name": "web-search-tool",
+                            "title": "Web Search Tool",
+                            "version": "0.1.0",
+                            "kind": "tool",
+                            "installed": False,
+                            "enabled": True,
+                            "removable": False,
+                        },
+                        {
+                            "name": "planner",
+                            "title": "Planner",
+                            "version": "0.1.0",
+                            "kind": "extension",
+                            "installed": False,
+                            "enabled": False,
+                            "removable": False,
+                        },
+                    ]
+                }
+            return await super().call(method, params)
+
+    host = HostMarketplace(_contract(_OfficialTransport()), Principal("owner", "web"))
+    asyncio.run(host.refresh())
+    rows = {str(row["id"]): row for row in host.rows()}
+    assert rows["web-search-tool"]["installed"] is True
+    assert rows["planner"]["installed"] is False
+
+
 def test_host_marketplace_failures_and_mapping() -> None:
     """Non-dict payloads and toggles map through the contract methods."""
     transport = _PluginTransport()
