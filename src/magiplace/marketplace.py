@@ -120,7 +120,10 @@ class HostMarketplace:
                 "name": str(bundle.get("title") or bundle.get("name", "")),
                 "version": str(bundle.get("version", "") or ""),
                 "kind": str(bundle.get("kind", "extension")),
-                "installed": bool(bundle.get("installed")),
+                # Official bundles report installed=False even once enabled
+                # (installed means profile-installed third-party there);
+                # for the page, an enabled official bundle is installed.
+                "installed": bool(bundle.get("installed") or bundle.get("enabled")),
                 "enabled": bool(bundle.get("enabled")),
                 "removable": bool(bundle.get("removable")),
                 "managed": True,
