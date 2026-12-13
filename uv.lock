@@ -863,7 +863,7 @@ wheels = [
 
 [[package]]
 name = "magiplace"
-version = "0.2.26"
+version = "0.2.27"
 source = { editable = "." }
 dependencies = [
     { name = "animas" },
@@ -896,7 +896,7 @@ requires-dist = [
     { name = "magimoire", specifier = ">=0.4.9" },
     { name = "magirunes", specifier = ">=0.4.2" },
     { name = "nicegui", specifier = ">=3.18.0" },
-    { name = "nicegui-ai", specifier = ">=0.4.17" },
+    { name = "nicegui-ai", specifier = ">=0.4.18" },
     { name = "pyqt6", marker = "sys_platform == 'linux'", specifier = ">=6.0" },
     { name = "pyqt6-webengine", marker = "sys_platform == 'linux'", specifier = ">=6.0" },
     { name = "python-dotenv", specifier = ">=1.0" },
@@ -1248,15 +1248,15 @@ wheels = [
 
 [[package]]
 name = "nicegui-ai"
-version = "0.4.17"
+version = "0.4.18"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "animas" },
     { name = "nicegui" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/59/07/943cdfc4bc5d60ea22c67d4b275cfbf3544a49adc1fdc105b3b2d20e6347/nicegui_ai-0.4.17.tar.gz", hash = "sha256:1c34c97d437e730353902b9a901b862357507f3a4ce344cac8c90e6d3ce8aa23", size = 274498, upload-time = "2026-12-13T22:55:45.573Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7a/78/a400c2b260237e93f5f3ba7699d603c097954a3578977dbebee7231a3077/nicegui_ai-0.4.18.tar.gz", hash = "sha256:67bca2eed414cbef384111a5b93a7d381b2fdd3f138d8a5a0895101349528b74", size = 274963, upload-time = "2026-12-13T23:59:44.988Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/84/f6/b53b9effe3ed100119fecc4b2d509fd8090582fe0ff02d0380afcb85b24b/nicegui_ai-0.4.17-py3-none-any.whl", hash = "sha256:c122ab1d2dc4484af7df604653d2434c9757be428db69f3e8260a740503fe41a", size = 306633, upload-time = "2026-12-13T22:55:44.554Z" },
+    { url = "https://files.pythonhosted.org/packages/43/5f/7b5e34b39731a09b0053841daf66280956602cd59b0eace538344e0a68fc/nicegui_ai-0.4.18-py3-none-any.whl", hash = "sha256:2503d2325aea7ba0a764d53a600ebd88abcbd14cd994270f249d48d882acc505", size = 307102, upload-time = "2026-12-13T23:59:44.022Z" },
 ]
 
 [[package]]
