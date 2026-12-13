@@ -74,6 +74,16 @@ async def files_gui() -> AsyncIterator[User]:
             yield User(client)
 
 
+async def _wait_until(predicate: Any, timeout: float = 5.0) -> None:
+    """Poll *predicate* until true or *timeout* (scheduled tasks are async)."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while loop.time() < deadline:
+        if predicate():
+            return
+        await asyncio.sleep(0.05)
+
+
 def _controller(transport: _WorkspaceTransport) -> ShellController:
     return ShellController(
         HostContract(transport),
@@ -91,13 +101,15 @@ async def test_host_file_tree_and_preview(files_gui: User) -> None:
         tree = controller.app.inspector_drawer.file_tree
         assert tree.host_backed is True
         controller.list_workspace_dir("/ws")
-    await asyncio.sleep(0.25)
+    await _wait_until(lambda: "/ws" in tree.entries)
     assert [row["name"] for row in tree.entries["/ws"]] == ["a.py"]
     assert ("workspace/list", {"path": "/ws"}) in transport.calls
 
     with files_gui:
         controller.read_workspace_file("/ws/a.py")
-    await asyncio.sleep(0.25)
+    await _wait_until(
+        lambda: controller.app.inspector_drawer.diff_view.diff_item is not None
+    )
     preview = controller.app.inspector_drawer.diff_view
     assert preview.diff_item is not None
     assert preview.diff_item.new_content == "print('hi')\n"
@@ -113,15 +125,24 @@ async def test_host_file_errors_and_malformed_payloads(files_gui: User) -> None:
             controller = _controller(transport)
             controller.list_workspace_dir("/ws")
             controller.read_workspace_file("/ws/a.py")
-    await asyncio.sleep(0.3)
+
+    def _all_calls_landed() -> bool:
+        return all(
+            [name for name, _ in t.calls].count("workspace/list") >= 1
+            and [name for name, _ in t.calls].count("workspace/read") >= 1
+            for t in (failing, malformed)
+        )
+
+    await _wait_until(_all_calls_landed)
     assert [name for name, _ in failing.calls].count("workspace/list") >= 1
     assert [name for name, _ in failing.calls].count("workspace/read") >= 1
     assert [name for name, _ in malformed.calls].count("workspace/list") >= 1
     assert [name for name, _ in malformed.calls].count("workspace/read") >= 1
-    await asyncio.sleep(0.25)
     with files_gui:
         controller_ok = _controller(_WorkspaceTransport())
         controller_ok.list_workspace_dir("/ws/deep")
         controller_ok.read_workspace_file("/ws/deep/a.py")
-    await asyncio.sleep(0.25)
+    await _wait_until(
+        lambda: "/ws/deep" in controller_ok.app.inspector_drawer.file_tree.entries
+    )
     assert "/ws/deep" in controller_ok.app.inspector_drawer.file_tree.entries

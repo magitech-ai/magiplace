@@ -19,7 +19,7 @@ from nicegui import app, background_tasks, ui
 from nicegui.testing import User
 
 from magiplace.contract import HostContract, Principal
-from magiplace.events import EventProjector, SessionEventFeed
+from magiplace.events import EventProjector, SessionEventFeed, UiEvent
 from magiplace.shell_controller import ShellController
 
 app.config.add_run_config(
@@ -69,7 +69,13 @@ class _FakeTransport:
 def detached_names(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     names: list[str] = []
     real_create = background_tasks.create
-    watched = {"settings-persist", "workspace-change-verify"}
+    watched = {
+        "settings-persist",
+        "workspace-change-verify",
+        "action-cards-sync",
+        "deliverables-refresh",
+        "liveshare-reload",
+    }
 
     def fake_create(awaitable: Any, **kwargs: Any) -> asyncio.Task[Any]:
         name = str(kwargs.get("name", ""))
@@ -140,3 +146,67 @@ async def test_apply_settings_persists_detached(
         assert "settings-persist" in detached_names
         await asyncio.sleep(0.5)
         assert "settings_set" in transport.calls or "settings/set" in transport.calls
+
+
+async def test_turn_end_schedules_action_cards_detached(
+    persist_gui: User, detached_names: list[str]
+) -> None:
+    """Replay/poll-delivered turn-end must sync cards detached (slot may be gone)."""
+    transport = _FakeTransport()
+    await persist_gui.open("/persist-probe")
+    with persist_gui:
+        ctrl = await _make_controller(transport)
+        ctrl._deliver([UiEvent("turn-end", {}, {"seq": 9, "type": "turn-end"})])
+        assert "action-cards-sync" in detached_names
+        await asyncio.sleep(0.5)
+        assert any("action" in c and "view" in c for c in transport.calls)
+
+
+async def test_deliverables_presented_schedules_refresh_detached(
+    persist_gui: User, detached_names: list[str]
+) -> None:
+    transport = _FakeTransport()
+    await persist_gui.open("/persist-probe")
+    with persist_gui:
+        ctrl = await _make_controller(transport)
+        ctrl._track_pending(
+            UiEvent(
+                "deliverables-presented",
+                {},
+                {"seq": 10, "type": "deliverables/presented"},
+            )
+        )
+        assert "deliverables-refresh" in detached_names
+        await asyncio.sleep(0.5)
+        assert any("deliverables" in c and "list" in c for c in transport.calls)
+
+
+async def test_liveshare_mount_schedules_reload_detached(
+    persist_gui: User, detached_names: list[str]
+) -> None:
+    transport = _FakeTransport()
+    await persist_gui.open("/persist-probe")
+    with persist_gui:
+        ctrl = await _make_controller(transport)
+        ctrl.navigate("liveshare")
+        assert "liveshare-reload" in detached_names
+
+
+class _FailingCloseTransport(_FakeTransport):
+    async def call(self, method: str, params: object) -> Any:
+        if method.replace("_", "/") == "session/close":
+            self.calls.append(method)
+            raise RuntimeError("boom")
+        return await super().call(method, params)
+
+
+async def test_close_failure_keeps_session(persist_gui: User) -> None:
+    """Failed close RPC leaves the session in place (notify + return path)."""
+    transport = _FailingCloseTransport()
+    await persist_gui.open("/persist-probe")
+    with persist_gui:
+        ctrl = await _make_controller(transport)
+        ctrl.close_session("s1")
+        await asyncio.sleep(0.5)
+        assert ctrl.state.get_session("s1") is not None
+        assert "session_close" in transport.calls or "session/close" in transport.calls
