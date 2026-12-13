@@ -193,12 +193,21 @@ def _schedule_detached(coro_fn: Callable[[], Any], name: str) -> None:
     the row slot that the handler's re-render deletes, silently dropping
     the action. Data-delivery actions (history replay, session pin/rename/
     fork/archive/close RPCs) must not be slot-bound — but they still need
-    the client context (e.g. ``ui.notify`` on RPC failure), so run inside
-    the captured slot via ``create(context=...)``, which resolves the
-    client eagerly even if the slot's parent is deleted right after.
+    a live client context (e.g. ``ui.notify`` on RPC failure; entering the
+    captured slot itself raises once its parent is deleted). Resolve the
+    client eagerly and run inside it: ``create(context=client)`` keeps
+    ``ui.notify`` working after the originating slot is torn down.
     """
     slot = _nicegui_context.slot_stack[-1] if _nicegui_context.slot_stack else None
-    background_tasks.create(coro_fn(), name=name, context=slot)
+    client = None
+    if slot is not None:
+        try:
+            client = slot.parent.client
+        except RuntimeError:
+            client = None
+    background_tasks.create(
+        coro_fn(), name=name, context=client if client is not None else slot
+    )
 
 
 class ShellController:
@@ -1015,7 +1024,7 @@ class ShellController:
             if generation == self._draft_generation:
                 await self._persist_drafts()
 
-        _schedule(_flush)
+        _schedule_detached(_flush, name="draft-persist")
 
     async def _persist_drafts(self) -> None:
         """Persist composer drafts through host settings; failure is silent."""
