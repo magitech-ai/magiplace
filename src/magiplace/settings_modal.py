@@ -487,24 +487,38 @@ class SettingsModal(ui.dialog):
                     with (
                         ui.card()
                         .classes(
-                            "w-full mth-recessed mth-row-hover rounded-2xl p-3.5 cursor-pointer gap-1.5 shadow-none"
+                            "w-full mth-recessed mth-row-hover rounded-2xl p-3.5 gap-1.5 shadow-none"
                         )
                         .style(
                             "border-color: var(--mg-accent-primary);"
                             if is_active
                             else ""
                         )
-                        .on("click", lambda _, pid=preset_id: self._set_preset(pid))
                     ):
-                        with ui.row().classes("w-full items-center justify-between"):
-                            ui.label(preset_name).classes(
-                                "text-xs font-semibold mth-ink-primary"
+                        # Click-to-select lives on the header column only.
+                        # The YAML expansion is a sibling inside the card:
+                        # nested under the click handler its clicks bubbled
+                        # into _set_preset, whose re-render recreated the
+                        # expansion collapsed (and activated inactive presets).
+                        with (
+                            ui.column()
+                            .classes("w-full gap-1.5 cursor-pointer")
+                            .on(
+                                "click",
+                                lambda _, pid=preset_id: self._set_preset(pid),
                             )
-                            if is_active:
-                                ui.label("Active").classes(
-                                    "mth-font-mono text-[10px] mth-ink-accent font-semibold"
+                        ):
+                            with ui.row().classes(
+                                "w-full items-center justify-between"
+                            ):
+                                ui.label(preset_name).classes(
+                                    "text-xs font-semibold mth-ink-primary"
                                 )
-                        ui.label(desc).classes("text-[11px] mth-ink-secondary")
+                                if is_active:
+                                    ui.label("Active").classes(
+                                        "mth-font-mono text-[10px] mth-ink-accent font-semibold"
+                                    )
+                            ui.label(desc).classes("text-[11px] mth-ink-secondary")
                         with ui.expansion("View YAML Config", icon="code").classes(
                             "w-full text-[11px] mth-ink-muted mt-1"
                         ):
