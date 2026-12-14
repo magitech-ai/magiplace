@@ -285,6 +285,7 @@ class ShellController:
             on_open_deliverable_host=self.open_deliverable,
             on_send_with_attachments=self.send_prompt,
             on_draft_change=self._on_draft_change,
+            on_command_invoke=self.invoke_command,
             on_theme_change=lambda m: self.apply_settings(
                 replace(self.settings, theme_mode=m)
             ),
@@ -779,6 +780,108 @@ class ShellController:
             self.state.current_model = self.app.composer.current_model
             self.settings.default_model = self.app.composer.current_model
         return options
+
+    async def load_command_descriptors(self) -> None:
+        """Populate the composer `/` descriptors from the host registry.
+
+        Best-effort by design: older hosts without ``commands/list`` degrade
+        to the composer's synthesized defaults instead of failing startup.
+        """
+        try:
+            result = await self.contract.invoke(self.principal, "commands.list")
+        except Exception:
+            return
+        rows = result.get("commands", []) if isinstance(result, dict) else []
+        self.app.composer.set_command_descriptors(
+            [row for row in rows if isinstance(row, dict)]
+        )
+
+    def invoke_command(self, name: str, text: str) -> None:
+        """Complete an interactive command through the host handler.
+
+        The composer owns presentation (dialogs/menus); execution semantics
+        (and ``command/run`` lifecycle events) live in the host registry via
+        ``commands.invoke``. Local state mirrors are re-synced afterwards.
+        """
+        target_session = self.state.active_session_id or self.session_id
+        # The composer optimistically applies the new preset before invoking,
+        # so the pre-change value lives on shell state, not the composer.
+        previous_permission = self.state.permission_preset
+
+        async def _run() -> None:
+            try:
+                result = await self.contract.invoke(
+                    self.principal,
+                    "commands.invoke",
+                    {"sessionId": target_session, "name": name, "input": text},
+                )
+            except Exception as exc:
+                if name == "permission":
+                    self.state.permission_preset = previous_permission
+                    self.app.composer.permission_preset = previous_permission
+                    self.app.composer._render_permission_menu()
+                ui.notify(str(exc), type="negative")
+                return
+            command_result = (
+                result.get("commandResult") if isinstance(result, dict) else None
+            )
+            command_kind = (
+                result.get("commandResultKind") if isinstance(result, dict) else None
+            )
+            if command_result:
+                ui.notify(
+                    str(command_result),
+                    type="negative" if command_kind == "error" else "positive",
+                )
+            if name == "permission" and text:
+                self.state.permission_preset = text
+                self.settings.default_permission = text
+            if name == "plan":
+                await self._sync_plan_state(target_session)
+            elif name == "goal":
+                await self._sync_goal_state(target_session)
+
+        _schedule(_run)
+
+    async def _sync_plan_state(self, target_session: str) -> None:
+        try:
+            status = await self.contract.invoke(
+                self.principal, "plan.status", {"sessionId": target_session}
+            )
+        except Exception:
+            return
+        if isinstance(status, dict) and "active" in status:
+            active = bool(status["active"])
+            self.state.plan_mode = active
+            self.app.composer.plan_mode = active
+            if active:
+                self.app.composer.plan_btn.classes(
+                    add="mth-ink-accent", remove="hidden"
+                )
+            else:
+                self.app.composer.plan_btn.classes(
+                    add="hidden", remove="mth-ink-accent"
+                )
+
+    async def _sync_goal_state(self, target_session: str) -> None:
+        try:
+            current = await self.contract.invoke(
+                self.principal, "goal.get", {"sessionId": target_session}
+            )
+        except Exception:
+            return
+        if isinstance(current, dict) and isinstance(current.get("goal"), dict):
+            goal = current["goal"]
+            self.state.goal = MthGoalState(
+                objective=str(goal.get("objective", "")),
+                active=bool(goal.get("objective")),
+                paused=str(goal.get("phase", "")) == "paused",
+            )
+            self.app.composer.set_goal(
+                self.state.goal,
+                on_toggle_pause=self.app.composer._toggle_goal_pause,
+                on_clear=self.app.composer._clear_goal,
+            )
 
     async def load_skill_catalog(self) -> None:
         """Populate the composer `$` skill-tag catalog from the host registry.
