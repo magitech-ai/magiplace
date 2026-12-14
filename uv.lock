@@ -916,7 +916,7 @@ dev = [
 
 [[package]]
 name = "magirunes"
-version = "0.4.3"
+version = "0.4.5"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "animas" },
@@ -926,9 +926,9 @@ dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6f/10/6e76263237de6d61bd4a3e4704cf734471fd84f325855133937fdcbd1b01/magirunes-0.4.3.tar.gz", hash = "sha256:b88d8b810f249fb0568d61afe1a685941519d766ffd4dfea5420ebb82f8ccf49", size = 537948, upload-time = "2026-12-14T03:18:39.936Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a3/34/cda0a00f684f58c88ac20fb21947b1a70ffc83c6590c96c42f6727a280f5/magirunes-0.4.5.tar.gz", hash = "sha256:a2530ff5352a650694787079caf5709e4ba1d79d1b6463c6c895241955841867", size = 547601, upload-time = "2026-12-14T13:07:18.685Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/7f/90/e1aaec77666e6fc0c16aeded42f242ce88b497eb0a1c0d6aed6e4eed6591/magirunes-0.4.3-py3-none-any.whl", hash = "sha256:67d72631faa16eef04255ebcff4f575731616df347cd3925865611e8ee34db26", size = 401012, upload-time = "2026-12-14T03:18:38.777Z" },
+    { url = "https://files.pythonhosted.org/packages/ad/53/3538ebbcf6b45a313dcc3787a8d89beda8792b710c876cce4e455fb9134a/magirunes-0.4.5-py3-none-any.whl", hash = "sha256:ccc0d07ac883d90db28806bfa42c391292f3bd91606b7bfc7d5f501622d63cc2", size = 406193, upload-time = "2026-12-14T13:07:17.274Z" },
 ]
 
 [[package]]
