@@ -88,7 +88,7 @@ async def test_command_result_replaces_optimistic_turn(
     )
     transport = _RoutingTransport(
         {
-            "session_prompt": {"commandResult": "Compacted: pruned tool results."},
+            "session/prompt": {"commandResult": "Compacted: pruned tool results."},
             "session/stats": {"summary": {"contextWindow": 64000}},
         }
     )
@@ -119,7 +119,7 @@ async def test_empty_command_result_still_clears_the_turn(
     monkeypatch.setattr(
         ui, "notify", lambda msg, **kw: notices.append((str(msg), kw.get("type", "")))
     )
-    transport = _RoutingTransport({"session_prompt": {"commandResult": ""}})
+    transport = _RoutingTransport({"session/prompt": {"commandResult": ""}})
     await probe_gui.open("/slash-probe")
     with probe_gui:
         ctrl = _controller(transport)
@@ -141,7 +141,7 @@ async def test_non_dict_prompt_result_takes_the_normal_path(
     probe_gui: User, run_schedule: None
 ) -> None:
     """A non-dict prompt response is a normal prompt: the turn stays."""
-    transport = _RoutingTransport({"session_prompt": "ok"})
+    transport = _RoutingTransport({"session/prompt": "ok"})
     await probe_gui.open("/slash-probe")
     with probe_gui:
         ctrl = _controller(transport)
@@ -186,7 +186,7 @@ async def test_error_command_result_notifies_as_negative(
     )
     transport = _RoutingTransport(
         {
-            "session_prompt": {
+            "session/prompt": {
                 "commandResult": "Usage: /compact (no arguments)",
                 "commandResultKind": "error",
             }

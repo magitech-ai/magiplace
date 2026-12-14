@@ -672,7 +672,7 @@ async def test_phase_b_events_shortcuts_inline_views_and_shell_actions(
         ctrl_err = ShellController(
             HostContract(
                 _FullTransport(
-                    fail_on={"terminal/write", "workspace/changes", "settings_set"}
+                    fail_on={"terminal/write", "workspace/changes", "settings/set"}
                 )
             ),
             principal,
@@ -943,7 +943,7 @@ def _prompt_params(transport: _CatalogTransport) -> list[dict[str, Any]]:
     # The contract maps session.prompt to the underscore transport form.
     return [
         {k: v for k, v in params.items() if k != "principal"}
-        for params in transport.params_for("session_prompt")
+        for params in transport.params_for("session/prompt")
     ]
 
 
