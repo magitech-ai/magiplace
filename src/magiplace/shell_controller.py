@@ -781,7 +781,7 @@ class ShellController:
         return options
 
     async def load_skill_catalog(self) -> None:
-        """Populate the slash-menu Skills section from the host registry.
+        """Populate the composer `$` skill-tag catalog from the host registry.
 
         Best-effort by design: older hosts without ``skills/list`` (or older
         composer builds) degrade to an empty catalog instead of failing
