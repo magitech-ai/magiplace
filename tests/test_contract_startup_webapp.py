@@ -61,14 +61,14 @@ async def test_principal_and_contract() -> None:
 
     in_process = HostContract(InProcessTransport(_Controllers()))
     assert await in_process.invoke(Principal("guest", "g"), "job.list") == (
-        "job_list",
+        "job/list",
         {"principal": {"kind": "guest", "id": "g"}},
     )
     assert await contract.invoke(
         Principal("service"), "settings.get", {"key": "theme"}
     ) == {"ok": True}
     assert transport.calls[-1] == (
-        "settings_get",
+        "settings/get",
         {"principal": {"kind": "service", "id": ""}, "key": "theme"},
     )
 

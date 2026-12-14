@@ -100,31 +100,30 @@ async def gui() -> AsyncIterator[User]:
 
 
 async def test_in_process_transport_slash_resolution() -> None:
-    """InProcessTransport resolves underscore method names against slash-keyed RemoteControllers."""
+    """InProcessTransport passes slash wire names through to the dispatch.
 
-    class _SlashControllers:
+    Underscore normalization lives in RemoteDispatch.call; the contract
+    map now carries slash wire names directly.
+    """
+
+    class _SlashDispatch:
         def __init__(self) -> None:
-            self.handlers = {
-                "session/list": object(),
-                "terminal/read": object(),
-            }
             self.seen: list[str] = []
 
         async def call(self, method: str, params: dict[str, Any]) -> Any:
             self.seen.append(method)
             return {"method": method, "params": params}
 
-    controllers = _SlashControllers()
-    contract = HostContract(InProcessTransport(controllers))
+    dispatch = _SlashDispatch()
+    contract = HostContract(InProcessTransport(dispatch))
     res1 = await contract.invoke(Principal("owner", "u"), "session.list")
     assert res1["method"] == "session/list"
     res2 = await contract.invoke(
         Principal("owner", "u"), "terminal.read", {"terminalId": "t1"}
     )
     assert res2["method"] == "terminal/read"
-    # Unknown handler stays as-is so the controller can raise its own error
     res3 = await contract.invoke(Principal("owner", "u"), "job.list")
-    assert res3["method"] == "job_list"
+    assert res3["method"] == "job/list"
 
 
 def test_base_ui_bundle_id_follows_d_043() -> None:
