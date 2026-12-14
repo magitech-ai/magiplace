@@ -326,6 +326,7 @@ def register_pages(
         )
         await controller.load_model_catalog()
         await controller.load_skill_catalog()
+        await controller.load_command_descriptors()
         ui.keyboard(
             on_key=lambda e: (
                 controller.handle_key(
