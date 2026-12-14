@@ -284,7 +284,8 @@ async def test_load_descriptors_filters_junk_rows(commands_gui: User) -> None:
         )
         await controller.load_command_descriptors()
     names = [row["name"] for row in controller.app.composer.command_descriptors]
-    assert names == ["plan"]
+    # Junk rows filtered; client-owned model/help unioned back in.
+    assert names == ["plan", "model", "help"]
 
 
 async def test_load_descriptors_non_dict_result_keeps_defaults(
