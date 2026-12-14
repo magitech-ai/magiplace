@@ -804,7 +804,9 @@ class ShellController:
         ``commands.invoke``. Local state mirrors are re-synced afterwards.
         """
         target_session = self.state.active_session_id or self.session_id
-        previous_permission = self.app.composer.permission_preset
+        # The composer optimistically applies the new preset before invoking,
+        # so the pre-change value lives on shell state, not the composer.
+        previous_permission = self.state.permission_preset
 
         async def _run() -> None:
             try:
@@ -831,6 +833,9 @@ class ShellController:
                     str(command_result),
                     type="negative" if command_kind == "error" else "positive",
                 )
+            if name == "permission" and text:
+                self.state.permission_preset = text
+                self.settings.default_permission = text
             if name == "plan":
                 await self._sync_plan_state(target_session)
             elif name == "goal":
