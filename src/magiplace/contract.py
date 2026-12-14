@@ -14,13 +14,13 @@ API_VERSION = "1.0"
 PRINCIPAL_KINDS = ("owner", "guest", "service")
 
 _METHOD_MAP = {
-    "session.list": "session_list",
-    "session.get": "session_get",
-    "session.create": "session_create",
-    "session.close": "session_close",
-    "session.prompt": "session_prompt",
-    "session.cancel": "session_cancel",
-    "session.events": "session_events",
+    "session.list": "session/list",
+    "session.get": "session/get",
+    "session.create": "session/create",
+    "session.close": "session/close",
+    "session.prompt": "session/prompt",
+    "session.cancel": "session/cancel",
+    "session.events": "session/events",
     "session.fork": "session/fork",
     "session.history": "session/history",
     "session.rename": "session/rename",
@@ -44,10 +44,10 @@ _METHOD_MAP = {
     "account.complete": "account/complete",
     "account.refresh": "account/refresh",
     "account.signOut": "account/signOut",
-    "workspace.stat": "workspace_stat",
-    "workspace.read": "workspace_read",
+    "workspace.stat": "workspace/stat",
+    "workspace.read": "workspace/read",
     "workspace.readBinary": "workspace/readBinary",
-    "workspace.list": "workspace_list",
+    "workspace.list": "workspace/list",
     "workspace.search": "workspace/search",
     "subagent.setLimits": "subagent/setLimits",
     "agentLoop.setMaxParallel": "agentLoop/setMaxParallel",
@@ -56,16 +56,16 @@ _METHOD_MAP = {
     "workspace.changes.close": "workspace/changes/close",
     "workspace.changes.events": "workspace/changes/events",
     "workspace.diff": "workspace/diff",
-    "job.list": "job_list",
-    "job.get": "job_get",
-    "job.read": "job_read",
-    "job.kill": "job_kill",
+    "job.list": "job/list",
+    "job.get": "job/get",
+    "job.read": "job/read",
+    "job.kill": "job/kill",
     "subagent.list": "subagent/list",
     "team.task.list": "team/task/list",
     "team.setEnabled": "team/setEnabled",
-    "settings.get": "settings_get",
-    "settings.set": "settings_set",
-    "terminal.open": "terminal_open",
+    "settings.get": "settings/get",
+    "settings.set": "settings/set",
+    "terminal.open": "terminal/open",
     "terminal.read": "terminal/read",
     "terminal.write": "terminal/write",
     "terminal.reconnect": "terminal/reconnect",
@@ -164,20 +164,15 @@ class HostTransport(Protocol):
 
 
 class InProcessTransport:
-    """Transport over the harness's remote controller service."""
+    """Transport over the harness's remote dispatch service."""
 
-    def __init__(self, controllers: Any) -> None:
-        self.controllers = controllers
-        self.context = getattr(controllers, "ctx", None)
+    def __init__(self, dispatch: Any, context: Any = None) -> None:
+        self.dispatch = dispatch
+        self.controllers = dispatch
+        self.context = context
 
     async def call(self, method: str, params: Mapping[str, Any]) -> Any:
-        handlers = getattr(self.controllers, "handlers", None)
-        target = method
-        if isinstance(handlers, Mapping) and target not in handlers:
-            slash_target = target.replace("_", "/")
-            if slash_target in handlers:
-                target = slash_target
-        return await self.controllers.call(target, dict(params))
+        return await self.dispatch.call(method, dict(params))
 
 
 class HostContract:

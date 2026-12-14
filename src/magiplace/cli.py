@@ -71,7 +71,7 @@ def default_contract(
         default_sessions_dir,
         prepare_profile,
     )
-    from magimoire.remote.controllers import RemoteControllers
+    from magimoire.remote.dispatch import RemoteDispatch
 
     effective_profile = profile or "web"
     sessions_dir = (
@@ -124,7 +124,7 @@ def default_contract(
     ctx.provide("profileContext", profile_context)
     mount_configured_providers(ctx)
     attach_personalized_pages(ctx)
-    return HostContract(InProcessTransport(RemoteControllers(ctx, interactions=True)))
+    return HostContract(InProcessTransport(RemoteDispatch(ctx, interactions=True), ctx))
 
 
 def serve_web(
@@ -239,9 +239,11 @@ def serve_desktop(
         and host_contract.transport.context is not None
     ):
         ctx = host_contract.transport.context
-        profile_ctx = dict(ctx.get("profileContext", {}, strict=False) or {})
+        # Mutate the provided profile-context mapping in place: the
+        # dispatch snapshot holds this same dict object, so the desktop
+        # flag is visible to present/host capability checks.
+        profile_ctx = ctx.get("profileContext", {}, strict=False) or {}
         profile_ctx["desktop"] = True
-        ctx.provide("profileContext", profile_ctx)
     caller = principal or Principal("owner", "desktop")
     components = marketplace
     relay_url = (os.getenv("MAGI_LIVESHARE_RELAY_URL") or "").strip()

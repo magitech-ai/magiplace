@@ -14,7 +14,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from magimoire.llm.service import MockLlmAdapter, MockLLMProvider
+from magimoire.llm.service import MockLlmAdapter
 from nicegui import app, ui
 from nicegui.testing import User
 from nicegui_ai.mth.state import MthGoalState, MthModelOption
@@ -192,7 +192,6 @@ async def test_live_e2e_turn_with_magimoire_buffers_options_and_projects_events(
                     }
                 yield chunk
 
-    ctx.llm.register_provider("mock", MockLLMProvider())
     ctx.llm.register_adapter(["mock"], _UsageMockAdapter())
 
     principal = Principal("owner", "e2e-user")

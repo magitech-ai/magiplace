@@ -69,11 +69,11 @@ class _ParityTransport:
         self.calls.append((method, params))
         if method in self.fail_on:
             raise RuntimeError(f"boom:{method}")
-        if method == "terminal_open":
+        if method == "terminal/open":
             return {"terminalId": self.terminal_id} if self.terminal_id else {}
         if method == "terminal/read":
             return {"output": "hello world"}
-        if method == "job_list":
+        if method == "job/list":
             return self.jobs_response
         return {"ok": True}
 
@@ -100,31 +100,30 @@ async def gui() -> AsyncIterator[User]:
 
 
 async def test_in_process_transport_slash_resolution() -> None:
-    """InProcessTransport resolves underscore method names against slash-keyed RemoteControllers."""
+    """InProcessTransport passes slash wire names through to the dispatch.
 
-    class _SlashControllers:
+    Underscore normalization lives in RemoteDispatch.call; the contract
+    map now carries slash wire names directly.
+    """
+
+    class _SlashDispatch:
         def __init__(self) -> None:
-            self.handlers = {
-                "session/list": object(),
-                "terminal/read": object(),
-            }
             self.seen: list[str] = []
 
         async def call(self, method: str, params: dict[str, Any]) -> Any:
             self.seen.append(method)
             return {"method": method, "params": params}
 
-    controllers = _SlashControllers()
-    contract = HostContract(InProcessTransport(controllers))
+    dispatch = _SlashDispatch()
+    contract = HostContract(InProcessTransport(dispatch))
     res1 = await contract.invoke(Principal("owner", "u"), "session.list")
     assert res1["method"] == "session/list"
     res2 = await contract.invoke(
         Principal("owner", "u"), "terminal.read", {"terminalId": "t1"}
     )
     assert res2["method"] == "terminal/read"
-    # Unknown handler stays as-is so the controller can raise its own error
     res3 = await contract.invoke(Principal("owner", "u"), "job.list")
-    assert res3["method"] == "job_list"
+    assert res3["method"] == "job/list"
 
 
 def test_base_ui_bundle_id_follows_d_043() -> None:
@@ -149,7 +148,7 @@ async def test_shell_controller_mounts_profile_ui_bundles(
     ctx = Context()
     with gui:
         controller = ShellController(
-            HostContract(InProcessTransport(_Controllers(ctx))),
+            HostContract(InProcessTransport(_Controllers(ctx), ctx)),
             Principal("owner", "bundle-probe"),
             session_id="bundle-session",
             projector=EventProjector(),
@@ -342,19 +341,19 @@ async def test_shell_controller_full_lifecycle(gui: User) -> None:
     await asyncio.sleep(0.1)
 
     called_methods = [m for m, _ in transport.calls]
-    assert "session_prompt" in called_methods
-    assert "session_cancel" in called_methods
+    assert "session/prompt" in called_methods
+    assert "session/cancel" in called_methods
     # Sessions materialize on first prompt; selection replays the log.
     assert "session/history" in called_methods
-    assert "session_create" not in called_methods
+    assert "session/create" not in called_methods
     assert "session/fork" in called_methods
-    assert "session_close" in called_methods
-    assert "terminal_open" in called_methods
+    assert "session/close" in called_methods
+    assert "terminal/open" in called_methods
     assert "terminal/write" in called_methods
     assert "terminal/read" in called_methods
-    assert "job_list" in called_methods
-    assert "job_kill" in called_methods
-    assert "settings_set" in called_methods
+    assert "job/list" in called_methods
+    assert "job/kill" in called_methods
+    assert "settings/set" in called_methods
 
 
 async def test_shell_controller_error_and_fallback_branches(gui: User) -> None:
@@ -377,15 +376,15 @@ async def test_shell_controller_error_and_fallback_branches(gui: User) -> None:
     # 2. Failing transport for every host method
     failing = _ParityTransport(
         fail_on={
-            "session_prompt",
-            "session_cancel",
-            "session_create",
+            "session/prompt",
+            "session/cancel",
+            "session/create",
             "session/fork",
-            "session_close",
-            "terminal_open",
-            "job_list",
-            "job_kill",
-            "settings_set",
+            "session/close",
+            "terminal/open",
+            "job/list",
+            "job/kill",
+            "settings/set",
         }
     )
     with gui:
