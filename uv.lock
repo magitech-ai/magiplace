@@ -894,7 +894,7 @@ requires-dist = [
     { name = "animas", specifier = ">=2.2.1,<3" },
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "magimoire", specifier = ">=0.4.11" },
-    { name = "magirunes", specifier = ">=0.4.3" },
+    { name = "magirunes", specifier = ">=0.4.8" },
     { name = "nicegui", specifier = ">=3.18.0" },
     { name = "nicegui-ai", specifier = ">=0.4.23" },
     { name = "pyqt6", marker = "sys_platform == 'linux'", specifier = ">=6.0" },
@@ -916,7 +916,7 @@ dev = [
 
 [[package]]
 name = "magirunes"
-version = "0.4.7"
+version = "0.4.8"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "animas" },
@@ -926,9 +926,9 @@ dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b2/b8/68dd39323fba34d3ed099af8ae6dcc6ec99a1f60cddd374b903068a9d5f0/magirunes-0.4.7.tar.gz", hash = "sha256:8a0b79b5f63d351f6e62472ea540764d3ede02d380f25f160f19d6b54837505f", size = 551424, upload-time = "2026-12-15T23:49:45.485Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1a/52/5d9f7c11d974fdc7bebaf1434bebcba4a1c2c0520abf0bf397f49947b4cf/magirunes-0.4.8.tar.gz", hash = "sha256:36745efcbaca8f77a9c1c1e3078bb6bb7b5054c27ca4ff4b32ae89673e443da7", size = 579724, upload-time = "2026-12-16T08:49:01.69Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e8/85/6abca4d052ba8392e91323e507ee7295037824a211c852a27dffb03e1d51/magirunes-0.4.7-py3-none-any.whl", hash = "sha256:15b0a2ad1a32ff6b2375e7f82e2625aa385682ef174a098a29c9fc0795f9fd8a", size = 409585, upload-time = "2026-12-15T23:49:44.326Z" },
+    { url = "https://files.pythonhosted.org/packages/e2/ba/7dd84b4d314b291c91a17333d023669a76dba420b3880a0f5cb68b76c4ec/magirunes-0.4.8-py3-none-any.whl", hash = "sha256:63fbca1cccf4ca61a14e0e8fdb92d32b70cda3bd063967d36ae3dd32649b85b9", size = 413146, upload-time = "2026-12-16T08:49:00.572Z" },
 ]
 
 [[package]]
