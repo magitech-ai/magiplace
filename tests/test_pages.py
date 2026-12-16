@@ -137,6 +137,12 @@ register_pages(
 )
 register_pages(
     CONTRACT,
+    principal=Principal("owner", "desktop"),
+    prefix="/probe-frameless",
+    frameless=True,
+)
+register_pages(
+    CONTRACT,
     principal=Principal("owner", "probe"),
     marketplace=INSTALLED_MARKET,
     prefix="/probe-installed",
@@ -636,8 +642,8 @@ async def test_resolve_theme_mode_from_persisted_preferences() -> None:
     assert system == "system"
 
 
-async def test_resolve_theme_mode_falls_back_to_dark() -> None:
-    """Missing/garbage/failing preferences resolve to dark, never raise."""
+async def test_resolve_theme_mode_uses_system_without_a_valid_preference() -> None:
+    """Follow the system on first run and if preferences are unavailable."""
     principal = Principal("owner", "probe")
     for payload in (
         {"value": {"theme_mode": "neon"}},
@@ -651,7 +657,7 @@ async def test_resolve_theme_mode_falls_back_to_dark() -> None:
             _ThemeStubContract(payload),
             principal,  # type: ignore[arg-type]
         )
-        assert mode == "dark", payload
+        assert mode == "system", payload
 
 
 async def test_shell_controller_seeded_theme_mode(gui: User) -> None:
@@ -670,3 +676,17 @@ async def test_shell_controller_seeded_theme_mode(gui: User) -> None:
         )
     assert controller.state.theme_mode == "light"
     assert controller.settings.theme_mode == "light"
+
+
+async def test_only_frameless_route_has_window_controls(
+    gui: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(app.native, "main_window", Mock())
+    for route, expected in (("/probe-frameless", True), ("/probe", False)):
+        client = await gui.open(route)
+        assert (
+            any("mp-titlebar" in el.classes for el in client.elements.values())
+            is expected
+        )

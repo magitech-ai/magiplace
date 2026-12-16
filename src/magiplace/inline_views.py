@@ -13,7 +13,7 @@ from magiplace.contract import Principal
 from magiplace.liveshare import OwnerSharesModel
 from magiplace.marketplace import MarketplaceError, PluginsPageModel
 from magiplace.scheduling import schedule_once
-from magiplace.settings_modal import UiSettingsState
+from magiplace.settings_modal import SERVICE_SECTIONS, UiSettingsState
 
 CAPABILITY_LABELS: dict[str, tuple[str, str]] = {
     "subagents": (
@@ -334,6 +334,40 @@ def liveshare_remove_action(
     schedule_once(_run)
 
 
+_SERVICE_DESCRIPTIONS = {
+    "shell": "Set the command timeout and output limits.",
+    "agent-loop": "Limit how many tools can run in parallel.",
+    "subagents": "Choose how many subagents can run at once.",
+    "web-search": "View how this host handles web search and fetch.",
+}
+
+
+def _service_links(query: str, open_settings: Callable[[str], None]) -> None:
+    matches = [
+        (section, title, icon, _SERVICE_DESCRIPTIONS[section])
+        for section, title, icon in SERVICE_SECTIONS
+        if query in f"{title} {_SERVICE_DESCRIPTIONS[section]}".casefold()
+    ]
+    if not matches:
+        return
+    ui.label("Built-in plugin settings").classes("text-sm mth-ink-primary")
+    with ui.column().classes("w-full gap-1"):
+        for section, title, icon, description in matches:
+            with (
+                ui.button(
+                    color=None, on_click=lambda _, target=section: open_settings(target)
+                )
+                .props(f'flat no-caps aria-label="Configure {title}"')
+                .classes("mp-service w-full")
+            ):
+                with ui.element("span").classes("mp-service-icon"):
+                    ui.icon(icon, size="20px")
+                with ui.column().classes("flex-1 min-w-0 gap-1"):
+                    ui.label(title).classes("text-sm mth-ink-primary")
+                    ui.label(description).classes("text-xs mth-ink-muted")
+                ui.icon("chevron_right", size="16px").classes("mth-ink-muted")
+
+
 def render_plugins_view(
     container: ui.column,
     model: PluginsPageModel,
@@ -344,6 +378,7 @@ def render_plugins_view(
     ] = trigger_account_action,
     settings: UiSettingsState | None = None,
     on_apply_settings: Callable[[UiSettingsState], Any] | None = None,
+    on_open_settings: Callable[[str], None] | None = None,
     capabilities: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Render DSH-parity Plugins view inside *container* (inline or standalone route)."""
@@ -409,35 +444,29 @@ def render_plugins_view(
         dlg.open()
 
     with container:
-        with ui.column().classes("w-full max-w-4xl mx-auto gap-5 pb-10"):
-            with ui.row().classes(
-                "w-full items-center justify-between flex-wrap gap-3"
-            ):
-                with ui.row().classes("items-center gap-2.5"):
-                    ui.icon("extension", size="20px").classes("mth-ink-accent")
-                    ui.label("Plugins").classes(
-                        "text-lg font-semibold mth-ink-primary tracking-tight"
+        with ui.column().classes("mp-catalog w-full mx-auto gap-4 pb-10"):
+            with ui.row().classes("w-full items-start justify-between gap-3"):
+                with ui.column().classes("gap-1"):
+                    ui.label("Plugins").classes("mp-page-title")
+                    ui.label("Install, enable, and configure plugins").classes(
+                        "text-xs mth-ink-secondary"
                     )
-                with ui.row().classes("items-center gap-2"):
-                    ui.button(
-                        "Add plugin",
-                        icon="add",
-                        on_click=_open_add_plugin_dialog,
-                    ).props("dense unelevated no-caps size=sm").classes(
-                        "mth-btn-accent px-3 py-1 text-xs"
-                    )
+                with ui.row().classes("items-center gap-3"):
                     ui.button(
                         "Refresh",
                         icon="refresh",
+                        color=None,
                         on_click=lambda: _refresh_plugins(),
-                    ).props("dense flat no-caps size=sm").classes(
-                        "mth-btn-neutral px-3 py-1 text-xs"
-                    )
+                    ).props("dense flat no-caps").classes("mp-secondary")
+                    ui.button(
+                        "Add plugin",
+                        icon="add",
+                        color=None,
+                        on_click=_open_add_plugin_dialog,
+                    ).props("dense unelevated no-caps").classes("mp-primary")
 
-            with ui.row().classes(
-                "w-full items-center justify-between gap-3 flex-wrap"
-            ):
-                with ui.row().classes("items-center gap-1 mth-recessed rounded-xl p-1"):
+            with ui.row().classes("w-full items-center justify-between gap-3"):
+                with ui.row().classes("mp-tabs items-center"):
                     tab_buttons: dict[str, ui.button] = {}
                     for tab_id, tab_label in (
                         ("all", "All"),
@@ -445,26 +474,19 @@ def render_plugins_view(
                         ("discover", "Discover"),
                         ("experimental", "Experimental"),
                     ):
-                        btn = (
-                            ui.button(
-                                tab_label,
-                                on_click=lambda _, t=tab_id: _set_tab(t),
-                            )
-                            .props("dense flat no-caps size=xs")
-                            .classes("px-3 py-1 rounded-lg text-xs")
-                        )
-                        tab_buttons[tab_id] = btn
-
-                with ui.row().classes(
-                    "items-center gap-2 mth-recessed rounded-xl px-3 py-1 w-64"
-                ):
+                        tab_buttons[tab_id] = ui.button(
+                            tab_label,
+                            color=None,
+                            on_click=lambda _, t=tab_id: _set_tab(t),
+                        ).props("dense flat no-caps")
+                search_input = (
+                    ui.input(placeholder="Search plugins...")
+                    .props("dense borderless clearable")
+                    .classes("mp-search")
+                )
+                with search_input.add_slot("prepend"):
                     ui.icon("search", size="16px").classes("mth-ink-muted")
-                    search_input = (
-                        ui.input(placeholder="Search plugins...")
-                        .props("dense borderless")
-                        .classes("flex-grow text-xs")
-                    )
-                    bind_live_search(search_input, lambda _: _on_search())
+                bind_live_search(search_input, lambda _: _on_search())
 
             plugins_grid = ui.column().classes("w-full gap-3")
 
@@ -479,13 +501,8 @@ def render_plugins_view(
 
             def _render_plugins() -> None:
                 for tid, btn in tab_buttons.items():
-                    btn.classes(
-                        replace="px-3 py-1 rounded-lg text-xs "
-                        + (
-                            "mth-row-selected border mth-ink-primary font-semibold"
-                            if tid == filter_state["tab"]
-                            else "mth-ink-secondary mth-row-hover"
-                        )
+                    btn.props(
+                        f'aria-pressed="{str(tid == filter_state["tab"]).lower()}"'
                     )
 
                 plugins_grid.clear()
@@ -516,6 +533,8 @@ def render_plugins_view(
                         return
 
                     if tab == "all":
+                        if on_open_settings is not None:
+                            _service_links(query, on_open_settings)
                         active_caps = capabilities or {}
                         matching_caps = [
                             (cid, cname, cdesc)
@@ -523,15 +542,19 @@ def render_plugins_view(
                             if bool(active_caps.get(cid))
                             and (
                                 not query
-                                or query in cname.lower()
-                                or query in cdesc.lower()
+                                or query in cname.casefold()
+                                or query in cdesc.casefold()
                             )
                         ]
                         if matching_caps:
-                            ui.label("Host capabilities").classes(
-                                "text-xs font-semibold mth-ink-secondary pt-1"
-                            )
-                            with ui.row().classes("w-full grid grid-cols-2 gap-3"):
+                            with (
+                                ui.expansion(
+                                    "Host capabilities", value=bool(query)
+                                ).classes("mp-capabilities w-full"),
+                                ui.element("div").classes(
+                                    "grid grid-cols-2 gap-3 w-full"
+                                ),
+                            ):
                                 for _cid, cname, cdesc in matching_caps:
                                     with (
                                         ui.card()
@@ -569,19 +592,27 @@ def render_plugins_view(
                             continue
                         if tab == "discover" and installed:
                             continue
-                        if query and query not in name.lower():
+                        description = str(row.get("description", ""))
+                        if (
+                            query
+                            not in f"{name} {row['id']} {row['kind']} {description}".casefold()
+                        ):
                             continue
                         rendered_rows += 1
-                        with ui.card().classes(
-                            "w-full mth-elevated rounded-2xl p-4 flex flex-row items-center justify-between gap-4 shadow-none"
+                        with ui.row().classes(
+                            "mp-catalog-row w-full items-center justify-between gap-3"
                         ):
-                            with ui.column().classes("gap-1"):
+                            with ui.column().classes("flex-1 min-w-0 gap-1"):
                                 with ui.row().classes("items-center gap-2"):
-                                    ui.label(f"{row['name']} {row['version']}").classes(
-                                        "text-sm font-semibold mth-ink-primary"
+                                    ui.label(f"{name} {row['version']}").classes(
+                                        "text-sm mth-ink-primary"
                                     )
                                     ui.label(str(row["kind"])).classes(
-                                        "mth-font-mono text-[10px] uppercase mth-recessed mth-ink-muted px-2 py-0.5 rounded"
+                                        "text-xs mth-ink-muted mth-recessed px-2 rounded"
+                                    )
+                                if description:
+                                    ui.label(description).classes(
+                                        "text-xs mth-ink-secondary"
                                     )
                             if installed:
                                 if row.get("managed"):
@@ -668,7 +699,7 @@ def render_plugins_view(
                 _render_plugins()
 
             def _on_search() -> None:
-                filter_state["query"] = (search_input.value or "").strip().lower()
+                filter_state["query"] = (search_input.value or "").strip().casefold()
                 _render_plugins()
 
             def _refresh_plugins() -> None:
@@ -887,9 +918,10 @@ def render_host_automations_view(
                 instruction = str(prompt_in.value or "").strip()
                 cron = str(cron_in.value or "0 9 * * *").strip()
                 timezone = str(tz_in.value or "UTC").strip()
-                dlg.close()
                 if not name or not instruction:
+                    ui.notify("Enter a task name and prompt.", type="warning")
                     return
+                save.disable()
 
                 async def _run() -> None:
                     try:
@@ -899,9 +931,11 @@ def render_host_automations_view(
                             )
                         else:
                             await model.create(name, instruction, cron, timezone)
-                    except Exception as exc:  # noqa: BLE001 - surfaced as a toast
+                    except Exception as exc:
+                        save.enable()
                         ui.notify(str(exc), type="negative")
                         return
+                    dlg.close()
                     ui.notify(
                         f"{'saved' if existing is not None else 'created'} {name}",
                         type="positive",
@@ -914,108 +948,107 @@ def render_host_automations_view(
                 ui.button("Cancel", on_click=dlg.close).props(
                     "dense flat no-caps size=sm"
                 ).classes("mth-ink-secondary")
-                ui.button(
-                    "Save task" if existing else "Create task", on_click=_save
-                ).props("dense unelevated no-caps size=sm").classes(
-                    "mth-btn-accent px-4"
+                save = (
+                    ui.button(
+                        "Save task" if existing else "Create task", on_click=_save
+                    )
+                    .props("dense unelevated no-caps size=sm")
+                    .classes("mth-btn-accent px-4")
                 )
         dlg.open()
+
+    status = "active"
+    options = {"active": "Enabled", "paused": "Paused", "ended": "Ended", "all": "All"}
+    tabs: dict[str, ui.button] = {}
+
+    def _select_status(chosen: str) -> None:
+        nonlocal status
+        status = chosen
+        _render()
 
     async def refresh_tasks() -> None:
         try:
             await model.refresh()
-        except Exception as exc:  # noqa: BLE001 - surfaced in the view
-            container.clear()
-            with container:
-                with ui.card().classes(
-                    "w-full mth-elevated rounded-2xl p-8 items-center text-center gap-2 shadow-none"
-                ):
-                    ui.icon("schedule", size="32px").classes("mth-ink-warn")
-                    ui.label("Automations unavailable").classes(
-                        "text-sm font-semibold mth-ink-primary"
-                    )
-                    ui.label(str(exc)).classes(
-                        "text-xs mth-font-mono mth-ink-secondary"
-                    )
+        except Exception as exc:
+            results.clear()
+            with results:
+                ui.label("Automations unavailable").classes("text-sm mth-ink-primary")
+                ui.label(str(exc)).classes("text-xs mth-ink-muted")
+                ui.button("Retry", on_click=refresh_tasks).props("flat no-caps")
             return
         _render()
 
     def _render() -> None:
-        container.clear()
-        tasks = model.tasks or []
-        with container:
-            with ui.column().classes("w-full max-w-4xl mx-auto gap-5 pb-10"):
-                with ui.row().classes("w-full items-center justify-between"):
-                    with ui.row().classes("items-center gap-2.5"):
-                        ui.icon("schedule", size="20px").classes("mth-ink-accent")
-                        ui.label("Automation tasks").classes(
-                            "text-lg font-semibold mth-ink-primary tracking-tight"
-                        )
+        # Keep the input and its caret mounted across keystrokes and host updates.
+        for key, button in tabs.items():
+            button.props(f'aria-pressed="{str(key == status).lower()}"')
+        query = (search.value or "").strip().casefold()
+        tasks = [
+            task
+            for task in model.tasks or []
+            if (status == "all" or task.get("status") == status)
+            and query in f"{task.get('title', '')} {task.get('prompt', '')}".casefold()
+        ]
+        results.clear()
+        with results:
+            if not tasks:
+                messages = {
+                    "active": "No active automation tasks",
+                    "paused": "No paused automation tasks",
+                    "ended": "No ended automation tasks",
+                    "all": "No automation tasks",
+                }
+                with ui.column().classes("mp-tasks-empty w-full items-center gap-5"):
+                    ui.icon("pending_actions", size="58px").classes("mth-ink-muted")
+                    ui.label(
+                        "No matching automation tasks" if query else messages[status]
+                    ).classes("text-sm mth-ink-secondary")
                     ui.button(
-                        "New task",
-                        icon="add",
+                        "New automation task",
                         on_click=lambda: _open_task_dialog(None),
-                    ).props("dense unelevated no-caps size=sm").classes(
-                        "mth-btn-accent px-4 py-1 text-xs"
-                    )
-
-                if not tasks:
-                    with ui.card().classes(
-                        "w-full mth-elevated rounded-2xl p-10 items-center text-center gap-2.5 shadow-none"
-                    ):
-                        ui.icon("schedule", size="34px").classes("mth-ink-accent")
-                        ui.label("No automation tasks scheduled").classes(
+                    ).props("flat no-caps").classes("mth-btn-neutral px-4")
+                return
+            for task in tasks:
+                row = _row(task)
+                task_id = str(task.get("id", ""))
+                with ui.row().classes(
+                    "mp-catalog-row w-full items-center justify-between gap-3"
+                ):
+                    with ui.column().classes("gap-0.5 min-w-0 flex-1"):
+                        ui.label(row["title"]).classes(
                             "text-sm font-semibold mth-ink-primary"
                         )
-                        ui.label(
-                            "Schedule recurring prompts anchored to the host workspace."
-                        ).classes("text-xs mth-ink-secondary")
-                        ui.button(
-                            "Create your first task",
-                            on_click=lambda: _open_task_dialog(None),
-                        ).props("dense flat no-caps size=sm").classes(
-                            "mth-btn-neutral px-4 py-1.5 text-xs mt-1"
+                        ui.label(row["prompt"]).classes(
+                            "text-xs mth-ink-secondary line-clamp-2"
                         )
-                    return
-
-                for task in tasks:
-                    row = _row(task)
-                    task_id = str(task.get("id", ""))
-                    with ui.card().classes(
-                        "w-full mth-elevated rounded-2xl p-4 flex flex-row items-center justify-between gap-4 shadow-none"
-                    ):
-                        with ui.column().classes("gap-0.5"):
-                            ui.label(row["title"]).classes(
-                                "text-sm font-semibold mth-ink-primary"
-                            )
-                            ui.label(
-                                f"{row['schedule']}  ·  tz: {row['timezone']}"
-                            ).classes("text-xs mth-font-mono mth-ink-secondary")
-                        with ui.row().classes("items-center gap-2"):
-                            ui.switch(
-                                value=row["enabled"],
-                                on_change=lambda e, tid=task_id: _toggle(
-                                    tid, bool(e.value)
-                                ),
-                            ).props("color=deep-orange")
-                            ui.button(
-                                icon="edit",
-                                on_click=lambda _, t=row: _open_task_dialog(t),
-                            ).props("dense flat round size=xs").classes(
-                                "mth-ink-secondary"
-                            )
-                            ui.button(
-                                "Run now",
-                                on_click=lambda _, tid=task_id: _run_now(tid),
-                            ).props("dense flat no-caps size=xs").classes(
-                                "mth-btn-neutral px-3 py-1 text-xs"
-                            )
-                            ui.button(
-                                icon="delete_outline",
-                                on_click=lambda _, tid=task_id: _delete(tid),
-                            ).props("dense flat round size=xs").classes(
-                                "mth-ink-danger"
-                            )
+                        ui.label(f"{row['schedule']}  ·  {row['timezone']}").classes(
+                            "text-xs mth-font-mono mth-ink-secondary"
+                        )
+                    with ui.row().classes("items-center gap-2"):
+                        ui.switch(
+                            value=row["enabled"],
+                            on_change=lambda e, tid=task_id: _toggle(
+                                tid, bool(e.value)
+                            ),
+                        ).props('color=primary aria-label="Enable automation"')
+                        ui.button(
+                            icon="edit",
+                            on_click=lambda _, t=row: _open_task_dialog(t),
+                        ).props(
+                            'dense flat round size=sm aria-label="Edit automation"'
+                        ).classes("mth-ink-secondary")
+                        ui.button(
+                            "Run now",
+                            on_click=lambda _, tid=task_id: _run_now(tid),
+                        ).props("dense flat no-caps size=xs").classes(
+                            "mth-btn-neutral px-3 py-1 text-xs"
+                        )
+                        ui.button(
+                            icon="delete_outline",
+                            on_click=lambda _, tid=task_id: _delete(tid),
+                        ).props(
+                            'dense flat round size=sm aria-label="Delete automation"'
+                        ).classes("mth-ink-danger")
 
     def _run_now(task_id: str) -> None:
         async def _run() -> None:
@@ -1052,9 +1085,33 @@ def render_host_automations_view(
 
         schedule_once(_run)
 
-    _render()
+    with container, ui.column().classes("mp-catalog w-full mx-auto gap-4 pb-10"):
+        with ui.row().classes("w-full items-center justify-between gap-2"):
+            ui.label("Automation tasks").classes("mp-page-title")
+            ui.button(
+                "New", icon="add", color=None, on_click=lambda: _open_task_dialog(None)
+            ).props("dense unelevated no-caps").classes("mp-primary")
+        with ui.row().classes("mp-tabs w-full items-center"):
+            for key, label in options.items():
+                tabs[key] = ui.button(
+                    label, color=None, on_click=lambda _, item=key: _select_status(item)
+                ).props("dense flat no-caps")
+        search = (
+            ui.input(
+                placeholder="Search automation tasks", on_change=lambda _: _render()
+            )
+            .props("dense borderless clearable")
+            .classes("mp-search w-full")
+        )
+        with search.add_slot("prepend"):
+            ui.icon("search", size="16px").classes("mth-ink-muted")
+        results = ui.column().classes("w-full gap-3")
     if model.tasks is None:
+        with results:
+            ui.spinner(size="24px").classes("mx-auto mt-8")
         schedule_once(refresh_tasks)
+    else:
+        _render()
     return {
         "refresh": refresh_tasks,
         "open_new_task": lambda: _open_task_dialog(None),

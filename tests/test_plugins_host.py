@@ -14,6 +14,7 @@ from typing import Any
 
 import httpx
 import pytest
+from animas import Context
 from nicegui import app, ui
 from nicegui.testing import User
 
@@ -45,26 +46,15 @@ app.config.add_run_config(
 )
 
 
-class _FakeCtx:
-    """Context stub exposing only a mounted plugin manager."""
-
-    def __init__(self, *, has_manager: bool) -> None:
-        self.has_manager = has_manager
-
-    def get(self, name: str, default: Any = None, *, strict: bool = False) -> Any:
-        del strict
-        if name == "pluginManager" and self.has_manager:
-            return object()
-        return default
-
-
 class _PluginTransport:
     """Serves the plugins/* contract surface over an in-memory manager."""
 
     def __init__(self, *, has_manager: bool = True) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.fail_on: set[str] = set()
-        self.controllers = type("C", (), {"ctx": _FakeCtx(has_manager=has_manager)})()
+        self.context = Context()
+        if has_manager:
+            self.context.provide("pluginManager", object())
         self.enabled = True
         self.removed = False
 
@@ -183,6 +173,7 @@ def test_host_marketplace_gate_and_rows() -> None:
     assert host.rows()[0] == {
         "id": "mcp-tools",
         "name": "MCP Tools",
+        "description": "Extra MCP tools",
         "version": "0.3.0",
         "kind": "extension",
         "installed": True,
@@ -422,3 +413,47 @@ async def test_plugins_page_demo_fallback(plugins_gui: User) -> None:
     assert demo.marketplace is not None
     records = demo.marketplace.discover()
     assert any(record.installed for record in records)
+
+
+async def test_catalog_finds_descriptions_and_opens_service_settings(
+    plugins_gui: User,
+) -> None:
+    await plugins_gui.open("/plugins-host-probe")
+    with plugins_gui:
+        controller = ShellController(
+            _contract(_PluginTransport()),
+            Principal("owner", "web"),
+            session_id="s-1",
+            projector=EventProjector(),
+        )
+        controller.navigate("plugins")
+    await plugins_gui.should_see("Extra MCP tools")
+    with plugins_gui:
+        search = next(
+            el
+            for el in plugins_gui.find(ui.input).elements
+            if el.props.get("placeholder") == "Search plugins..."
+        )
+
+        def filter_by(query: str) -> None:
+            search.set_value(query)
+            next(
+                event
+                for event in search._event_listeners.values()
+                if event.type == "input"
+            ).handler(None)
+
+        filter_by("OFFICIAL")
+    await plugins_gui.should_see("Kilo Provider 1.0.0")
+    await plugins_gui.should_not_see("MCP Tools 0.3.0")
+    await plugins_gui.should_not_see("Built-in plugin settings")
+    with plugins_gui:
+        filter_by("timeout")
+        button = next(
+            el
+            for el in plugins_gui.find(ui.button).elements
+            if el.props.get("aria-label") == "Configure Shell"
+        )
+        for listener in button._event_listeners.values():
+            listener.handler(None)
+    await plugins_gui.should_see("Output cap per stream")

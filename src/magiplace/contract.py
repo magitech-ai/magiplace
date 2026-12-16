@@ -6,6 +6,7 @@ implicit fallback, and an unknown method or principal fails closed.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -168,11 +169,43 @@ class InProcessTransport:
 
     def __init__(self, dispatch: Any, context: Any = None) -> None:
         self.dispatch = dispatch
-        self.controllers = dispatch
         self.context = context
 
     async def call(self, method: str, params: Mapping[str, Any]) -> Any:
-        return await self.dispatch.call(method, dict(params))
+        result = await self.dispatch.call(method, dict(params))
+        if (
+            method == "session/list"
+            and self.context is not None
+            and params["principal"]["kind"] == "owner"
+            and result["sessions"]
+        ):
+            titles = await self._cached_titles(set(result["sessions"]))
+            return {**result, "titles": titles}
+        return result
+
+    async def _cached_titles(self, listed: set[str]) -> dict[str, str]:
+        """Join only approved IDs to lifecycle-checked headers, never chat histories."""
+        storage = self.context.get("sessionPersistence", None, strict=False)
+        projections = self.context.get("sessionProjectionCache", None, strict=False)
+        backend = getattr(storage, "backend", None)
+        cache = getattr(projections, "cache", None)
+        if backend is None or cache is None:
+            return {}
+        try:
+            headers = await asyncio.to_thread(backend.list)
+        except OSError:
+            # The optional label lookup must not hide the dispatched session list.
+            return {}
+        titles = {}
+        for item in headers:
+            session_id = item.header["id"]
+            if session_id not in listed:
+                continue
+            snapshot = cache.cached_snapshot(item.header, ["title"])
+            title = snapshot["values"].get("title") if snapshot else None
+            if isinstance(title, str) and title.strip():
+                titles[session_id] = title.strip()
+        return titles
 
 
 class HostContract:

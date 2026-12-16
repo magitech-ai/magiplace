@@ -39,30 +39,22 @@ from magiplace.personalized_pages import PersonalizedPagesRegistry
 from magiplace.remote_connection import render_pairing_landing
 from magiplace.settings_modal import UiSettingsState
 from magiplace.shell_controller import ShellController
+from magiplace.shell_layout import install_shell_styles, render_window_controls
 
-_THEME_MODES = ("dark", "light", "system")
 BASE_UI_BUNDLE = "magimoire-base-ui"
 
 
 async def _resolve_theme_mode(contract: HostContract, principal: Principal) -> str:
-    """Resolve the persisted UI theme mode shared by every page.
-
-    The root shell honors ``ui.preferences`` (applied at hydration), so the
-    standalone pages must resolve the same preference instead of hardcoding
-    dark — otherwise `/` and `/plugins` disagree whenever the user picked
-    light/system. Any failure or garbage value falls back to dark.
-    """
+    """Use the same saved preference or system default on every first paint."""
     try:
         stored = await contract.invoke(
             principal, "settings.get", {"key": "ui.preferences"}
         )
     except Exception:
-        return "dark"
+        stored = None
     if isinstance(stored, dict) and isinstance(stored.get("value"), dict):
-        mode = UiSettingsState.from_dict(stored["value"]).theme_mode
-        if mode in _THEME_MODES:
-            return str(mode)
-    return "dark"
+        return UiSettingsState.from_dict(stored["value"]).theme_mode
+    return UiSettingsState.theme_mode
 
 
 async def _host_capabilities(
@@ -272,6 +264,7 @@ def register_pages(
     ui_profile: str | None = None,
     personalized_pages: PersonalizedPagesRegistry | None = None,
     pairing: PairingService | None = None,
+    frameless: bool = False,
 ) -> None:
     """Register the Web frontend routes on the active NiceGUI app."""
     install_coolicons()
@@ -287,6 +280,11 @@ def register_pages(
             "magiplace-host",
             *read_components(ui_profile),
         )
+
+    async def _page_theme() -> None:
+        mode = await _resolve_theme_mode(contract, principal)
+        setup_mth_theme(mode)
+        install_shell_styles(mode)
 
     @ui.page(root or "/")
     async def _shell(request: Request) -> Response | None:
@@ -308,6 +306,8 @@ def register_pages(
             if live_feed
             else None
         )
+        if frameless:
+            render_window_controls()
         controller = ShellController(
             contract,
             principal,
@@ -324,10 +324,23 @@ def register_pages(
                 web_auth.entry_url(base_url) if web_auth is not None else base_url
             ),
         )
-        await controller.load_model_catalog()
-        await controller.load_skill_catalog()
-        await controller.load_command_descriptors()
+        # NiceGUI's global keyboard skips focused form controls. Forward
+        # only shortcuts from those controls inside the shell, leaving text
+        # entry and detached dialogs to their own handlers.
+        controller.app.on(
+            "keydown",
+            lambda e: controller.handle_key(**e.args),
+            js_handler="""e => {
+                if (e.repeat || e.defaultPrevented || e.isComposing ||
+                    !e.target.matches('input, button, textarea, select')) return
+                if (e.ctrlKey || e.metaKey || e.altKey || e.key === 'Escape') {
+                    emit({key: e.key, ctrl: e.ctrlKey || e.metaKey,
+                          shift: e.shiftKey, alt: e.altKey})
+                }
+            }""",
+        )
         ui.keyboard(
+            repeating=False,
             on_key=lambda e: (
                 controller.handle_key(
                     e.key.name,
@@ -337,8 +350,11 @@ def register_pages(
                 )
                 if e.action.keydown
                 else None
-            )
+            ),
         )
+        await controller.load_model_catalog()
+        await controller.load_skill_catalog()
+        await controller.load_command_descriptors()
         with contextlib.suppress(ValueError):
             await controller.poll_live()
         controller.start_terminal_stream()
@@ -519,7 +535,7 @@ def register_pages(
         )
         if auth_response is not None:
             return auth_response
-        setup_mth_theme(await _resolve_theme_mode(contract, principal))
+        await _page_theme()
         host_market = host_marketplace_from_transport(contract, principal)
         model = PluginsPageModel(marketplace, accounts=mcp_accounts, host=host_market)
         with ui.column().classes("w-full h-screen overflow-hidden mth-canvas gap-0"):
@@ -542,7 +558,7 @@ def register_pages(
         )
         if auth_response is not None:
             return auth_response
-        setup_mth_theme(await _resolve_theme_mode(contract, principal))
+        await _page_theme()
         model = OwnerSharesModel(contract.transport)
         with ui.column().classes("w-full h-screen overflow-hidden mth-canvas gap-0"):
             header = _page_header("Liveshare Shares", "cast", root)
@@ -584,7 +600,7 @@ def register_pages(
         )
         if auth_response is not None:
             return auth_response
-        setup_mth_theme(await _resolve_theme_mode(contract, principal))
+        await _page_theme()
         with ui.column().classes("w-full h-screen overflow-hidden mth-canvas gap-0"):
             _page_header("Shared Session", "share", root)
             with ui.scroll_area().classes("w-full flex-grow"):
@@ -738,7 +754,7 @@ def register_pages(
         )
         if auth_response is not None:
             return auth_response
-        setup_mth_theme(await _resolve_theme_mode(contract, principal))
+        await _page_theme()
         registry = personalized_pages or PersonalizedPagesRegistry()
         entry = registry.get_page(slug)
         with ui.column().classes("w-full min-h-screen mth-canvas p-6 items-center"):

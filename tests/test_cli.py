@@ -171,6 +171,9 @@ def test_serve_desktop(monkeypatch: pytest.MonkeyPatch) -> None:
     assert seen["native"] is True
     assert seen["window_size"] == (640, 480)
     assert seen["frameless"] is True
+    from nicegui import app as nicegui_app
+
+    assert nicegui_app.native.window_args.get("easy_drag") is False
 
 
 def test_serve_passes_generous_reconnect_timeout() -> None:

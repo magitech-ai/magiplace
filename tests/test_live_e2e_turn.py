@@ -20,8 +20,10 @@ from nicegui.testing import User
 from nicegui_ai.mth.state import MthGoalState, MthModelOption
 
 from magiplace import cli
+from magiplace.automations import automations_host_from_transport
 from magiplace.contract import HostContract, InProcessTransport, Principal
 from magiplace.events import EventProjector, SessionEventFeed, project_event
+from magiplace.marketplace import host_marketplace_from_transport
 from magiplace.shell_controller import ShellController
 
 app.config.add_run_config(
@@ -80,6 +82,21 @@ async def wait_for(
         if last:
             return
     assert last, msg or f"condition not met within {deadline}s; last={last!r}"
+
+
+def test_launcher_services_reach_both_navigation_models(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Boot outside the event loop, just like the two entry points."""
+    monkeypatch.setenv("MAGIMOIRE_HOME", str(tmp_path))
+    contract = cli.default_contract()
+    principal = Principal("owner", "web")
+    tasks = automations_host_from_transport(contract, principal)
+    plugins = host_marketplace_from_transport(contract, principal)
+    assert tasks is not None
+    assert plugins is not None
+    assert asyncio.run(tasks.refresh()) == []
+    assert any(row["kind"] == "provider" for row in asyncio.run(plugins.refresh()))
 
 
 def test_default_contract_boots_persistent_storage_and_profile_services(
@@ -531,3 +548,34 @@ async def test_controller_edge_branches_for_plan_fork_flush_and_events(
             msg="close final session did not reset session_id",
         )
         assert ctrl.session_id == ""
+
+
+async def test_saved_title_appears_before_opening_a_session(
+    live_gui: User, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The drawer may use a cached title without replaying each chat on boot."""
+    monkeypatch.setenv("MAGIMOIRE_HOME", str(tmp_path))
+    contract = await asyncio.to_thread(cli.default_contract)
+    owner = Principal("owner", "web")
+    sessions = contract.transport.context.sessions
+    saved = sessions.create("saved-id")
+    saved.append(
+        "session/title",
+        {"title": "Release summary", "messageSeqs": [], "source": {"kind": "user"}},
+    )
+    await sessions.flush(saved)
+    sessions.close("saved-id")
+    # Use a second host to exercise the persisted projection instead of live state.
+    restarted = await asyncio.to_thread(cli.default_contract)
+    listing = await restarted.invoke(owner, "session.list")
+    assert listing["titles"] == {"saved-id": "Release summary"}
+    guest = await restarted.invoke(Principal("guest", "viewer"), "session.list")
+    assert "titles" not in guest
+    await live_gui.open("/live-e2e-probe")
+    with live_gui:
+        controller = ShellController(
+            restarted, owner, session_id="web-session", projector=EventProjector()
+        )
+    await live_gui.should_see("Release summary")
+    assert controller.state.get_session("saved-id").turns == []
+    assert controller.state.active_session_id == "web-session"

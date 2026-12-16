@@ -158,6 +158,9 @@ class DesktopApplication:
 
     def register(self, prefix: str = "") -> None:
         """Mount the shared page tree on the Desktop renderer."""
+        # Restrict drag to the title bar so that selecting chat text and
+        # manipulating the pane controls never moves the window.
+        nicegui_app.native.window_args["easy_drag"] = False
         register_pages(
             self.contract,
             principal=self.principal,
@@ -165,6 +168,7 @@ class DesktopApplication:
             mcp_accounts=McpContractAccounts(self.contract, self.principal),
             prefix=prefix,
             session_id="desktop-session",
+            frameless=self.window.frameless,
             live_feed=True,
             viewer_client=self.viewer_client,
             personalized_pages=personalized_pages_from_contract(self.contract),

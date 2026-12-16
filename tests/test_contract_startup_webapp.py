@@ -216,3 +216,33 @@ def test_listener_accepts_reports_open_and_closed_ports() -> None:
         port = listener.getsockname()[1]
         assert _listener_accepts("127.0.0.1", port) is True
     assert _listener_accepts("127.0.0.1", 0) is False
+
+
+async def test_session_listing_limits_optional_titles_to_the_dispatched_ids() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+
+    from animas import Context
+
+    dispatch = SimpleNamespace(
+        call=AsyncMock(return_value={"sessions": ["seen", "new"]})
+    )
+    context = Context()
+    owner = Principal("owner")
+    contract = HostContract(InProcessTransport(dispatch, context))
+    assert (await contract.invoke(owner, "session.list"))["titles"] == {}
+    backend = Mock()
+    cache = Mock()
+    context.provide("sessionPersistence", SimpleNamespace(backend=backend))
+    context.provide("sessionProjectionCache", SimpleNamespace(cache=cache))
+    backend.list.return_value = [
+        SimpleNamespace(header={"id": key}) for key in ("other", "seen", "new")
+    ]
+    cache.cached_snapshot.side_effect = [{"values": {"title": "Saved"}}, None]
+    assert (await contract.invoke(owner, "session.list"))["titles"] == {"seen": "Saved"}
+    assert cache.cached_snapshot.call_count == 2
+    backend.list.side_effect = OSError("directory disappeared")
+    assert await contract.invoke(owner, "session.list") == {
+        "sessions": ["seen", "new"],
+        "titles": {},
+    }
