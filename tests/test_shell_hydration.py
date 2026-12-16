@@ -328,7 +328,8 @@ async def test_history_replay(hydration_gui: User) -> None:
 
     assert _calls(transport, "session/history")[-1] == {
         "sessionId": "persisted-1",
-        "limit": 500,
+        "sinceSeq": 0,
+        "limit": 1000,
     }
 
 

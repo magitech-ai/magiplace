@@ -11,8 +11,8 @@ export default {
     },
   },
   template: `<div class="mp-transcript" tabindex="0" role="region" aria-label="Conversation"
-                  @scroll="sample" @click.capture="handleClick" @pointerdown="cancelRestore"
-                  @wheel.passive="cancelRestore" @touchstart.passive="cancelRestore" @keydown="cancelRestore">
+                  @scroll="sample" @click.capture="handleClick" @pointerdown="userScroll"
+                  @wheel.passive="userScroll" @touchstart.passive="userScroll" @keydown="userScroll">
                 <slot />
              </div>`,
   mounted() {
@@ -23,11 +23,17 @@ export default {
     this.rail = host?.querySelector('.mp-turns') ?? null;
     this.jump = host?.querySelector('.mp-latest') ?? null;
     this.jump?.addEventListener('click', this.followLatest);
+    // Host wheel chaining (composer/handle strips) forwards scrolls into
+    // this port programmatically; the dispatch marks them as reader intent.
+    port.addEventListener('mp-release-follow', () => { this.userScrolled = true; });
     this.positions = new Map();
     this.following = true;
+    this.userScrolled = false;
+    this.releaseLatch = false;
     this.replaying = false;
     this.turns = [];
     this.marks = [];
+    this.anchor = null;
     this.restoreTimer = null;
     this.resize = new ResizeObserver(() => this.layout());
     this.resize.observe(port);
@@ -51,16 +57,33 @@ export default {
         this.restoreTimer = null;
       }
     },
+    userScroll() {
+      // Genuine reader intent (wheel/touch/keys/pointer): the only signal
+      // allowed to release follow-tail. Programmatic scrolls from replay
+      // batches must never flip it (async clamping reads as distance).
+      this.userScrolled = true;
+      this.releaseLatch = false;
+      this.cancelRestore();
+    },
+    releaseFollow() {
+      // Programmatic jump (rail navigation): latch until the scroll lands
+      // away from the bottom, so the first still-at-bottom frames of the
+      // smooth scroll cannot cancel the release.
+      this.releaseLatch = true;
+    },
     handleClick(event) {
       // Opening a disclosure is a request to read from its header down.
       // Don't drag that header offscreen as Quasar animates the body open.
       if (event.target.closest('.q-expansion-item--collapsed > .q-expansion-item__container > .q-item')) {
-        this.cancelRestore();
+        this.userScroll();
         this.following = false;
       }
     },
     restorePosition() {
       this.cancelRestore();
+      this.anchor = null;
+      this.userScrolled = false;
+      this.releaseLatch = false;
       this.restoreTop = this.positions.get(this.session);
       this.following = this.restoreTop === undefined;
     },
@@ -83,6 +106,9 @@ export default {
     followLatest() {
       this.positions.delete(this.session);
       this.cancelRestore();
+      this.anchor = null;
+      this.userScrolled = false;
+      this.releaseLatch = false;
       this.following = true;
       this.layout();
     },
@@ -101,6 +127,15 @@ export default {
           this.scheduleRestoreSettle();
         }
         return;
+      }
+      // Content revealed or grown above the reader (older-history unhide,
+      // disclosure opens) must not shift what they are looking at.
+      if (!this.following && this.anchor?.el.isConnected) {
+        const portRect = port.getBoundingClientRect();
+        const rect = this.anchor.el.getBoundingClientRect();
+        // A just-hidden anchor reads as an all-zero rect; compensating from
+        // it would inject a bogus -portRect.top shift until the next sample.
+        if (rect.height > 0) port.scrollTop += rect.top - portRect.top - this.anchor.delta;
       }
       if (this.following) port.scrollTop = port.scrollHeight;
       this.sample();
@@ -126,9 +161,32 @@ export default {
       const port = this.$el;
       if (!port.clientHeight) return;
       if (this.restoreTop === undefined && !this.replaying) {
-        this.following = port.scrollHeight - port.scrollTop - port.clientHeight <= 24;
+        const atBottom = port.scrollHeight - port.scrollTop - port.clientHeight <= 24;
+        if (this.releaseLatch && !atBottom) {
+          this.following = false;
+          this.releaseLatch = false;
+          this.userScrolled = true;
+        } else if (atBottom) {
+          this.following = true;
+          this.userScrolled = false;
+        } else if (this.userScrolled || !this.following) {
+          this.following = false;
+        }
+        // Otherwise this is programmatic drift while following (replay
+        // batches, clamping): stay following and let layout() re-pin.
         if (this.following) this.positions.delete(this.session);
         else this.positions.set(this.session, port.scrollTop);
+      }
+      if (!this.following && this.restoreTop === undefined) {
+        const portRect = port.getBoundingClientRect();
+        const turn = this.turns.find(
+          t => t.getBoundingClientRect().bottom > portRect.top
+        );
+        this.anchor = turn
+          ? { el: turn, delta: turn.getBoundingClientRect().top - portRect.top }
+          : null;
+      } else if (this.following) {
+        this.anchor = null;
       }
       this.frame?.toggleAttribute('data-reading-history', !this.following);
       const top = port.getBoundingClientRect().top + 24;
