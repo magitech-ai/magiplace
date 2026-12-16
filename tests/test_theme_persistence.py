@@ -3,8 +3,8 @@
 Flipping the theme must reach ``settings/set`` (ui.preferences) and survive
 the modal's section re-render: emit schedules the persist with a sentinel in
 the current section slot, so emitting *before* rendering let the re-render
-cancel the persist task and the choice was lost on reload. The drawer theme
-menu must route through the same host apply path instead of applying
+cancel the persist task and the choice was lost on reload. The header theme
+toggle must route through the same host apply path instead of applying
 ephemerally inside MthApp.
 """
 
@@ -110,12 +110,12 @@ async def test_settings_modal_theme_flip_persists(settings_gui: User) -> None:
     assert controller.settings.theme_mode == "dark"
 
 
-async def test_drawer_theme_change_persists(settings_gui: User) -> None:
+async def test_header_theme_toggle_persists(settings_gui: User) -> None:
     await settings_gui.open("/theme-probe")
     transport = _SettingsTransport()
     with settings_gui:
         controller = _controller(transport)
-        controller.app.session_drawer._handle_theme_change("dark")
+        assert controller.app.toggle_theme() == "dark"
         await asyncio.sleep(0.3)
     sets = _calls(transport, "settings/set")
     assert any(
