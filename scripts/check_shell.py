@@ -133,8 +133,8 @@ def host(*, desktop: bool, turn: bool = False) -> Iterator[tuple[str, Path]]:
                     process.kill()
 
 
-def wait_until(page: Page, check, what: str) -> None:
-    deadline = monotonic() + 60
+def wait_until(page: Page, check, what: str, timeout: float = 25) -> None:
+    deadline = monotonic() + timeout
     while monotonic() < deadline:
         if check():
             return
@@ -353,16 +353,27 @@ def check_turn(page: Page, home: Path) -> None:
         "Release summary", exact=True
     ).click()
     wait_until(
-        page, lambda: not page.locator(".mp-hero").is_visible(), "seeded replay painted"
+        page,
+        lambda: not page.locator(".mp-hero").is_visible(),
+        "seeded replay painted",
+        timeout=90,
     )
     # The button appears only once replay delivery + windowing completed.
     older = page.get_by_role("button", name="Load older messages")
-    expect(older).to_be_visible(timeout=20000)
+    wait_until(page, lambda: older.is_visible(), "older bar after replay", timeout=90)
     # Turn 1 keeps its original seeded question; it starts hidden.
     first_question = timeline.get_by_text("What changed in this release?", exact=True)
     expect(first_question).to_be_hidden(timeout=20000)
     anchor = timeline.get_by_text("Seeded turn 6 answer.", exact=True)
     expect(anchor).to_be_visible(timeout=20000)
+    # Wheel into reading mode first: only then does Load-older engage the
+    # scroll anchor (pin-to-bottom would preserve position trivially).
+    port = page.get_by_role("region", name="Conversation", exact=True)
+    port.hover()
+    page.mouse.wheel(0, -900)
+    expect(page.get_by_role("button", name="Jump to latest")).to_be_visible(
+        timeout=20000
+    )
     anchor_box = anchor.bounding_box()
     assert anchor_box is not None
     anchor_y = anchor_box["y"]

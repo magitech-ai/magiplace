@@ -474,7 +474,8 @@ body .mp-shell .mp-timeline + .q-btn.mth-btn-neutral .q-icon { color: var(--mg-i
 }
 .mp-transcript {
   width: 100%; flex: 1 1 auto; height: auto; min-height: 0; overflow-y: auto;
-  overscroll-behavior: contain; scrollbar-width: thin; padding-inline: 16px;
+  overscroll-behavior: contain; overflow-anchor: none;
+  scrollbar-width: thin; padding-inline: 16px;
 }
 .mp-transcript > .nicegui-column { padding-block: 12px 24px; }
 .mp-older { flex: 0 0 auto; align-self: center; margin: 4px 0 2px; font-size: 13px; }

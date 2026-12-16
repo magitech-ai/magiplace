@@ -493,6 +493,43 @@ async def test_replay_window_hides_older_turns_until_loaded(
         assert not containers[first_id].visible
         ctrl.app.timeline.scroll_to_turn(first_id)
         assert containers[first_id].visible
+        # Jumping to the latest turn keeps follow-tail (no release latch).
+        ctrl.app.timeline.scroll_to_turn(session.turns[-1].turn_id)
+        assert containers[session.turns[-1].turn_id].visible
+
+
+async def test_replay_delivers_fetched_prefix_on_later_page_failure(
+    replay_gui: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page-2 failure delivers page 1 instead of discarding everything."""
+    import magiplace.shell_controller as shell_controller_module
+
+    monkeypatch.setattr(shell_controller_module, "_HISTORY_PAGE", 2)
+    transport = _FakeTransport()
+    rows = [
+        {"type": "session/title", "seq": i, "time": i, "payload": {"title": f"T{i}"}}
+        for i in range(1, 6)
+    ]
+    original_call = transport.call
+
+    async def flaky(method: str, params: object) -> Any:
+        p = dict(params) if isinstance(params, dict) else {}
+        if method.replace("_", "/") == "session/history":
+            since = int(p.get("sinceSeq", 0))
+            if since > 0:
+                raise RuntimeError("page 2 unavailable")
+            return {"events": [r for r in rows if r["seq"] >= since][:2]}
+        return await original_call(method, params)
+
+    transport.call = flaky  # type: ignore[method-assign]
+    contract = HostContract(transport)  # type: ignore[arg-type]
+    await replay_gui.open("/replay-probe")
+    with replay_gui:
+        ctrl = ShellController(
+            contract, Principal("owner"), session_id="s1", projector=EventProjector()
+        )
+        await ctrl._replay_history()
+        assert ctrl.ingested == 2
 
 
 async def test_turn_window_edge_branches(
@@ -525,6 +562,8 @@ async def test_turn_window_edge_branches(
         # A turn without a rendered container is skipped, not an error.
         ghost_session = SimpleNamespace(turns=[SimpleNamespace(turn_id="ghost")])
         ctrl._apply_turn_window(ghost_session)  # type: ignore[arg-type]
+        ctrl._apply_turn_window(None)
+        assert not ctrl.layout.older_button.visible
         ctrl.app.timeline._turn_containers.clear()
         ctrl._reveal_from(0)
         # Page cap ends the fetch walk even on full pages.
@@ -541,4 +580,29 @@ async def test_turn_window_edge_branches(
 
         transport.call = nondict  # type: ignore[method-assign]
         assert await ctrl._fetch_history_rows("s1") == ["x", "y"]
+        transport.call = original_call  # type: ignore[method-assign]
+
+        # First-page failure returns None (nothing delivered); a superseded
+        # selection stops the walk after the current page.
+        async def boom(method: str, params: object) -> Any:
+            del method, params
+            raise RuntimeError("host down")
+
+        transport.call = boom  # type: ignore[method-assign]
+        assert await ctrl._fetch_history_rows("s1") is None
+        transport.call = original_call  # type: ignore[method-assign]
+        ctrl.session_id = "elsewhere"
+        rows = await ctrl._fetch_history_rows("s1")
+        assert rows == _turn_rows(3)
+        ctrl.session_id = "s1"
+
+        # A malformed seq on a full page aborts replay silently (outer guard).
+        async def bad_seq(method: str, params: object) -> Any:
+            del method, params
+            return {"events": [{"seq": "abc"}, {"seq": "def"}]}
+
+        transport.call = bad_seq  # type: ignore[method-assign]
+        before = ctrl.ingested
+        await ctrl._replay_history()
+        assert ctrl.ingested == before
         transport.call = original_call  # type: ignore[method-assign]

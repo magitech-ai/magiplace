@@ -132,8 +132,10 @@ export default {
       // disclosure opens) must not shift what they are looking at.
       if (!this.following && this.anchor?.el.isConnected) {
         const portRect = port.getBoundingClientRect();
-        const delta = this.anchor.el.getBoundingClientRect().top - portRect.top;
-        port.scrollTop += delta - this.anchor.delta;
+        const rect = this.anchor.el.getBoundingClientRect();
+        // A just-hidden anchor reads as an all-zero rect; compensating from
+        // it would inject a bogus -portRect.top shift until the next sample.
+        if (rect.height > 0) port.scrollTop += rect.top - portRect.top - this.anchor.delta;
       }
       if (this.following) port.scrollTop = port.scrollHeight;
       this.sample();

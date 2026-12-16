@@ -427,8 +427,18 @@ class ShellController:
 
         def _jump_to_turn(turn_id: str) -> None:
             self._reveal_turn(turn_id)
+            # Latch before the jump queues its smooth scroll, so no scroll
+            # sample can slip between the two client messages. Jumping to
+            # the latest turn keeps follow-tail instead of latching.
+            session = self.state.get_session(self.session_id)
+            is_last = (
+                session is not None
+                and bool(session.turns)
+                and session.turns[-1].turn_id == turn_id
+            )
+            if not is_last:
+                self.layout.transcript.run_method("releaseFollow")
             _original_jump(turn_id)
-            self.layout.transcript.run_method("releaseFollow")
 
         self.app.timeline.scroll_to_turn = _jump_to_turn  # type: ignore[method-assign]
         self.layout.transcript.props["session"] = session_id
@@ -1214,6 +1224,8 @@ class ShellController:
                 events = await self._fetch_history_rows(session_id)
             except Exception:
                 return
+            if events is None:
+                return
             if self.session_id != session_id:
                 # Superseded by a newer selection (its replay is queued on
                 # the lock); delivering now would append to the wrong session.
@@ -1253,25 +1265,33 @@ class ShellController:
         # activation (not only on Stats-tab open) lets the meter render.
         await self._load_stats()
 
-    async def _fetch_history_rows(self, session_id: str) -> list[Any]:
-        """Fetch the full committed log in sinceSeq pages (host caps page size)."""
+    async def _fetch_history_rows(self, session_id: str) -> list[Any] | None:
+        """Fetch the full committed log in sinceSeq pages (host caps page size).
+
+        Returns None only when the first page fails; a later-page failure
+        returns the fetched prefix (live poll recovers the tail) instead of
+        discarding everything. Superseded selections stop the walk early.
+        """
         rows: list[Any] = []
         since = 0
-        for _ in range(_HISTORY_PAGE_CAP):
-            result = await self.contract.invoke(
-                self.principal,
-                "session.history",
-                {
-                    "sessionId": session_id,
-                    "sinceSeq": since,
-                    "limit": _HISTORY_PAGE,
-                },
-            )
+        for index in range(_HISTORY_PAGE_CAP):
+            try:
+                result = await self.contract.invoke(
+                    self.principal,
+                    "session.history",
+                    {
+                        "sessionId": session_id,
+                        "sinceSeq": since,
+                        "limit": _HISTORY_PAGE,
+                    },
+                )
+            except Exception:
+                return rows if index else None
             page = result.get("events", []) if isinstance(result, dict) else []
             if not isinstance(page, list) or not page:
                 break
             rows.extend(page)
-            if len(page) < _HISTORY_PAGE:
+            if len(page) < _HISTORY_PAGE or self.session_id != session_id:
                 break
             dict_rows = [row for row in page if isinstance(row, dict)]
             if not dict_rows:
@@ -1282,7 +1302,8 @@ class ShellController:
     def _apply_turn_window(self, session: MthSession | None) -> None:
         """Show only the latest window of turns; older turns load on demand."""
         turns = list(session.turns) if session is not None else []
-        self._window_session = self.session_id
+        if session is not None:
+            self._window_session = self.session_id
         self._window_start = max(0, len(turns) - _TURN_WINDOW)
         containers = self.app.timeline._turn_containers
         for index, turn in enumerate(turns):
@@ -1960,6 +1981,7 @@ class ShellController:
                     )
                 self.state.active_session_id = child_id
                 self.session_id = child_id
+                self._reset_turn_window()
                 self.layout.transcript.props["session"] = child_id
                 if self.event_feed is not None:
                     self.event_feed.switch_session(child_id)
@@ -2065,6 +2087,7 @@ class ShellController:
                 next_id = self.state.active_session_id or ""
                 self.session_id = next_id
                 self.activity.reset()
+                self._reset_turn_window()
                 self.layout.transcript.props["session"] = next_id
                 self._restore_active_draft()
                 if self.event_feed is not None and next_id:
