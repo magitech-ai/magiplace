@@ -26,7 +26,108 @@ def install_shell_styles(mode: str) -> None:
             document.body.dataset.dsDarkTheme = String(event.matches)
         })
         </script>
+        <script>
+        // Center width axis (DSH ConversationWidthControls parity): the reading
+        // column resolves from the center column's own width, a dragged
+        // preference persists locally, and wheel over the composer chains to
+        // the transcript once the draft itself cannot scroll further.
+        (function () {
+          if (window.__mpCenterInit) return
+          window.__mpCenterInit = true
+          const PREF_KEY = 'magiplace.conversation.contentWidth'
+          const MIN = 640
+          const EDGE_BUDGET = 176
+          const pref = () => {
+            try {
+              const v = Number(localStorage.getItem(PREF_KEY))
+              return Number.isFinite(v) && v > 0 ? v : null
+            } catch { return null }
+          }
+          const resolve = (col, p) => {
+            if (p !== null) return Math.min(Math.max(p, MIN), Math.max(MIN, col - EDGE_BUDGET))
+            return Math.max(680, Math.min(col * 0.64, 880))
+          }
+          const init = () => {
+            const shell = document.querySelector('.mp-shell')
+            const body = shell?.querySelector('[data-conversation]')
+            if (!shell || !body) return
+            const setWidth = px => shell.style.setProperty('--mp-reading-width', `${Math.round(px)}px`)
+            const sync = () => { if (body.clientWidth > 0) setWidth(resolve(body.clientWidth, pref())) }
+            sync()
+            if (window.ResizeObserver) new ResizeObserver(sync).observe(body)
+            let transcript = null
+            const findTranscript = () => transcript ??= document.querySelector('.mp-transcript')
+            document.querySelectorAll('.mp-width-handle').forEach(handle => {
+              let drag = null
+              let raf = null
+              let latestX = 0
+              const end = commit => {
+                if (!drag) return
+                if (raf !== null) cancelAnimationFrame(raf)
+                raf = null
+                if (commit && latestX !== drag.originX) {
+                  try { localStorage.setItem(PREF_KEY, String(Math.round(drag.width))) } catch {}
+                }
+                drag = null
+                handle.toggleAttribute('data-dragging', false)
+                sync()
+              }
+              handle.addEventListener('pointerdown', event => {
+                if (event.button !== 0) return
+                event.preventDefault()
+                handle.setPointerCapture(event.pointerId)
+                const width = resolve(body.clientWidth, pref())
+                drag = { id: event.pointerId, originX: event.clientX, startWidth: width, width }
+                latestX = event.clientX
+                handle.toggleAttribute('data-dragging', true)
+              })
+              handle.addEventListener('pointermove', event => {
+                if (!drag || event.pointerId !== drag.id) return
+                const rect = handle.getBoundingClientRect()
+                handle.style.setProperty('--mp-width-handle-pointer-y', `${event.clientY - rect.top}px`)
+                latestX = event.clientX
+                raf ??= requestAnimationFrame(() => {
+                  raf = null
+                  const dx = latestX - drag.originX
+                  drag.width = resolve(body.clientWidth, drag.startWidth + (handle.dataset.side === 'right' ? dx : -dx) * 2)
+                  setWidth(drag.width)
+                })
+              })
+              handle.addEventListener('pointerup', event => { if (drag?.id === event.pointerId) end(true) })
+              handle.addEventListener('pointercancel', () => end(false))
+              handle.addEventListener('lostpointercapture', () => end(false))
+              handle.addEventListener('wheel', event => {
+                if (event.ctrlKey || event.deltaY === 0) return
+                const port = findTranscript()
+                if (!port) return
+                let dy = event.deltaY
+                if (event.deltaMode === 1) dy *= 16
+                else if (event.deltaMode === 2) dy *= port.clientHeight
+                port.scrollBy({ top: dy })
+              }, { passive: true })
+            })
+            const composer = shell.querySelector('.mp-composer')
+            composer?.addEventListener('wheel', event => {
+              if (event.deltaY === 0) return
+              const area = composer.querySelector('textarea')
+              const port = findTranscript()
+              if (!area || !port) return
+              const up = area.scrollTop > 0
+              const down = area.scrollTop + area.clientHeight < area.scrollHeight - 1
+              if ((event.deltaY < 0 && up) || (event.deltaY > 0 && down)) return
+              event.preventDefault()
+              port.scrollBy({ top: event.deltaY })
+            }, { passive: false })
+          }
+          if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init)
+          else init()
+        })()
+        </script>
     """)
+
+
+class Transcript(ui.element, component="transcript.js"):
+    """Native scrollport for the timeline shared by Web and Desktop."""
 
 
 class ShellLayout:
@@ -49,9 +150,23 @@ class ShellLayout:
         app.workspace_chooser.props("flat")
         app.mode_chooser.props("flat")
         app.conversation_body.props("data-conversation")
+        with app.conversation_body:
+            for side in ("left", "right"):
+                ui.element("div").classes("mp-width-handle").props(
+                    f'data-side="{side}" aria-hidden="true"'
+                )
         app.inline_view_container.classes("mp-page")
         app.timeline.hero_stage.classes("mp-hero")
         app.timeline.scroll_area.classes("mp-timeline")
+        app.timeline.navigator.classes("mp-turns").props(
+            'role="navigation" aria-label="Conversation turns"'
+        )
+        app.timeline.to_bottom_btn.classes("mp-latest").props(
+            'aria-label="Jump to latest"'
+        )
+        with app.timeline.scroll_area:
+            self.transcript = Transcript()
+            app.timeline.content_column.move(self.transcript)
         app.composer.classes("mp-composer")
         app.composer.input.props('aria-label="Message"')
         app.composer.add_btn.props('aria-label="Add files and commands"')

@@ -396,3 +396,173 @@ async def test_host_titles_update_the_header_and_drawer_without_creating_turns(
         )
         controller.ingest_new_events()
         assert controller.state.sessions[0].title == "Renamed project"
+
+
+async def test_ordered_work_rows_and_independent_results(gui: User) -> None:
+    from types import SimpleNamespace
+
+    await gui.open("/visual-parity-probe")
+    with gui:
+        ctrl = _controller(_Transport())
+
+        def emit(kind: str, **payload: Any) -> None:
+            seq = len(ctrl.projector.events) + 1
+            ctrl.projector.feed(
+                SimpleNamespace(type=kind, payload=payload, seq=seq, time=100 + seq)
+            )
+            ctrl.ingest_new_events()
+
+        emit("turn/start", turn=1)
+        emit("user/message", content=[{"type": "text", "text": "Review"}])
+        emit(
+            "assistant/message",
+            message={
+                "content": [
+                    {
+                        "type": "reasoning",
+                        "text": "<signature>opaque</signature>\n**Check**\n\nFirst",
+                    },
+                    {"type": "text", "text": "Checking."},
+                    {"type": "tool-call"},
+                ]
+            },
+        )
+        emit("tool/call", callId="a", name="read", arguments='{"path":"notes.md"}')
+        emit("tool/call", callId="b", name="bash", arguments='{"command":"pwd"}')
+        turn = ctrl.state.get_active_turn()
+        assert turn and turn.tool_calls[0].args == {"path": "notes.md"}
+        assert turn.reasoning == ["**Check**\n\nFirst"]
+        assert turn.assistant_text == ""
+        group = ctrl.app.timeline._work_accordions[turn.turn_id]
+        assert group.value
+        emit(
+            "tool/result",
+            message={"toolCallId": "b", "isError": True, "content": "denied"},
+        )
+        emit("tool/result", message={"toolCallId": "a", "content": "notes"})
+        emit(
+            "assistant/message",
+            message={
+                "content": [
+                    {"type": "reasoning", "text": "Review"},
+                    {"type": "text", "text": "Done."},
+                ]
+            },
+        )
+        emit("turn/end", reason={"kind": "completed"})
+        assert turn.assistant_text == "Done."
+        assert not group.value and group.text.startswith("Worked for ")
+        rows = [r for r in group.descendants() if isinstance(r, ui.expansion)]
+        assert [r.text for r in rows] == ["Thinking", "read", "bash", "Thinking"]
+        assert "notes" in _label_texts(rows[1]) and "denied" in _label_texts(rows[2])
+        assert "Failed" in _label_texts(rows[2])
+        assert "Check" in _label_texts(rows[0])
+        assert not any(row.value for row in rows)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "label", "opened"),
+    [
+        ("aborted", "Stopped", True),
+        ("error", "Failed", True),
+        ("completed", "Worked", False),
+    ],
+)
+async def test_work_without_timestamps_and_unfinished_tools(
+    gui: User, outcome: str, label: str, opened: bool
+) -> None:
+    from types import SimpleNamespace
+
+    await gui.open("/visual-parity-probe")
+    with gui:
+        ctrl = _controller(_Transport())
+        for seq, (kind, payload) in enumerate(
+            [
+                ("turn/start", {"turn": 1}),
+                (
+                    "assistant/message",
+                    {
+                        "message": {
+                            "content": [
+                                {"type": "reasoning", "text": "<signature>opaque"}
+                            ]
+                        }
+                    },
+                ),
+                (
+                    "tool/call",
+                    {"callId": "unfinished", "name": "custom", "arguments": "broken {"},
+                ),
+                (
+                    "tool/result",
+                    {"message": {"toolCallId": "unmatched", "content": []}},
+                ),
+                ("turn/end", {"reason": {"kind": outcome}}),
+            ]
+        ):
+            ctrl.projector.feed(SimpleNamespace(type=kind, payload=payload, seq=seq))
+        ctrl.ingest_new_events()
+        turn = ctrl.state.get_active_turn()
+        assert turn and not turn.reasoning
+        group = ctrl.app.timeline._work_accordions[turn.turn_id]
+        assert group.text == label and group.value is opened
+        assert "Stopped" in _label_texts(group)
+        assert turn.tool_calls[0].args == {"input": "broken {"}
+
+
+async def test_cancelling_a_live_tool_is_not_a_failure(gui: User) -> None:
+    from types import SimpleNamespace
+
+    await gui.open("/visual-parity-probe")
+    with gui:
+        ctrl = _controller(_Transport())
+        for seq, (kind, payload) in enumerate(
+            [
+                ("turn/start", {"turn": 1}),
+                ("user/message", {"content": [{"type": "text", "text": "Check"}]}),
+                ("tool/call", {"name": "read", "callId": "r", "arguments": "{}"}),
+                (
+                    "tool/result",
+                    {
+                        "error": {"name": "AbortError", "code": "ABORTED"},
+                        "message": {
+                            "toolCallId": "r",
+                            "isError": True,
+                            "content": "cancelled",
+                        },
+                    },
+                ),
+            ]
+        ):
+            ctrl.projector.feed(SimpleNamespace(type=kind, payload=payload, seq=seq))
+        ctrl.ingest_new_events()
+        turn = ctrl.state.get_active_turn()
+        assert turn
+        group = ctrl.app.timeline._work_accordions[turn.turn_id]
+        assert "Stopped" in _label_texts(group)
+        assert "Failed" not in _label_texts(group)
+        assert ctrl.app.status_badge.text == "Active"
+        assert not ctrl.app.timeline._assistant_bubbles[turn.turn_id].visible
+        ctrl.projector.feed(
+            SimpleNamespace(
+                type="turn/end", payload={"reason": {"kind": "aborted"}}, seq=5
+            )
+        )
+        ctrl.ingest_new_events()
+        assert ctrl.app.status_badge.text == "Idle"
+
+
+async def test_center_width_handles_mount_in_the_conversation_body(
+    gui: User,
+) -> None:
+    """Both width handles ride the conversation body with stable side hooks."""
+    await gui.open("/visual-parity-probe")
+    with gui:
+        controller = _controller(_Transport())
+        handles = [
+            el
+            for el in controller.app.conversation_body.descendants()
+            if "mp-width-handle" in el.classes
+        ]
+        assert [h.props.get("data-side") for h in handles] == ["left", "right"]
+        assert all(h.props.get("aria-hidden") == "true" for h in handles)

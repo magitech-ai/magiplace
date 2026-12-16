@@ -343,3 +343,56 @@ async def test_switch_during_poll_discards_stale_rows(replay_gui: User) -> None:
         await ctrl.poll_live()
         assert [t.user_text for t in s2.turns] == ["s2hey"]
         assert s1.turns == []
+
+
+async def test_replay_preserves_work_duration_and_tool_identity(
+    replay_gui: User,
+) -> None:
+    transport = _FakeTransport()
+    transport.history_rows = [
+        {"seq": 1, "time": 100, "type": "turn/start", "payload": {"turn": 1}},
+        {**_history_rows()[0], "seq": 2, "time": 101},
+        {
+            "seq": 3,
+            "time": 102,
+            "type": "tool/call",
+            "payload": {
+                "name": "read",
+                "callId": "one",
+                "arguments": '{"path":"hello.py"}',
+            },
+        },
+        {
+            "seq": 4,
+            "time": 104,
+            "type": "tool/result",
+            "payload": {"message": {"toolCallId": "one", "content": []}},
+        },
+        {
+            "seq": 5,
+            "time": 109,
+            "type": "turn/end",
+            "payload": {"reason": {"kind": "completed"}},
+        },
+    ]
+    contract = HostContract(transport)  # type: ignore[arg-type]
+    await replay_gui.open("/replay-probe")
+    with replay_gui:
+        ctrl = ShellController(
+            contract, Principal("owner"), session_id="s1", projector=EventProjector()
+        )
+        for mode in ("standard", "verbose"):
+            ctrl.app.timeline.set_work_details_mode(mode)
+            await ctrl._replay_history()
+            turn = ctrl.state.get_active_turn()
+            assert turn and len(turn.tool_calls) == 1
+            group = ctrl.app.timeline._work_accordions[turn.turn_id]
+            assert group.text == "Worked for 9s"
+            assert group.value == (mode == "verbose")
+            assert [
+                e.text for e in group.descendants() if isinstance(e, ui.label)
+            ].count("No output") == 1
+            assert (
+                ctrl.projector.events[-3].raw["payload"]["arguments"]
+                == '{"path":"hello.py"}'
+            )
