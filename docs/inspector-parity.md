@@ -21,18 +21,15 @@ panel edge (no visible pill) except in fullscreen, where the panel
 covers the frame. Opening the rightbar on a narrow frame collapses the
 left sidebar.
 
-Magiplace today: docked width `min(45vw, 100vw − sidebar − 405px)`
-(min 340px) via host CSS — same 45% default instinct, different clamp
-and no drag handle; below 1000px the drawer becomes an absolute overlay
-with shadow. **Gaps for the host tranche:**
-
-- Draggable width 300px–70% persisted (mirror of the sidebar drag),
-  clamped so the center keeps ≥400px; published as a host variable the
-  docked width calc consumes.
-- Overlay slide-in animation at ≤1000px (mount keyframe on the drawer
-  root; the root is not rebuilt per tab, so this does not replay).
-- Quiet scrollbars in inspector lists until hover/focus (same pattern
-  as the session list).
+Magiplace: docked width starts at 45vw with a draggable handle
+(300px–70% of frame, persisted in `magiplace.tools.width`); host CSS
+clamps the result so the center keeps ≥400px
+(`--mp-tools-drawer-width`). Below 1000px the drawer is an absolute
+overlay (560px max) with shadow and a slide-in animation (the drawer
+root is not rebuilt per tab, so it does not replay). Inspector list
+scrollbars are quiet until drawer hover/focus-within. **Done.** The
+edge-anchored-overlap mode (panel hangs over the center with no track)
+is not ported: magiplace docks or overlays, never a floating panel.
 
 ## Tabs
 
@@ -47,21 +44,21 @@ Files, Changes, Terminal, Browser behind capability, Jobs, Forge,
 Timeline, Inspector) with `overflow-x-auto`; a single `active_tab`
 state; `is_fullscreen` flag exists on the component.
 
-- Per-session tab memory + persistence: **Gap (host-feasible)** — record
-  `{sessionId, tab}` on tab clicks (host JS reading the transcript
-  session prop) into localStorage; restore on session switch by clicking
-  the matching tab button. Verify against DSH semantics (unknown tab on
-  restore falls back to the session's saved view or Start).
-- Focus return on close: **Gap (verify then host JS)** — DSH returns
-  focus to the header toggle that opened the panel. Host JS can focus
-  `[aria-label="Toggle workspace tools"]` when the drawer hides.
+- Per-session tab memory: **Done** — the host wraps `set_tab` (tab
+  buttons and Start-guide cards alike), records `{sessionId → tab}` in
+  memory, and restores via the original setter after replay (select /
+  fork / close-fallback) and on new-session. Not persisted across page
+  reloads (DSH persists; in-memory parity only).
+- Focus return on close: **Done** — host MutationObserver on the drawer
+  returns focus to `[aria-label="Toggle workspace tools"]` when the
+  drawer hides while focus is inside it or on the body.
 - Overflow menu for the tab strip: **Deferred to nicegui-ai** (component
-  owns the strip); host CSS can hide the strip scrollbar meanwhile.
+  owns the strip); host CSS hides the strip scrollbar meanwhile.
 - Attention flash on background tab activity: **Deferred to nicegui-ai**
   (component owns tab badges/activity).
-- Fullscreen expand: **Verify** — the component carries `is_fullscreen`;
-  check whether an expand affordance exists and wire host CSS
-  (absolute inset-0) if the state exists but is unstyled.
+- Fullscreen expand: **Present** — the component's own toggle swaps to
+  `w-full absolute inset-0`; host rules key off `:not(.absolute)` and the
+  drag handle hides while fullscreen. Verified in e2e.
 
 ## Details panel
 
@@ -74,10 +71,12 @@ mutual exclusivity in the tranche).
 ## Tranche order (this branch)
 
 1. Host layer: draggable width + persistence + center-min clamp, overlay
-   slide-in, quiet scrollbars, per-session tab memory, focus return,
-   fullscreen styling if the state exists.
-2. E2E in `scripts/check_shell.py`: drag wider/narrower + persist,
-   narrow-viewport overlay, tab memory across session switches,
-   focus return after close.
+   slide-in, quiet scrollbars, per-session tab memory, focus return.
+   **Done.**
+2. E2E in `scripts/check_shell.py`: drag wider + persist across reload +
+   drag back, Files tab activation, quiet→hover scrollbar, fullscreen
+   expand/collapse, focus return to the header toggle on close. Tab
+   memory across switches is pinned by unit test (counterfactual-verified);
+   narrow-overlay animation is CSS-only (no e2e assertion).
 3. `nicegui-ai` follow-ups (separate PR): tab overflow menu, attention
    flash, dock/float tab behaviors.

@@ -631,3 +631,28 @@ async def test_sidebar_handle_and_phone_dialog_semantics(gui: User) -> None:
         shell.toggle_sidebar()
         assert drawer.props.get("role") == "navigation"
         assert drawer.props.get("aria-modal") is None
+
+
+async def test_inspector_handle_and_per_session_tab_memory(gui: User) -> None:
+    """Tools handle mounts once; inspector tab memory follows the session."""
+    await gui.open("/visual-parity-probe")
+    with gui:
+        controller = _controller(_Transport())
+        handles = [
+            el for el in controller.app.descendants() if "mp-tools-handle" in el.classes
+        ]
+        assert len(handles) == 1
+        drawer = controller.app.inspector_drawer
+        drawer.set_tab("files")
+        assert controller._inspector_tabs["s-1"] == "files"
+        # Guide-card jumps go through the same recording wrapper.
+        drawer.diff_view.on_open_tab("changes")  # type: ignore[misc]
+        assert controller._inspector_tabs["s-1"] == "changes"
+        controller.select_session("s-2")
+        await asyncio.sleep(0.6)
+        assert drawer.active_tab == "changes"
+        drawer.set_tab("jobs")
+        controller.select_session("s-1")
+        await asyncio.sleep(0.6)
+        assert drawer.active_tab == "changes"
+        assert controller._inspector_tabs == {"s-1": "changes", "s-2": "jobs"}

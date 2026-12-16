@@ -441,6 +441,16 @@ class ShellController:
             _original_jump(turn_id)
 
         self.app.timeline.scroll_to_turn = _jump_to_turn  # type: ignore[method-assign]
+        self._inspector_tabs: dict[str, str] = {}
+        _original_set_tab = self.app.inspector_drawer.set_tab
+
+        def _set_inspector_tab(tab: str) -> None:
+            self._inspector_tabs[self.session_id] = tab
+            _original_set_tab(tab)
+
+        self.app.inspector_drawer.set_tab = _set_inspector_tab  # type: ignore[method-assign]
+        self._original_inspector_set_tab = _original_set_tab
+        self.app.inspector_drawer.diff_view.on_open_tab = _set_inspector_tab
         self.layout.transcript.props["session"] = session_id
         self._sync_autocomplete_sources()
         _schedule(self._hydrate_startup)
@@ -1261,6 +1271,7 @@ class ShellController:
                 self.event_feed.seed_cursor(seqs)
             self.ingested = len(self.projector.events)
             self._apply_turn_window(session)
+            self._restore_inspector_tab()
         # session.stats is the single source for contextWindow; loading it on
         # activation (not only on Stats-tab open) lets the meter render.
         await self._load_stats()
@@ -1311,6 +1322,12 @@ class ShellController:
             if box is not None:
                 box.set_visibility(index >= self._window_start)
         self._sync_older_button()
+
+    def _restore_inspector_tab(self) -> None:
+        """Restore the active session's remembered inspector tab (DSH parity)."""
+        saved = self._inspector_tabs.get(self.session_id)
+        if saved:
+            self._original_inspector_set_tab(saved)
 
     def _reset_turn_window(self) -> None:
         """Forget the render window when the displayed session changes."""
@@ -1932,6 +1949,7 @@ class ShellController:
         self.layout.transcript.props["session"] = session_id
         self.activity.reset()
         self._reset_turn_window()
+        self._restore_inspector_tab()
         self._restore_active_draft()
         self.layout.dismiss_sessions()
         self._fresh_sessions.add(session_id)

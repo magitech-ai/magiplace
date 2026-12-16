@@ -243,9 +243,35 @@ body .mp-hero .q-btn.mth-btn-neutral {
 .mp-timeline { padding: 10px 16px; }
 .mp-timeline .max-w-3xl { max-width: var(--mp-reading-width); }
 .mp-timeline .text-sm { font-size: var(--mg-font-size-text); }
+.mp-shell { --mp-tools-drawer-width: min(var(--mp-tools-width, 45vw), 70vw, calc(100vw - var(--mp-effective-sidebar) - 400px)); }
 [data-drawer="tools"]:not(.absolute) {
-  width: min(45vw, calc(100vw - var(--mp-effective-sidebar) - 405px));
-  min-width: 340px;
+  width: var(--mp-tools-drawer-width);
+  min-width: min(340px, 60vw);
+  max-width: 70vw;
+}
+.mp-tools-handle {
+  position: absolute; top: 0; bottom: 0; z-index: 30;
+  right: calc(var(--mp-tools-drawer-width) - 5px); width: 10px;
+  cursor: col-resize; touch-action: none;
+}
+.mp-tools-handle:hover, .mp-tools-handle[data-dragging] {
+  background: color-mix(in srgb, var(--mg-accent-primary) 45%, transparent);
+}
+.mp-shell:not(:has([data-drawer="tools"]:not(.hidden))) .mp-tools-handle,
+.mp-shell:has([data-drawer="tools"].absolute) .mp-tools-handle { display: none; }
+[data-drawer="tools"] .overflow-x-auto { scrollbar-width: none; }
+[data-drawer="tools"] .overflow-x-auto::-webkit-scrollbar { display: none; }
+[data-drawer="tools"] .overflow-y-auto {
+  scrollbar-width: thin; scrollbar-color: transparent transparent !important;
+}
+[data-drawer="tools"]:hover .overflow-y-auto,
+[data-drawer="tools"]:focus-within .overflow-y-auto {
+  scrollbar-color: var(--mg-border-interactive) transparent !important;
+}
+[data-drawer="tools"] .overflow-y-auto::-webkit-scrollbar-thumb { background: transparent; }
+[data-drawer="tools"]:hover .overflow-y-auto::-webkit-scrollbar-thumb,
+[data-drawer="tools"]:focus-within .overflow-y-auto::-webkit-scrollbar-thumb {
+  background: var(--mg-border-interactive);
 }
 [data-drawer="tools"] .text-xs, [data-drawer="details"] .text-xs { font-size: 13px; }
 [data-drawer="tools"] .q-btn--rectangle { font-size: 12px !important; }
@@ -330,7 +356,13 @@ body .mp-hero .q-btn.mth-btn-neutral {
     min-width: 0;
     width: min(100%, 560px);
     box-shadow: -12px 0 40px #0002;
+    animation: mp-tools-in 180ms ease;
   }
+  .mp-tools-handle { display: none; }
+}
+@keyframes mp-tools-in { from { transform: translateX(24px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  [data-drawer="tools"]:not(.absolute) { animation: none; }
 }
 @media (max-width: 639px) {
   .mp-shell:not([data-layout="phone"]) [data-drawer="sessions"],

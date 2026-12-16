@@ -240,6 +240,82 @@ def install_shell_styles(mode: str) -> None:
                 feedback('Copy failed')
               }
             }, { capture: true })
+            // Tools drawer: draggable width (300px..70% of frame, persisted;
+            // CSS clamps further so the center keeps 400px) and focus return
+            // to the header toggle when the drawer closes from inside.
+            const tools = document.querySelector('[data-drawer="tools"]')
+            const TOOLS_PREF_KEY = 'magiplace.tools.width'
+            const clampTools = px => Math.min(
+              Math.max(Math.round(px), 300),
+              Math.round(shell.clientWidth * 0.7)
+            )
+            const applyToolsPref = () => {
+              try {
+                const v = Number(localStorage.getItem(TOOLS_PREF_KEY))
+                if (Number.isFinite(v) && v > 0) {
+                  shell.style.setProperty('--mp-tools-width', `${clampTools(v)}px`)
+                  return
+                }
+              } catch {}
+              shell.style.removeProperty('--mp-tools-width')
+            }
+            applyToolsPref()
+            const toolsHandle = shell.querySelector('.mp-tools-handle')
+            if (tools && toolsHandle) {
+              let drag = null
+              let raf = null
+              let latestX = 0
+              const applyLatest = () => {
+                raf = null
+                if (!drag) return
+                drag.width = clampTools(drag.startWidth - (latestX - drag.originX))
+                shell.style.setProperty('--mp-tools-width', `${drag.width}px`)
+              }
+              const end = commit => {
+                if (!drag) return
+                if (raf !== null) {
+                  cancelAnimationFrame(raf)
+                  applyLatest()
+                }
+                if (commit && latestX !== drag.originX) {
+                  try { localStorage.setItem(TOOLS_PREF_KEY, String(drag.width)) } catch {}
+                }
+                drag = null
+                toolsHandle.toggleAttribute('data-dragging', false)
+                if (!commit) applyToolsPref()
+              }
+              toolsHandle.addEventListener('pointerdown', event => {
+                if (event.button !== 0) return
+                event.preventDefault()
+                toolsHandle.setPointerCapture(event.pointerId)
+                const width = parseFloat(getComputedStyle(tools).width) || 420
+                drag = { id: event.pointerId, originX: event.clientX, startWidth: width, width }
+                latestX = event.clientX
+                toolsHandle.toggleAttribute('data-dragging', true)
+              })
+              toolsHandle.addEventListener('pointermove', event => {
+                if (!drag || event.pointerId !== drag.id) return
+                latestX = event.clientX
+                raf ??= requestAnimationFrame(applyLatest)
+              })
+              toolsHandle.addEventListener('pointerup', event => { if (drag?.id === event.pointerId) end(true) })
+              toolsHandle.addEventListener('pointercancel', () => end(false))
+              toolsHandle.addEventListener('lostpointercapture', () => end(false))
+            }
+            if (tools) {
+              let toolsVisible = !tools.classList.contains('hidden')
+              new MutationObserver(() => {
+                const visible = !tools.classList.contains('hidden')
+                if (toolsVisible && !visible) {
+                  const active = document.activeElement
+                  if (active === document.body || tools.contains(active)) {
+                    document.querySelector('[aria-label="Toggle workspace tools"]')
+                      ?.focus({ preventScroll: true })
+                  }
+                }
+                toolsVisible = visible
+              }).observe(tools, { attributes: true, attributeFilter: ['class'] })
+            }
           }
           if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init)
           else init()
@@ -322,6 +398,7 @@ class ShellLayout:
             )
             ui.element("div").classes("mp-scrim").on("click", self.dismiss_sessions)
             ui.element("div").classes("mp-sidebar-handle").props('aria-hidden="true"')
+            ui.element("div").classes("mp-tools-handle").props('aria-hidden="true"')
             ui.element("q-resize-observer").props("debounce=50").on(
                 "resize", self._resize
             )

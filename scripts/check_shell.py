@@ -283,6 +283,18 @@ def drag_width_handle(page: Page, side: str, dx: float) -> None:
     page.mouse.up()
 
 
+def drag_tools_handle(page: Page, dx: float) -> None:
+    box = page.locator(".mp-tools-handle").bounding_box()
+    assert box is not None
+    x = box["x"] + box["width"] / 2
+    y = box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    expect(page.locator(".mp-tools-handle")).to_have_attribute("data-dragging", "")
+    page.mouse.move(x + dx, y, steps=5)
+    page.mouse.up()
+
+
 def check_conversation(page: Page) -> None:
     drawer = page.locator('[data-drawer="sessions"]')
     drawer.get_by_text("Release summary", exact=True).click()
@@ -311,10 +323,78 @@ def check_conversation(page: Page) -> None:
     drag_width_handle(page, "left", 20)
     expect(composer_box).to_have_css("width", "712px")
     page.get_by_label("Toggle workspace tools").click()
-    expect(page.locator('[data-drawer="tools"]')).to_be_visible()
+    tools = page.locator('[data-drawer="tools"]')
+    expect(tools).to_be_visible()
     expect(page.locator(".mp-send")).to_be_in_viewport()
+    # Tools width: 45vw default (576px at 1280), drag to the 400px center
+    # floor (600px), persist across reload, drag back.
+    expect(tools).to_have_css("width", "576px")
+    drag_tools_handle(page, -24)
+    expect(tools).to_have_css("width", "600px")
+    page.reload()
+    drawer.get_by_text("Release summary", exact=True).click()
     page.get_by_label("Toggle workspace tools").click()
-    expect(page.locator('[data-drawer="tools"]')).to_be_hidden()
+    tools = page.locator('[data-drawer="tools"]')
+    expect(tools).to_have_css("width", "600px")
+    drag_tools_handle(page, 24)
+    expect(tools).to_have_css("width", "576px")
+    # Files tab activates; inspector scrollbars stay quiet until hover.
+    files_btn = tools.get_by_role("button", name="Files", exact=True)
+    files_btn.click()
+    wait_until(
+        page,
+        lambda: "mth-tab-active" in (files_btn.evaluate("el => el.className") or ""),
+        "files tab active",
+    )
+
+    def tools_scrollbar() -> str:
+        return page.evaluate(
+            """() => {
+              const root = document.querySelector('[data-drawer="tools"]');
+              const el = [...root.querySelectorAll('.overflow-y-auto')]
+                .find(e => e.offsetParent !== null);
+              return el ? getComputedStyle(el).scrollbarColor : '';
+            }"""
+        )
+
+    # Focus still inside the drawer keeps its scrollbar lit (:focus-within);
+    # move focus back to the transcript, then away, for the quiet state.
+    page.mouse.click(400, 400)
+    page.mouse.move(400, 400)
+    wait_until(
+        page,
+        lambda: tools_scrollbar().startswith("rgba(0, 0, 0, 0)"),
+        "quiet tools scrollbar",
+    )
+    tools.hover()
+    wait_until(
+        page,
+        lambda: not tools_scrollbar().startswith("rgba(0, 0, 0, 0)"),
+        "tools scrollbar on hover",
+    )
+    # Fullscreen expand covers the shell; collapsing restores docked width.
+    # Header icon buttons carry no text (SVG icons): expand is the 10th
+    # button, close the 11th, after the nine labeled tab buttons.
+    tools.locator("button").nth(9).click()
+    wait_until(
+        page,
+        lambda: (tools.bounding_box() or {"width": 0})["width"] > 1200,
+        "tools fullscreen",
+    )
+    tools.locator("button").nth(9).click()
+    expect(tools).to_have_css("width", "576px")
+    # Closing from inside returns focus to the header toggle.
+    files_btn.click()
+    tools.locator("button").nth(10).click()
+    expect(tools).to_be_hidden()
+    wait_until(
+        page,
+        lambda: (
+            page.evaluate("document.activeElement?.getAttribute('aria-label')")
+            == "Toggle workspace tools"
+        ),
+        "focus returned to tools toggle",
+    )
 
 
 def check_automations(page: Page) -> None:
