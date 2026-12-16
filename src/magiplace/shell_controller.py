@@ -69,6 +69,12 @@ from magiplace.shell_layout import ShellLayout
 from magiplace.shortcuts_modal import ShortcutsModal, ShortcutsRegistry
 from magiplace.turn_activity import TurnActivity
 
+# History paging: the host caps one history call at 1000 events; replay walks
+# sinceSeq pages (bounded here) and renders a window of the latest turns.
+_HISTORY_PAGE = 1000
+_HISTORY_PAGE_CAP = 50
+_TURN_WINDOW = 15
+
 # Suffixes the Inspector can render from a bounded host binary read.
 PREVIEWABLE_SUFFIXES = frozenset(
     {
@@ -414,6 +420,27 @@ class ShellController:
         self.app.session_drawer._build_ui()
         self.layout = ShellLayout(self.app)
         self.activity = TurnActivity(self.app)
+        self._window_start = 0
+        self._window_session = ""
+        self.layout.older_button.on_click(self.load_older_turns)
+        _original_jump = self.app.timeline.scroll_to_turn
+
+        def _jump_to_turn(turn_id: str) -> None:
+            self._reveal_turn(turn_id)
+            # Latch before the jump queues its smooth scroll, so no scroll
+            # sample can slip between the two client messages. Jumping to
+            # the latest turn keeps follow-tail instead of latching.
+            session = self.state.get_session(self.session_id)
+            is_last = (
+                session is not None
+                and bool(session.turns)
+                and session.turns[-1].turn_id == turn_id
+            )
+            if not is_last:
+                self.layout.transcript.run_method("releaseFollow")
+            _original_jump(turn_id)
+
+        self.app.timeline.scroll_to_turn = _jump_to_turn  # type: ignore[method-assign]
         self.layout.transcript.props["session"] = session_id
         self._sync_autocomplete_sources()
         _schedule(self._hydrate_startup)
@@ -1180,6 +1207,7 @@ class ShellController:
         """Switch active session id, rebind the live feed, and replay history."""
         self.layout.dismiss_sessions()
         self.activity.reset()
+        self._reset_turn_window()
         self.session_id = session_id
         self.layout.transcript.props["session"] = session_id
         self.state.active_session_id = session_id
@@ -1193,18 +1221,15 @@ class ShellController:
         session_id = self.session_id
         async with self._replay_lock:
             try:
-                result = await self.contract.invoke(
-                    self.principal,
-                    "session.history",
-                    {"sessionId": session_id, "limit": 500},
-                )
+                events = await self._fetch_history_rows(session_id)
             except Exception:
+                return
+            if events is None:
                 return
             if self.session_id != session_id:
                 # Superseded by a newer selection (its replay is queued on
                 # the lock); delivering now would append to the wrong session.
                 return
-            events = result.get("events", []) if isinstance(result, dict) else []
             # Replay is not idempotent by itself: the app select handler already
             # re-rendered this session's state turns, and delivery below appends
             # via add_turn/render_turn. Reset state + timeline first so switching
@@ -1235,9 +1260,101 @@ class ShellController:
                 # Keep the next live poll from re-delivering replayed seqs.
                 self.event_feed.seed_cursor(seqs)
             self.ingested = len(self.projector.events)
+            self._apply_turn_window(session)
         # session.stats is the single source for contextWindow; loading it on
         # activation (not only on Stats-tab open) lets the meter render.
         await self._load_stats()
+
+    async def _fetch_history_rows(self, session_id: str) -> list[Any] | None:
+        """Fetch the full committed log in sinceSeq pages (host caps page size).
+
+        Returns None only when the first page fails; a later-page failure
+        returns the fetched prefix (live poll recovers the tail) instead of
+        discarding everything. Superseded selections stop the walk early.
+        """
+        rows: list[Any] = []
+        since = 0
+        for index in range(_HISTORY_PAGE_CAP):
+            try:
+                result = await self.contract.invoke(
+                    self.principal,
+                    "session.history",
+                    {
+                        "sessionId": session_id,
+                        "sinceSeq": since,
+                        "limit": _HISTORY_PAGE,
+                    },
+                )
+            except Exception:
+                return rows if index else None
+            page = result.get("events", []) if isinstance(result, dict) else []
+            if not isinstance(page, list) or not page:
+                break
+            rows.extend(page)
+            if len(page) < _HISTORY_PAGE or self.session_id != session_id:
+                break
+            dict_rows = [row for row in page if isinstance(row, dict)]
+            if not dict_rows:
+                break
+            since = int(dict_rows[-1].get("seq", since)) + 1
+        return rows
+
+    def _apply_turn_window(self, session: MthSession | None) -> None:
+        """Show only the latest window of turns; older turns load on demand."""
+        turns = list(session.turns) if session is not None else []
+        if session is not None:
+            self._window_session = self.session_id
+        self._window_start = max(0, len(turns) - _TURN_WINDOW)
+        containers = self.app.timeline._turn_containers
+        for index, turn in enumerate(turns):
+            box = containers.get(turn.turn_id)
+            if box is not None:
+                box.set_visibility(index >= self._window_start)
+        self._sync_older_button()
+
+    def _reset_turn_window(self) -> None:
+        """Forget the render window when the displayed session changes."""
+        self._window_start = 0
+        self._window_session = ""
+        self.layout.older_button.set_visibility(False)
+
+    def _sync_older_button(self) -> None:
+        """Show the Load-older bar only while older turns remain hidden."""
+        self.layout.older_button.set_visibility(self._window_start > 0)
+
+    def load_older_turns(self) -> None:
+        """Reveal the previous chunk of turns above the current window."""
+        if self._window_session != self.session_id or self._window_start <= 0:
+            return
+        self._window_start = max(0, self._window_start - _TURN_WINDOW)
+        self._reveal_from(self._window_start)
+        self._sync_older_button()
+
+    def _reveal_turn(self, turn_id: str) -> None:
+        """Unhide chunks down to *turn_id* so a navigator jump can land."""
+        session = self.state.get_session(self.session_id)
+        if session is None:
+            return
+        for index, turn in enumerate(session.turns):
+            if turn.turn_id != turn_id:
+                continue
+            if index < self._window_start:
+                self._window_start = (index // _TURN_WINDOW) * _TURN_WINDOW
+                self._reveal_from(self._window_start)
+                self._sync_older_button()
+            return
+
+    def _reveal_from(self, start: int) -> None:
+        session = self.state.get_session(self.session_id)
+        if session is None:
+            return
+        containers = self.app.timeline._turn_containers
+        for index, turn in enumerate(session.turns):
+            if index < start:
+                continue
+            box = containers.get(turn.turn_id)
+            if box is not None:
+                box.set_visibility(True)
 
     def abort_turn(self) -> None:
         """Cancel the active turn through the host session controller."""
@@ -1814,6 +1931,7 @@ class ShellController:
         self.session_id = session_id
         self.layout.transcript.props["session"] = session_id
         self.activity.reset()
+        self._reset_turn_window()
         self._restore_active_draft()
         self.layout.dismiss_sessions()
         self._fresh_sessions.add(session_id)
@@ -1863,6 +1981,7 @@ class ShellController:
                     )
                 self.state.active_session_id = child_id
                 self.session_id = child_id
+                self._reset_turn_window()
                 self.layout.transcript.props["session"] = child_id
                 if self.event_feed is not None:
                     self.event_feed.switch_session(child_id)
@@ -1968,6 +2087,7 @@ class ShellController:
                 next_id = self.state.active_session_id or ""
                 self.session_id = next_id
                 self.activity.reset()
+                self._reset_turn_window()
                 self.layout.transcript.props["session"] = next_id
                 self._restore_active_draft()
                 if self.event_feed is not None and next_id:

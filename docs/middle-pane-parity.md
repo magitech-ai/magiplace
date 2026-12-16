@@ -55,11 +55,20 @@ offline model turn). **Deferred** = named follow-up with its owner repo.
 - Turn rail: marks with the active turn current, keyboard-focusable jump
   buttons, rail hidden in narrow containers: **Done** (DSH preview card and
   virtualized rail are not ported; marks are ticks with tooltips).
-- Older-history paging ("Load earlier" with more/loading/processing/error
-  states): **Deferred** — `magimoire` `session/history` only slices
-  `sinceSeq` + `limit` from the start of the log, so there is no tail window
-  to page from. Needs a `beforeSeq`/tail parameter in magimoire, then a
-  prepend window in the timeline. Current replay loads up to 500 events.
+- Older-history paging ("Load older messages" bar above the transcript):
+  **Done** — replay walks `sinceSeq` pages (1000/page, bounded) so long
+  sessions no longer truncate at the oldest 500 events, delivers through
+  the normal ordered path, then hides all but the latest 15 turns;
+  Load-older reveals the previous chunk with scroll anchoring in
+  `transcript.js` (first-visible-turn delta compensation), and navigator
+  jumps reveal hidden chunks first. DSH's button state machine
+  (loading/processing/error/start) collapses to present/absent here
+  because the full log is already resident. A host `beforeSeq` tail
+  window in magimoire would avoid the fetch-all cost — noted as a future
+  optimization, not required for parity of behavior. Render cost note:
+  all turns are still rendered (hidden ones included), so very long
+  sessions paint slower than DSH's virtualized list; true windowing of
+  render (not just visibility) is deferred.
 - Loading/error history hints and the file-open refusal dialog: **Deferred**
   (minor; delivery failures surface as notifications today).
 

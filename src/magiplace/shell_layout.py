@@ -113,7 +113,9 @@ def install_shell_styles(mode: str) -> None:
               handle.addEventListener('wheel', event => {
                 if (event.ctrlKey || event.deltaY === 0) return
                 const port = findTranscript()
-                if (port) port.scrollBy({ top: wheelDelta(event, port) })
+                if (!port) return
+                port.scrollBy({ top: wheelDelta(event, port) })
+                port.dispatchEvent(new CustomEvent('mp-release-follow'))
               }, { passive: true })
             })
             const composer = shell.querySelector('.mp-composer')
@@ -127,6 +129,7 @@ def install_shell_styles(mode: str) -> None:
               if ((event.deltaY < 0 && up) || (event.deltaY > 0 && down)) return
               event.preventDefault()
               port.scrollBy({ top: wheelDelta(event, port) })
+              port.dispatchEvent(new CustomEvent('mp-release-follow'))
             }, { passive: false })
           }
           if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init)
@@ -284,6 +287,15 @@ class ShellLayout:
             'aria-label="Jump to latest"'
         )
         with app.timeline.scroll_area:
+            # Fixed Load-older bar above the transcript (the controller owns
+            # its visibility). It must not live inside the transcript slot:
+            # moving elements into that Vue slot loses the timeline DOM.
+            self.older_button = (
+                ui.button("Load older messages")
+                .props('flat dense no-caps aria-label="Load older messages"')
+                .classes("mp-older mth-ink-secondary")
+            )
+            self.older_button.set_visibility(False)
             self.transcript = Transcript()
             app.timeline.content_column.move(self.transcript)
         app.composer.classes("mp-composer")
