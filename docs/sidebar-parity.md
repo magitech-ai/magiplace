@@ -16,23 +16,23 @@ the phone overlay. Status: **Present** / **Gap** / **Deferred** (owner repo).
 - Collapse/expand: DSH freezes the wide content at its expanded width,
   fades it over 150ms while the grid track slides, then swaps in the rail
   icons entering from the same offset; only the foot settings control fades.
-  Magiplace swaps expanded/rail instantly via the width variable.
-  **Gap** — CSS transition on the drawer width plus a fade is host-feasible;
-  verify against the grid-clipping illusion (content must not reflow
-  mid-slide, so the inner column keeps its wide width during the fade).
+  Magiplace: 180ms width transition on the drawer plus a fade-in on the
+  swapped inner column. **Done (approximation)** — the builder swap is
+  instant in the component, so there is no frozen-content crossfade; the
+  staged swap is a `nicegui-ai` follow-up if the approximation reads poorly.
 - Widths: drag-resize 264–420 persisted, 280 default, 56 rail, 0-width
-  presentations on some desktop chromes. Magiplace is fixed 280/56.
-  **Gap** — host drag handle on the drawer edge publishing
-  `--mp-sidebar-width` (same pattern as the center width axis), persisted
-  locally; rail/phone modes keep winning over the preference.
+  presentations on some desktop chromes. Magiplace: edge drag handle
+  publishing `--mp-sidebar-width`, persisted in
+  `magiplace.sidebar.width`; the rail width rides a separate
+  `--mp-effective-sidebar` variable so modes keep winning. **Done.**
 - Scrollbars quiet unless the pointer is inside the column box
-  (`.quietBars` rebinds the scrollbar indirection away). Magiplace list
-  scrollbar is always drawn. **Gap** — host CSS: transparent scrollbar
-  until drawer hover/focus-within.
+  (`.quietBars` rebinds the scrollbar indirection away). Magiplace:
+  transparent thumb until drawer hover/focus-within (Firefox
+  `scrollbar-color` + WebKit rules). **Done.**
 - Scroll handoff: wheel over the sidebar's non-list chrome (brand/tool
-  rows) continues into the session list scroller. **Gap (verify)** — depends
-  on the drawer's internal scroll structure; host wheel chaining like the
-  composer's may be needed.
+  rows) continues into the session list scroller. **Done** — host wheel
+  listener forwards deltas to the list when the target is inside the
+  drawer but outside the list.
 - Wide-choice memory across breakpoints (wide collapsed state preserved
   when returning from rail/phone) already holds in `ShellLayout`. **Present.**
 
@@ -40,18 +40,20 @@ the phone overlay. Status: **Present** / **Gap** / **Deferred** (owner repo).
 
 - Brand row: mark + name; expanded brand is the New Session shortcut
   (non-macOS web/desktop), version badge click copies the build version
-  with a toast. Magiplace shows mark + name + version badge and a separate
-  New Session button. **Gap (partial)** — copy-version on badge click is
-  host-feasible via JS clipboard; brand-as-new-session conflicts with the
-  explicit button, keep both (dsh has both: brand button and New Session row).
-- New Session row with shortcut-keys hint at the right edge. **Gap (minor)**
-  — hint text is host-feasible if the drawer exposes the binding.
+  with a toast. Magiplace: version badge click copies the version and
+  flashes "Copied" (capture-phase handler, navigation suppressed).
+  **Done (copy) / divergence retained** — the explicit New Session button
+  stays the primary affordance; brand-click-to-create is not ported.
+- New Session row with shortcut-keys hint at the right edge. **Done** —
+  the component already rendered the hint; the host stylesheet was hiding
+  it and centering the label, now space-between with the hint visible.
 - Panel list: fixed panel always visible, pinned panels, overflow into a
   More menu with pin/unpin toggles; rail shows icon-only rows with tooltips
-  and `aria-current="page"` on the active panel. Magiplace: primary section
-  (Plugins, Automation tasks) plus a More expander (Workflow, Liveshare,
-  Account). **Deferred to nicegui-ai** (pin model + More menu semantics);
-  host CSS can align row metrics/active state meanwhile.
+  and `aria-current="page"` on the active panel. Magiplace component:
+  `FIXED_PANEL_ID = "plugins"`, per-row unpin buttons, unpinned panels
+  collect in the More expander with pin-back actions. **Present** in
+  `nicegui-ai` (verified in source); menu-vs-expander presentation differs
+  from DSH's More menu — presentation pass deferred to `nicegui-ai`.
 - Workspaces/session browsing (the `sidebar.workspaces` region): search
   with rail search expand, grouping by workspace, order/filter menus,
   pinned/rename/fork/archive/delete row actions, relative timestamps.
@@ -64,19 +66,20 @@ the phone overlay. Status: **Present** / **Gap** / **Deferred** (owner repo).
 
 - `role="dialog"`, `aria-modal`, modal focus layer, focus returns to the
   opener on close; scrim dims with blur behind. Magiplace: scrim click,
-  Escape, and focus return already work (`ShellLayout`); the drawer keeps
-  `role="navigation"` and no modal semantics. **Gap (minor)** — host can
-  flip role/aria-modal with the phone layout attribute.
+  Escape, and focus return already worked; `ShellLayout` now flips
+  role/aria-modal with phone mode and open state. **Done** (no focus trap
+  beyond the existing return-focus behavior).
 
 ## Tranche order (this branch)
 
 1. Host layer: collapse transition, width drag handle + persistence,
-   quiet scrollbars, wheel handoff if needed, copy-version click,
-   phone dialog semantics.
-2. E2E in `scripts/check_shell.py`: drag sidebar wider/narrower and persist,
-   collapse animation settling in the rail, quiet-scrollbar hover.
-3. `nicegui-ai` follow-ups (separate PR): panel pin/More-menu model,
-   brand-as-new-session, workspace-browser row density pass.
+   quiet scrollbars, wheel handoff, copy-version click, phone dialog
+   semantics. **Done** — e2e in `scripts/check_shell.py` (drag + persist +
+   drag back, quiet-scrollbar hover both ways, chip copy, phone
+   dialog/navigation roles, wheel handoff into an overflowing list).
+2. `nicegui-ai` follow-ups (separate PR): panel More-menu presentation,
+   brand-as-new-session, staged collapse swap, workspace-browser row
+   density pass.
 
 Deferred middle-pane items (from `docs/middle-pane-parity.md`) stay queued
 after this section: older-history paging (magimoire tail window first),

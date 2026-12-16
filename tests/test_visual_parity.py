@@ -603,3 +603,31 @@ async def test_center_width_handles_mount_in_the_conversation_body(
         ]
         assert [h.props.get("data-side") for h in handles] == ["left", "right"]
         assert all(h.props.get("aria-hidden") == "true" for h in handles)
+
+
+async def test_sidebar_handle_and_phone_dialog_semantics(gui: User) -> None:
+    """The sidebar drag handle mounts once; phone mode turns the drawer modal."""
+    from types import SimpleNamespace
+
+    await gui.open("/visual-parity-probe")
+    with gui:
+        controller = _controller(_Transport())
+        shell = controller.app
+        handles = [
+            el for el in shell.descendants() if "mp-sidebar-handle" in el.classes
+        ]
+        assert len(handles) == 1
+        assert handles[0].props.get("aria-hidden") == "true"
+        drawer = shell.session_drawer
+        assert drawer.props.get("role") == "navigation"
+
+        observer = next(el for el in shell if el.tag == "q-resize-observer")
+        handler = next(iter(observer._event_listeners.values())).handler
+        handler(SimpleNamespace(args={"width": 390}))
+        assert drawer.collapsed
+        shell.toggle_sidebar()
+        assert drawer.props.get("role") == "dialog"
+        assert drawer.props.get("aria-modal") == "true"
+        shell.toggle_sidebar()
+        assert drawer.props.get("role") == "navigation"
+        assert drawer.props.get("aria-modal") == "false"
