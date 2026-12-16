@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from nicegui import app as nicegui_app
@@ -131,22 +132,46 @@ class ShellLayout:
         return False
 
 
+_window_maximized = False
+_window_events_installed = False
+_window_updaters: dict[str, Callable[[bool], None]] = {}
+
+
+def _apply_window_state(maximized: bool) -> None:
+    global _window_maximized
+    _window_maximized = maximized
+    for update in tuple(_window_updaters.values()):
+        update(maximized)
+
+
+def _install_window_state_events() -> None:
+    """Subscribe once to native OS window state changes."""
+    global _window_events_installed
+    if _window_events_installed:
+        return
+    _window_events_installed = True
+    nicegui_app.native.on("maximized", lambda: _apply_window_state(True))
+    nicegui_app.native.on("restored", lambda: _apply_window_state(False))
+
+
 def render_window_controls() -> None:
     """Give a frameless pywebview window a drag target and native actions."""
     window = nicegui_app.native.main_window
     if window is None:
         return
-    maximized = False
+    _install_window_state_events()
 
-    def resize_window() -> None:
-        nonlocal maximized
-        if maximized:
-            window.restore()
-        else:
-            window.maximize()
-        maximized = not maximized
+    def apply_state(maximized: bool) -> None:
         resize.set_text("❐" if maximized else "□")
         resize.props('aria-label="Restore"' if maximized else 'aria-label="Maximize"')
+
+    def resize_window() -> None:
+        target = not _window_maximized
+        if target:
+            window.maximize()
+        else:
+            window.restore()
+        _apply_window_state(target)
 
     with ui.row().classes("mp-titlebar"):
         ui.label("Magimoire").classes("pywebview-drag-region").on(
@@ -161,3 +186,8 @@ def render_window_controls() -> None:
         ui.button("×", on_click=window.destroy).props(
             'flat dense aria-label="Close window"'
         )
+    client = ui.context.client
+    client_id = client.id
+    client.on_delete(lambda: _window_updaters.pop(client_id, None))
+    _window_updaters[client_id] = apply_state
+    apply_state(_window_maximized)

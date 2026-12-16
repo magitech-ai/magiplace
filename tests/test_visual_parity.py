@@ -286,10 +286,17 @@ async def test_frameless_window_actions(
 ) -> None:
     from types import SimpleNamespace
 
-    from magiplace.shell_layout import render_window_controls
+    import magiplace.shell_layout as shell_layout
 
     await gui.open("/visual-parity-probe")
     actions = []
+    handlers = {}
+    registered = []
+
+    def record_on(_native, event_type, handler) -> None:
+        registered.append(event_type)
+        handlers[event_type] = handler
+
     window = SimpleNamespace(
         minimize=lambda: actions.append("minimize"),
         maximize=lambda: actions.append("maximize"),
@@ -297,27 +304,48 @@ async def test_frameless_window_actions(
         destroy=lambda: actions.append("destroy"),
     )
     with gui, monkeypatch.context() as patch:
+        patch.setattr(shell_layout, "_window_maximized", False)
+        patch.setattr(shell_layout, "_window_events_installed", False)
+        patch.setattr(shell_layout, "_window_updaters", {})
+        patch.setattr(type(app.native), "on", record_on)
         patch.setattr(app.native, "main_window", None)
-        render_window_controls()
+        shell_layout.render_window_controls()
         assert not any(
             "mp-titlebar" in el.classes for el in gui.client.elements.values()
         )
         patch.setattr(app.native, "main_window", window)
-        render_window_controls()
+        shell_layout.render_window_controls()
+        assert registered == ["maximized", "restored"]
+        shell_layout._install_window_state_events()
+        assert registered == ["maximized", "restored"]
         controls = [
             el for el in gui.client.elements.values() if "mp-titlebar" in el.classes
         ]
         assert len(controls) == 1
         buttons = [el for el in controls[0] if isinstance(el, ui.button)]
-        for index, name in (
-            (0, "Minimize"),
-            (1, "Maximize"),
-            (1, "Restore"),
-            (2, "Close window"),
-        ):
-            button = buttons[index]
-            assert button.props["aria-label"] == name
-            gui.find(kind=ui.button, content=button.text).click()
+        minimize, resize, close = buttons
+        assert minimize.props["aria-label"] == "Minimize"
+        assert resize.props["aria-label"] == "Maximize"
+        assert close.props["aria-label"] == "Close window"
+        gui.find(kind=ui.button, content=minimize.text).click()
+        gui.find(kind=ui.button, content=resize.text).click()
+        assert actions == ["minimize", "maximize"]
+        assert resize.props["aria-label"] == "Restore"
+        assert resize.text == "❐"
+        handlers["restored"]()
+        assert resize.props["aria-label"] == "Maximize"
+        assert resize.text == "□"
+        handlers["maximized"]()
+        assert resize.props["aria-label"] == "Restore"
+        assert resize.text == "❐"
+        gui.find(kind=ui.button, content=resize.text).click()
+        assert actions == ["minimize", "maximize", "restore"]
+        assert resize.props["aria-label"] == "Maximize"
+        assert resize.text == "□"
+        gui.find(kind=ui.button, content=close.text).click()
+        for handler in list(gui.client.delete_handlers):
+            handler()
+        assert shell_layout._window_updaters == {}
     assert actions == ["minimize", "maximize", "restore", "destroy"]
 
 

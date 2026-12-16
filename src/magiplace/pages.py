@@ -355,6 +355,9 @@ def register_pages(
         await controller.load_model_catalog()
         await controller.load_skill_catalog()
         await controller.load_command_descriptors()
+        settings_section = request.query_params.get("settings")
+        if settings_section:
+            controller.open_settings().set_section(settings_section)
         with contextlib.suppress(ValueError):
             await controller.poll_live()
         controller.start_terminal_stream()
@@ -538,6 +541,10 @@ def register_pages(
         await _page_theme()
         host_market = host_marketplace_from_transport(contract, principal)
         model = PluginsPageModel(marketplace, accounts=mcp_accounts, host=host_market)
+
+        def _open_settings(section: str) -> None:
+            ui.navigate.to(f"{root or '/'}?settings={section}")
+
         with ui.column().classes("w-full h-screen overflow-hidden mth-canvas gap-0"):
             _page_header("Plugins", "extension", root)
             with ui.scroll_area().classes("w-full flex-grow"):
@@ -547,6 +554,7 @@ def register_pages(
                     model,
                     on_install=_install,
                     on_account_action=_account_action,
+                    on_open_settings=_open_settings,
                     capabilities=await _host_capabilities(contract, principal),
                 )
         return None
