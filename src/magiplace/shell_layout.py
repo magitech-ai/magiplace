@@ -247,7 +247,7 @@ def install_shell_styles(mode: str) -> None:
             const TOOLS_PREF_KEY = 'magiplace.tools.width'
             const clampTools = px => Math.min(
               Math.max(Math.round(px), 300),
-              Math.round(shell.clientWidth * 0.7)
+              Math.max(Math.round(shell.clientWidth * 0.7), 300)
             )
             const applyToolsPref = () => {
               try {
