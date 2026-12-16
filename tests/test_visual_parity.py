@@ -423,6 +423,7 @@ async def test_ordered_work_rows_and_independent_results(gui: User) -> None:
                         "text": "<signature>opaque</signature>\n**Check**\n\nFirst",
                     },
                     {"type": "text", "text": "Checking."},
+                    {"type": "text", "text": ""},
                     {"type": "tool-call"},
                 ]
             },
@@ -454,6 +455,13 @@ async def test_ordered_work_rows_and_independent_results(gui: User) -> None:
         assert not group.value and group.text.startswith("Worked for ")
         rows = [r for r in group.descendants() if isinstance(r, ui.expansion)]
         assert [r.text for r in rows] == ["Thinking", "read", "bash", "Thinking"]
+        # The empty text block in the tool-call message creates no progress row.
+        progress = [
+            el
+            for el in group.descendants()
+            if isinstance(el, ui.markdown) and "mp-progress" in el.classes
+        ]
+        assert len(progress) == 1
         assert "notes" in _label_texts(rows[1]) and "denied" in _label_texts(rows[2])
         assert "Failed" in _label_texts(rows[2])
         assert "Check" in _label_texts(rows[0])
@@ -550,6 +558,35 @@ async def test_cancelling_a_live_tool_is_not_a_failure(gui: User) -> None:
         )
         ctrl.ingest_new_events()
         assert ctrl.app.status_badge.text == "Idle"
+
+
+async def test_duplicate_tool_call_stops_the_replaced_row(gui: User) -> None:
+    from types import SimpleNamespace
+
+    await gui.open("/visual-parity-probe")
+    with gui:
+        ctrl = _controller(_Transport())
+        for seq, (kind, payload) in enumerate(
+            [
+                ("turn/start", {"turn": 1}),
+                ("user/message", {"content": [{"type": "text", "text": "Check"}]}),
+                ("tool/call", {"name": "read", "callId": "dup", "arguments": "{}"}),
+                ("tool/call", {"name": "read", "callId": "dup", "arguments": "{}"}),
+                (
+                    "tool/result",
+                    {"message": {"toolCallId": "dup", "content": "done"}},
+                ),
+            ]
+        ):
+            ctrl.projector.feed(SimpleNamespace(type=kind, payload=payload, seq=seq))
+        ctrl.ingest_new_events()
+        turn = ctrl.state.get_active_turn()
+        assert turn
+        group = ctrl.app.timeline._work_accordions[turn.turn_id]
+        rows = [r for r in group.descendants() if isinstance(r, ui.expansion)]
+        assert [r.text for r in rows] == ["read", "read"]
+        assert "Stopped" in _label_texts(rows[0])
+        assert "Completed" in _label_texts(rows[1])
 
 
 async def test_center_width_handles_mount_in_the_conversation_body(

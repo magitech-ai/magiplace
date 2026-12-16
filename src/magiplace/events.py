@@ -88,13 +88,16 @@ def project_event(event: Any) -> list[UiEvent]:
                     text = str(block.get("text", ""))
                     if block_type == "reasoning":
                         # Provider signatures are opaque, not readable reasoning.
-                        if text.startswith("<signature>"):
-                            text = text.partition("</signature>")[2].lstrip("\r\n")
+                        stripped = text.lstrip()
+                        if stripped.startswith("<signature>"):
+                            text = stripped.partition("</signature>")[2].lstrip("\r\n")
                         if not text.strip():
                             continue
                         ui_kind = "reasoning-delta"
                     else:
                         ui_kind = "work-message" if has_calls else "text-delta"
+                        if ui_kind == "work-message" and not text.strip():
+                            continue
                     result.append(UiEvent(ui_kind, {"delta": text}, raw))
         usage = payload.get("usage")
         if isinstance(usage, dict):

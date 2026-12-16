@@ -47,12 +47,22 @@ def install_shell_styles(mode: str) -> None:
             if (p !== null) return Math.min(Math.max(p, MIN), Math.max(MIN, col - EDGE_BUDGET))
             return Math.max(680, Math.min(col * 0.64, 880))
           }
+          const wheelDelta = (event, port) => {
+            let dy = event.deltaY
+            if (event.deltaMode === 1) dy *= 16
+            else if (event.deltaMode === 2) dy *= port.clientHeight
+            return dy
+          }
           const init = () => {
             const shell = document.querySelector('.mp-shell')
             const body = shell?.querySelector('[data-conversation]')
             if (!shell || !body) return
             const setWidth = px => shell.style.setProperty('--mp-reading-width', `${Math.round(px)}px`)
-            const sync = () => { if (body.clientWidth > 0) setWidth(resolve(body.clientWidth, pref())) }
+            const sync = () => {
+              if (body.clientWidth <= 0) return
+              shell.dataset.widthHandles = body.clientWidth < MIN + EDGE_BUDGET ? 'off' : 'on'
+              setWidth(resolve(body.clientWidth, pref()))
+            }
             sync()
             if (window.ResizeObserver) new ResizeObserver(sync).observe(body)
             let transcript = null
@@ -61,10 +71,19 @@ def install_shell_styles(mode: str) -> None:
               let drag = null
               let raf = null
               let latestX = 0
+              const applyLatest = () => {
+                raf = null
+                if (!drag) return
+                const dx = latestX - drag.originX
+                drag.width = resolve(body.clientWidth, drag.startWidth + (handle.dataset.side === 'right' ? dx : -dx) * 2)
+                setWidth(drag.width)
+              }
               const end = commit => {
                 if (!drag) return
-                if (raf !== null) cancelAnimationFrame(raf)
-                raf = null
+                if (raf !== null) {
+                  cancelAnimationFrame(raf)
+                  applyLatest()
+                }
                 if (commit && latestX !== drag.originX) {
                   try { localStorage.setItem(PREF_KEY, String(Math.round(drag.width))) } catch {}
                 }
@@ -86,12 +105,7 @@ def install_shell_styles(mode: str) -> None:
                 const rect = handle.getBoundingClientRect()
                 handle.style.setProperty('--mp-width-handle-pointer-y', `${event.clientY - rect.top}px`)
                 latestX = event.clientX
-                raf ??= requestAnimationFrame(() => {
-                  raf = null
-                  const dx = latestX - drag.originX
-                  drag.width = resolve(body.clientWidth, drag.startWidth + (handle.dataset.side === 'right' ? dx : -dx) * 2)
-                  setWidth(drag.width)
-                })
+                raf ??= requestAnimationFrame(applyLatest)
               })
               handle.addEventListener('pointerup', event => { if (drag?.id === event.pointerId) end(true) })
               handle.addEventListener('pointercancel', () => end(false))
@@ -99,16 +113,12 @@ def install_shell_styles(mode: str) -> None:
               handle.addEventListener('wheel', event => {
                 if (event.ctrlKey || event.deltaY === 0) return
                 const port = findTranscript()
-                if (!port) return
-                let dy = event.deltaY
-                if (event.deltaMode === 1) dy *= 16
-                else if (event.deltaMode === 2) dy *= port.clientHeight
-                port.scrollBy({ top: dy })
+                if (port) port.scrollBy({ top: wheelDelta(event, port) })
               }, { passive: true })
             })
             const composer = shell.querySelector('.mp-composer')
             composer?.addEventListener('wheel', event => {
-              if (event.deltaY === 0) return
+              if (event.ctrlKey || event.deltaY === 0) return
               const area = composer.querySelector('textarea')
               const port = findTranscript()
               if (!area || !port) return
@@ -116,7 +126,7 @@ def install_shell_styles(mode: str) -> None:
               const down = area.scrollTop + area.clientHeight < area.scrollHeight - 1
               if ((event.deltaY < 0 && up) || (event.deltaY > 0 && down)) return
               event.preventDefault()
-              port.scrollBy({ top: event.deltaY })
+              port.scrollBy({ top: wheelDelta(event, port) })
             }, { passive: false })
           }
           if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init)

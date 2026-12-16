@@ -532,7 +532,8 @@ body .mp-shell .mp-timeline + .q-btn.mth-btn-neutral .q-icon { color: var(--mg-i
 }
 .mp-shell:has(.mp-hero:not(.hidden)) .mp-width-handle,
 .mp-shell:has(.mp-timeline.hidden) .mp-width-handle,
-.mp-shell:has(.mp-page:not(.hidden)) .mp-width-handle { display: none; }
+.mp-shell:has(.mp-page:not(.hidden)) .mp-width-handle,
+.mp-shell[data-width-handles="off"] .mp-width-handle { display: none; }
 @media (max-width: 639px) {
   .mp-width-handle { display: none; }
 }

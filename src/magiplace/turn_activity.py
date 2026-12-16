@@ -29,6 +29,7 @@ class _ToolRow:
 
     def __init__(self, tool: MthToolCallItem) -> None:
         self.tool = tool
+        self.done = False
         preview = next(
             (
                 str(tool.args[k])
@@ -61,6 +62,9 @@ class _ToolRow:
             )
 
     def finish(self, status: str, content: str | None = None, meta: Any = None) -> None:
+        if self.done:
+            return
+        self.done = True
         self.row.props(f'data-status="{status.lower()}"')
         self.status.text = status
         if content is not None:
@@ -81,6 +85,8 @@ class TurnActivity:
 
     def reset(self) -> None:
         """Forget widget references when the feed changes or the turn closes."""
+        for row in self.pending.values():
+            row.finish("Stopped")
         self.group = None
         self.pending.clear()
         self.started = None
@@ -162,6 +168,9 @@ class TurnActivity:
                     ui.markdown(payload["delta"]).classes("mth-markdown mp-progress")
                 else:
                     tool = active.tool_calls[-1]
+                    replaced = self.pending.get(tool.call_id)
+                    if replaced is not None:
+                        replaced.finish("Stopped")
                     self.pending[tool.call_id] = _ToolRow(tool)
         elif kind == "tool-result":
             match = self.pending.pop(payload["callId"], None)
@@ -196,8 +205,9 @@ class TurnActivity:
         for row in self.pending.values():
             row.finish("Stopped")
         self.group.text = label
-        self.group.value = (
-            outcome in ("aborted", "interrupted", "error")
-            or self.app.timeline.work_details_mode == "verbose"
-        )
+        self.group.value = outcome in (
+            "aborted",
+            "interrupted",
+            "error",
+        ) or self.app.timeline.work_details_mode in ("detailed", "verbose")
         self.reset()

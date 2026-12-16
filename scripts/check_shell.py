@@ -216,6 +216,11 @@ def check_conversation(page: Page) -> None:
     expect(page.locator(".mp-hero")).to_be_hidden()
     drag_width_handle(page, "right", -30)
     expect(composer_box).to_have_css("width", "712px")
+    # The left handle grows the column outward to the left.
+    drag_width_handle(page, "left", -20)
+    expect(composer_box).to_have_css("width", "752px")
+    drag_width_handle(page, "left", 20)
+    expect(composer_box).to_have_css("width", "712px")
     page.get_by_label("Toggle workspace tools").click()
     expect(page.locator('[data-drawer="tools"]')).to_be_visible()
     expect(page.locator(".mp-send")).to_be_in_viewport()

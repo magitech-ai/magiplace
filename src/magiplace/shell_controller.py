@@ -1967,9 +1967,15 @@ class ShellController:
             if self.session_id == session_id:
                 next_id = self.state.active_session_id or ""
                 self.session_id = next_id
+                self.activity.reset()
                 self.layout.transcript.props["session"] = next_id
+                self._restore_active_draft()
                 if self.event_feed is not None and next_id:
                     self.event_feed.switch_session(next_id)
+                if next_id:
+                    # The library rendered the fallback from state with its
+                    # legacy buckets; replay rebuilds the ordered work rows.
+                    _schedule_detached(self._replay_history, name="history-replay")
             self._refresh_session_drawer()
 
         _schedule_detached(_run, name="session-close")

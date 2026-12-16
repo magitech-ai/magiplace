@@ -36,3 +36,20 @@ jobs:
       - name: Tests
         working-directory: magiplace
         run: uv run python -m pytest -q
+
+  shell-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: magiplace
+      - uses: astral-sh/setup-uv@v6
+      - name: Install
+        working-directory: magiplace
+        run: uv sync --all-groups
+      - name: Shell checks (Chromium)
+        working-directory: magiplace
+        run: |
+          uv run --with playwright playwright install --with-deps chromium
+          uv run --with playwright python scripts/check_shell.py
+          uv run --with playwright python scripts/check_shell.py --turn
