@@ -1,6 +1,6 @@
 """Host-backed automations over the contract's ``schedule/*`` surface.
 
-Active only when the transport exposes controllers with a mounted schedule
+Active only when the transport context has a mounted schedule
 service (a ``magimoire.schedule.engine:ScheduleService`` profile row);
 otherwise the Automations page shows an honest unavailable state instead of a
 local-only list that silently persists to UI settings.
@@ -84,8 +84,7 @@ def automations_host_from_transport(
     contract: HostContract, principal: Principal
 ) -> AutomationsHost | None:
     """Build a host automations model when the transport owns a schedule."""
-    controllers = getattr(contract.transport, "controllers", None)
-    ctx = getattr(controllers, "ctx", None)
+    ctx = getattr(contract.transport, "context", None)
     if ctx is None or ctx.get("schedule", None, strict=False) is None:
         return None
     return AutomationsHost(contract, principal)

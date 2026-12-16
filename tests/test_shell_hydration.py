@@ -251,7 +251,7 @@ async def test_startup_hydration_failures(hydration_gui: User) -> None:
     with hydration_gui:
         controller = _controller(transport)
         await controller._hydrate_startup()
-        assert controller.settings.theme_mode == "dark"
+        assert controller.settings.theme_mode == "system"
         assert controller.state.goal.objective == ""
 
         # Empty or non-dict payloads are ignored too.
@@ -260,7 +260,7 @@ async def test_startup_hydration_failures(hydration_gui: User) -> None:
         transport.sessions = []
         transport.goal = {}
         await controller._hydrate_startup()
-        assert controller.settings.theme_mode == "dark"
+        assert controller.settings.theme_mode == "system"
 
 
 async def test_prompt_carries_provider_effort_and_images(

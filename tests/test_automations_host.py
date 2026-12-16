@@ -14,6 +14,7 @@ from typing import Any
 
 import httpx
 import pytest
+from animas import Context
 from nicegui import app, ui
 from nicegui.testing import User
 
@@ -60,26 +61,15 @@ TASKS = [
 ]
 
 
-class _FakeCtx:
-    """Context stub exposing only a mounted schedule service."""
-
-    def __init__(self, *, has_schedule: bool) -> None:
-        self.has_schedule = has_schedule
-
-    def get(self, name: str, default: Any = None, *, strict: bool = False) -> Any:
-        del strict
-        if name == "schedule" and self.has_schedule:
-            return object()
-        return default
-
-
 class _ScheduleTransport:
     """Serves the schedule/* contract surface over an in-memory service."""
 
     def __init__(self, *, has_schedule: bool = True) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.fail_on: set[str] = set()
-        self.controllers = type("C", (), {"ctx": _FakeCtx(has_schedule=has_schedule)})()
+        self.context = Context()
+        if has_schedule:
+            self.context.provide("schedule", object())
         self.tasks = [dict(task) for task in TASKS]
 
     async def call(self, method: str, params: Any) -> Any:
@@ -256,6 +246,7 @@ async def test_automations_page_host_flows(automations_gui: User) -> None:
     # Run now delivers the prompt through the host schedule service.
     await _click("Run now")
 
+    await _click("All")
     # The paused row's switch resumes it.
     with automations_gui:
         for element in automations_gui.find(ui.switch).elements:
@@ -293,7 +284,7 @@ async def test_automations_page_host_flows(automations_gui: User) -> None:
                 break
         # A blank edit submits nothing.
         for btn in list(automations_gui.find(ui.button).elements):
-            if btn.text in ("New task", "Create your first task"):
+            if btn.text == "New":
                 for listener in list(btn._event_listeners.values()):
                     listener.handler(None)
         for btn in list(automations_gui.find(ui.button).elements):
@@ -302,8 +293,11 @@ async def test_automations_page_host_flows(automations_gui: User) -> None:
                     listener.handler(None)
     await asyncio.sleep(0.4)
 
+    # An invalid submission stays editable until explicitly cancelled.
+    with automations_gui:
+        automations_gui.find("Cancel").click()
     # The New task dialog creates a task through schedule/create.
-    await _click("New task")
+    await _click("New")
     with automations_gui:
         for inp in list(automations_gui.find(ui.input).elements):
             placeholder = str(inp.props.get("placeholder", ""))
@@ -383,7 +377,7 @@ async def test_automations_page_error_toasts(automations_gui: User) -> None:
             element.set_value(not element.value)
             break
     await asyncio.sleep(0.3)
-    await _click("New task")
+    await _click("New")
     with automations_gui:
         for inp in list(automations_gui.find(ui.input).elements):
             placeholder = str(inp.props.get("placeholder", ""))
@@ -462,5 +456,49 @@ def test_settings_round_trip() -> None:
     assert restored.default_model == ""  # None falls back to honest empty
     assert restored.subagent_max_concurrent == 4  # wrong type falls back
     empty = UiSettingsState.from_dict({"theme_mode": 7})
-    assert empty.theme_mode == "dark"
+    assert empty.theme_mode == "system"
     assert UiSettingsState.from_dict({}).as_dict() == UiSettingsState().as_dict()
+
+
+async def test_task_status_tabs_search_and_empty_states(automations_gui: User) -> None:
+    from magiplace.inline_views import render_host_automations_view
+
+    await automations_gui.open("/automations-probe")
+    transport = _ScheduleTransport()
+    transport.tasks.append(
+        {**TASKS[0], "title": "Done", "status": "ended", "id": "done"}
+    )
+    model = AutomationsHost(_contract(transport), Principal("owner", "web"))
+    await model.refresh()
+    with automations_gui:
+        box = ui.column()
+        ops = render_host_automations_view(box, model)
+
+        def labels() -> set[str]:
+            return {el.text for el in box.descendants() if isinstance(el, ui.label)}
+
+        assert "Nightly sweep" in labels()
+        assert not {"Pinned checks", "Done"} & labels()
+        automations_gui.find("Paused").click()
+        assert "Pinned checks" in labels() and "Nightly sweep" not in labels()
+        automations_gui.find("Ended").click()
+        assert "Done" in labels()
+        automations_gui.find("All").click()
+        assert {"Nightly sweep", "Pinned checks", "Done"} <= labels()
+        search = next(el for el in box.descendants() if isinstance(el, ui.input))
+        search.set_value("  HELLO ")
+        assert "Pinned checks" in labels() and "Nightly sweep" not in labels()
+        search.set_value("none found")
+        assert "No matching automation tasks" in labels()
+        assert search in box.descendants()
+        search.set_value("")
+        transport.tasks.clear()
+        await ops["refresh"]()
+        assert "No automation tasks" in labels()
+        automations_gui.find("Enabled").click()
+        assert "No active automation tasks" in labels()
+        automations_gui.find("New automation task").click()
+        assert any(
+            isinstance(el, ui.dialog) and el.value
+            for el in automations_gui.client.elements.values()
+        )

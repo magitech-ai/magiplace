@@ -50,7 +50,7 @@ SERVICE_SECTIONS: tuple[tuple[str, str, str], ...] = (
 class UiSettingsState:
     """User-configurable UI & UX preferences matching DSH Settings."""
 
-    theme_mode: str = "dark"
+    theme_mode: str = "system"
     language: str = "English"
     text_font_size: int = 14
     code_font_size: int = 12
@@ -101,7 +101,9 @@ class UiSettingsState:
                 or (name == "str" and isinstance(value, str))
                 or (name.startswith("list") and isinstance(value, list))
             )
-            if accepted:
+            if accepted and (
+                field_def.name != "theme_mode" or value in APPEARANCE_MODES
+            ):
                 setattr(restored, field_def.name, value)
         return restored
 
@@ -149,25 +151,25 @@ class SettingsModal(ui.dialog):
         with (
             self,
             ui.card().classes(
-                "w-[800px] max-w-[95vw] h-[720px] max-h-[90vh] mth-elevated p-0 rounded-[24px] overflow-hidden flex flex-col"
+                "mp-settings mth-elevated p-0 overflow-hidden flex flex-col gap-0"
             ),
         ):
             with ui.row().classes(
-                "w-full items-center justify-between px-5 py-3.5 border-b mth-border-seam shrink-0"
+                "w-full items-center justify-between px-6 py-4 shrink-0"
             ):
+                ui.label("Settings").classes("text-[16px] mth-ink-primary")
                 with ui.row().classes("items-center gap-2"):
-                    ui.icon("settings", size="18px").classes("mth-ink-accent")
-                    ui.label("Settings").classes(
-                        "text-sm font-semibold mth-ink-primary"
-                    )
-                ui.button(icon="close", on_click=self.close).props(
-                    "dense flat round size=sm"
-                ).classes("mth-ink-secondary mth-row-hover")
+                    ui.button(
+                        "View configuration", on_click=self._open_config_viewer
+                    ).props("dense flat no-caps").classes("mth-btn-neutral px-3")
+                    ui.button(icon="close", on_click=self.close).props(
+                        'dense flat round size=sm aria-label="Close settings"'
+                    ).classes("mth-ink-secondary mth-row-hover")
 
-            with ui.row().classes("w-full flex-grow overflow-hidden flex-nowrap"):
-                with ui.column().classes(
-                    "w-[212px] h-full mth-sidebar border-r mth-border-seam p-3 justify-between shrink-0"
-                ):
+            with ui.row().classes(
+                "mp-settings-body w-full flex-grow overflow-hidden flex-nowrap gap-0"
+            ):
+                with ui.column().classes("mp-settings-nav shrink-0 justify-between"):
                     with ui.column().classes("w-full gap-1"):
                         self.nav_buttons: dict[str, ui.button] = {}
                         for sec_id, sec_label, sec_icon in (
@@ -192,11 +194,11 @@ class SettingsModal(ui.dialog):
                             self.nav_buttons[sec_id] = btn
 
                     ui.label(_version_banner()).classes(
-                        "text-[11px] mth-ink-muted px-3 pt-2 border-t mth-border-seam w-full"
+                        "mp-version text-[11px] mth-ink-muted px-3 pt-2 border-t mth-border-seam w-full"
                     )
 
                 self.content_area = ui.scroll_area().classes(
-                    "flex-grow h-full px-6 py-4"
+                    "mp-settings-content flex-grow h-full min-w-0"
                 )
                 with self.content_area:
                     self.section_container = ui.column().classes("w-full gap-1")
@@ -248,56 +250,38 @@ class SettingsModal(ui.dialog):
                 self._render_service_section(self.active_section)
 
     def _render_general(self) -> None:
-        # 3 Visual Appearance Cards (Light, Dark, System)
+        live_permissions = [
+            str(opt["value"])
+            for opt in self.permission_options
+            if isinstance(opt, dict) and opt.get("value")
+        ]
+        self._select_row(
+            "Default permission preset",
+            {
+                value: "Auto review"
+                if value == "auto"
+                else value.replace("-", " ").title()
+                for value in live_permissions or PERMISSION_PRESETS
+            },
+            self.settings.default_permission,
+            lambda v: self._set_field("default_permission", v),
+        )
         with ui.column().classes("w-full py-3 border-b mth-border-seam gap-2"):
-            ui.label("Appearance").classes("text-xs font-semibold mth-ink-primary")
-            with ui.row().classes("w-full grid grid-cols-3 gap-3"):
-                swatches = {
-                    "light": ("#F7F4EE", "#EFECE4", "#B83718"),
-                    "dark": ("#0D0C0F", "#151319", "#E85D35"),
-                    "system": (
-                        "linear-gradient(90deg, #F7F4EE 50%, #0D0C0F 50%)",
-                        "#1B1821",
-                        "#F7C844",
-                    ),
-                }
-                for mode in APPEARANCE_MODES:
+            ui.label("Appearance").classes("text-sm mth-ink-primary")
+            with ui.row().classes("w-full grid grid-cols-3 gap-2"):
+                for mode, icon in zip(
+                    APPEARANCE_MODES,
+                    ("light_mode", "dark_mode", "desktop_windows"),
+                    strict=True,
+                ):
                     active = self.settings.theme_mode == mode
-                    bg_val, bar_val, dot_val = swatches[mode]
-                    border_style = (
-                        "border-color: var(--mg-accent-primary);" if active else ""
-                    )
-                    with (
-                        ui.card()
-                        .props(f'data-theme-mode="{mode}"')
-                        .classes(
-                            f"mth-elevated mth-row-hover rounded-2xl p-2.5 cursor-pointer gap-2 shadow-none {'border-2' if active else ''}"
-                        )
-                        .style(border_style)
-                        .on("click", lambda _, m=mode: self._set_theme(m))
-                    ):
-                        with (
-                            ui.element("div")
-                            .classes(
-                                "w-full h-11 rounded-xl border mth-border-seam p-1.5 flex items-center justify-between"
-                            )
-                            .style(f"background: {bg_val};")
-                        ):
-                            ui.element("div").classes("w-5 h-full rounded").style(
-                                f"background: {bar_val}; opacity: 0.9;"
-                            )
-                            ui.element("div").classes("w-2.5 h-2.5 rounded-full").style(
-                                f"background: {dot_val};"
-                            )
-                        with ui.row().classes("w-full items-center justify-between"):
-                            ui.label(mode.capitalize()).classes(
-                                "text-xs font-medium mth-ink-primary"
-                            )
-                            if active:
-                                ui.icon("check_circle", size="14px").classes(
-                                    "mth-ink-accent"
-                                )
-
+                    ui.button(
+                        mode.capitalize(),
+                        icon=icon,
+                        on_click=lambda _, m=mode: self._set_theme(m),
+                    ).props(
+                        f'flat stack no-caps data-theme-mode="{mode}" aria-pressed="{str(active).lower()}"'
+                    ).classes("mp-theme-choice mth-ink-primary")
         # Hairline General Preference Rows
         self._font_row(
             "Text font size",
@@ -313,17 +297,6 @@ class SettingsModal(ui.dialog):
             "Terminal font size",
             self.settings.terminal_font_size,
             lambda d: self._adjust_font("terminal_font_size", d, 10, 20),
-        )
-        live_permissions = [
-            str(opt["value"])
-            for opt in self.permission_options
-            if isinstance(opt, dict) and opt.get("value")
-        ]
-        self._select_row(
-            "Default permission preset",
-            live_permissions or list(PERMISSION_PRESETS),
-            self.settings.default_permission,
-            lambda v: self._set_field("default_permission", v),
         )
         self._select_row(
             "Work details",
@@ -701,6 +674,7 @@ class SettingsModal(ui.dialog):
             ),
         ):
             with ui.row().classes("w-full items-center justify-between"):
+                ui.label("Configuration").classes("text-sm mth-ink-primary")
                 ui.button(icon="close", on_click=cfg_dlg.close).props(
                     "dense flat round size=xs"
                 ).classes("mth-ink-muted")
@@ -754,11 +728,15 @@ class SettingsModal(ui.dialog):
         ):
             ui.label(label).classes("text-xs font-medium mth-ink-primary")
             ui.select(
-                options=options,
+                options=(
+                    {item: item.capitalize() for item in options}
+                    if isinstance(options, list)
+                    else options
+                ),
                 value=value,
                 on_change=lambda e: on_change(str(e.value)),
-            ).props("dense outlined options-dense").classes(
-                "w-44 text-xs mth-font-mono"
+            ).props(f'dense borderless options-dense aria-label="{label}"').classes(
+                "mp-setting-select"
             )
 
     def _set_theme(self, mode: str) -> None:

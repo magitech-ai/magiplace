@@ -109,6 +109,9 @@ async def test_shell_carries_magiplace_build_version(gui: User) -> None:
         controller = _controller(_Transport())
     assert controller.app.session_drawer.build_version == magiplace.__version__
     assert controller.state.sessions[0].draft is True
+    assert controller.state.sessions[0].title == "New Session"
+    assert controller.state.sessions[0].id == "s-1"
+    assert controller.state.theme_mode == "system"
 
 
 async def test_apply_active_preset_buffers_when_no_live_agent(gui: User) -> None:
@@ -224,3 +227,144 @@ async def test_host_capabilities_helper_branches() -> None:
     }
     assert await _host_capabilities(_Stub("nope"), principal) == {}  # type: ignore[arg-type]
     assert await _host_capabilities(_Stub(raises=True), principal) == {}  # type: ignore[arg-type]
+
+
+async def test_drawers_preserve_wide_choice_and_dismiss_overlays(gui: User) -> None:
+    from types import SimpleNamespace
+
+    await gui.open("/visual-parity-probe")
+    with gui:
+        controller = _controller(_Transport())
+        shell = controller.app
+
+        def resize(width: int) -> None:
+            observer = next(el for el in shell if el.tag == "q-resize-observer")
+            handler = next(iter(observer._event_listeners.values())).handler
+            handler(SimpleNamespace(args={"width": width}))
+
+        resize(1280)
+        assert not shell.session_drawer.collapsed
+        resize(768)
+        assert shell.session_drawer.collapsed
+        resize(390)
+        assert controller.handle_key("k", ctrl=True)
+        assert shell.session_drawer.show_search_input
+        assert not shell.state.sidebar_collapsed
+        resize(380)
+        assert not shell.session_drawer.collapsed
+        assert controller.handle_key("Escape")
+        assert shell.session_drawer.collapsed
+        shell.toggle_sidebar()
+        controller.navigate("plugins")
+        assert shell.session_drawer.collapsed
+        shell.toggle_sidebar()
+        shell.session_drawer.create_new()
+        assert shell.session_drawer.collapsed
+        assert shell.shell_view == "conversation"
+        shell.toggle_sidebar()
+        controller.select_session("s-1")
+        assert shell.session_drawer.collapsed
+        assert controller.handle_key("p", ctrl=True)
+        assert shell.inspector_drawer.visible and shell.state.inspector_open
+        assert shell.inspector_drawer.active_tab == "files"
+        assert controller.handle_key("`", ctrl=True)
+        assert shell.state.inspector_open
+        assert controller.handle_key("Escape")
+        assert not shell.inspector_drawer.visible
+        assert not controller.handle_key("Escape")
+        resize(1280)
+        assert not shell.state.sidebar_collapsed
+        assert controller.handle_key("k", ctrl=True)
+        shell.toggle_sidebar()
+        resize(390)
+        resize(1280)
+        assert shell.state.sidebar_collapsed
+
+
+async def test_frameless_window_actions(
+    gui: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from magiplace.shell_layout import render_window_controls
+
+    await gui.open("/visual-parity-probe")
+    actions = []
+    window = SimpleNamespace(
+        minimize=lambda: actions.append("minimize"),
+        maximize=lambda: actions.append("maximize"),
+        restore=lambda: actions.append("restore"),
+        destroy=lambda: actions.append("destroy"),
+    )
+    with gui, monkeypatch.context() as patch:
+        patch.setattr(app.native, "main_window", None)
+        render_window_controls()
+        assert not any(
+            "mp-titlebar" in el.classes for el in gui.client.elements.values()
+        )
+        patch.setattr(app.native, "main_window", window)
+        render_window_controls()
+        controls = [
+            el for el in gui.client.elements.values() if "mp-titlebar" in el.classes
+        ]
+        assert len(controls) == 1
+        buttons = [el for el in controls[0] if isinstance(el, ui.button)]
+        for index, name in (
+            (0, "Minimize"),
+            (1, "Maximize"),
+            (1, "Restore"),
+            (2, "Close window"),
+        ):
+            button = buttons[index]
+            assert button.props["aria-label"] == name
+            gui.find(kind=ui.button, content=button.text).click()
+    assert actions == ["minimize", "maximize", "restore", "destroy"]
+
+
+async def test_new_session_reuses_only_an_untouched_draft(gui: User) -> None:
+    await gui.open("/visual-parity-probe")
+    with gui:
+        controller = _controller(_Transport())
+        drawer = controller.app.session_drawer
+        controller.navigate("plugins")
+        drawer.create_new()
+        drawer.create_new()
+        assert controller.app.shell_view == "conversation"
+        assert len(controller.state.sessions) == 1
+        assert controller.session_id == "s-1"
+        assert controller.state.sessions[0].workspace == drawer.active_workspace
+        controller._on_draft_change("s-1", "Do not lose this")
+        drawer.create_new()
+        assert len(controller.state.sessions) == 2
+        assert controller.composer_drafts["s-1"] == "Do not lose this"
+        assert len({s.workspace for s in controller.state.sessions}) == 1
+        drawer.create_new("/other-workspace")
+        assert len(controller.state.sessions) == 3
+        assert controller.state.sessions[0].workspace == "/other-workspace"
+        controller.state.add_turn("First prompt")
+        drawer.create_new()
+        assert len(controller.state.sessions) == 4
+
+
+async def test_host_titles_update_the_header_and_drawer_without_creating_turns(
+    gui: User,
+) -> None:
+    from types import SimpleNamespace
+
+    await gui.open("/visual-parity-probe")
+    with gui:
+        controller = _controller(_Transport())
+        for seq, title in enumerate(("First title", "Renamed project", None)):
+            controller.projector.feed(
+                SimpleNamespace(type="session/title", payload={"title": title}, seq=seq)
+            )
+            controller.ingest_new_events()
+        assert controller.app.title_label.text == "Renamed project"
+        assert "Renamed project" in _label_texts(controller.app.session_drawer)
+        assert not controller.state.sessions[0].turns
+        controller.state.active_session_id = "gone"
+        controller.projector.feed(
+            SimpleNamespace(type="session/title", payload={"title": "Late"}, seq=4)
+        )
+        controller.ingest_new_events()
+        assert controller.state.sessions[0].title == "Renamed project"

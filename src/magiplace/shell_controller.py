@@ -65,6 +65,7 @@ from magiplace.pairing import PairingService
 from magiplace.providers import KILO_GATEWAY_KEY_ENV
 from magiplace.scheduling import schedule_once
 from magiplace.settings_modal import SettingsModal, UiSettingsState
+from magiplace.shell_layout import ShellLayout
 from magiplace.shortcuts_modal import ShortcutsModal, ShortcutsRegistry
 
 # Suffixes the Inspector can render from a bounded host binary read.
@@ -225,7 +226,7 @@ class ShellController:
         event_feed: SessionEventFeed | None = None,
         root: str = "",
         enabled_ui_bundles: tuple[str, ...] = (),
-        theme_mode: str = "dark",
+        theme_mode: str = UiSettingsState.theme_mode,
         pairing: PairingService | None = None,
         access_url: str = "",
     ) -> None:
@@ -269,8 +270,11 @@ class ShellController:
         self.agent_presets: list[dict[str, Any]] = []
         self.builtin_plugins: list[dict[str, str]] | None = None
 
-        initial_session = MthSession(id=session_id, title=session_id, draft=True)
-        self.state = MthAppState(sessions=[initial_session])
+        root_path = Path.cwd().as_posix()
+        initial_session = MthSession(
+            id=session_id, title="New Session", draft=True, workspace=root_path
+        )
+        self.state = MthAppState(sessions=[initial_session], workspace_root=root_path)
         # Seed before MthApp construction so its first-paint theme script
         # uses the persisted mode instead of flipping after hydration.
         self.state.theme_mode = theme_mode
@@ -403,9 +407,11 @@ class ShellController:
             )
             self.app.ui_bundle_service.register(host_bundle)
             self.app.ui_bundle_service.mount("magiplace-host")
+        self.app.session_drawer.on_new_session = self._new_from_drawer
         self.app.session_drawer.ui_plugins = self.app.ui_plugins.navigation()
         self.app.session_drawer.clear()
         self.app.session_drawer._build_ui()
+        self.layout = ShellLayout(self.app)
         self._sync_autocomplete_sources()
         _schedule(self._hydrate_startup)
 
@@ -494,8 +500,14 @@ class ShellController:
             # replacing it with a fresh turn-less object orphans those turns
             # (blank pane: header chrome syncs to a no-turns session).
             existing = {s.id: s for s in self.state.sessions}
+            titles = listed.get("titles", {})
             sessions = [
-                existing.get(str(row)) or MthSession(id=str(row), title=str(row))
+                existing.get(row)
+                or MthSession(
+                    id=row,
+                    title=titles.get(row, row),
+                    workspace=self.state.workspace_root,
+                )
                 for row in listed.get("sessions", [])
                 if isinstance(row, str) and row
             ]
@@ -504,7 +516,12 @@ class ShellController:
                 if all(s.id != current for s in sessions):
                     sessions.insert(
                         0,
-                        existing.get(current) or MthSession(id=current, title=current),
+                        existing.get(current)
+                        or MthSession(
+                            id=current,
+                            title=current,
+                            workspace=self.state.workspace_root,
+                        ),
                     )
                 self.state.sessions[:] = sessions
                 # Pinned/archived sets are durable host-side
@@ -529,6 +546,7 @@ class ShellController:
                         item.pinned = str(item.id) in self._pinned_ids
                         item.archived = str(item.id) in self._archived_ids
                 self._refresh_session_drawer()
+                self._sync_autocomplete_sources()
         await self._load_agent_rows()
         await self._load_recommendations()
         try:
@@ -966,7 +984,16 @@ class ShellController:
                 if turn is not None:
                     self._turn_event_seqs[turn.turn_id] = int(event.raw.get("seq", 0))
             self.app.apply_ui_event(event.kind, event.payload, event.raw)
-            if event.kind == "action-card-decision":
+            # Titles are log metadata. Keep the raw trajectory entry and
+            # update the same chrome for live delivery and history replay.
+            if event.raw.get("type") == "session/title":
+                active = self.state.get_active_session()
+                title = event.raw["payload"].get("title")
+                if active is not None and isinstance(title, str) and title.strip():
+                    active.title = title.strip()
+                    self._refresh_session_drawer()
+                    self._sync_autocomplete_sources()
+            elif event.kind == "action-card-decision":
                 data = event.payload.get("data")
                 self.app.timeline.update_action_card(
                     str(event.payload.get("cardId", "")),
@@ -1147,6 +1174,7 @@ class ShellController:
 
     def select_session(self, session_id: str) -> None:
         """Switch active session id, rebind the live feed, and replay history."""
+        self.layout.dismiss_sessions()
         self.session_id = session_id
         self.state.active_session_id = session_id
         self._restore_active_draft()
@@ -1742,7 +1770,24 @@ class ShellController:
 
         _schedule_detached(_run, name="settings-persist")
 
-    def new_session(self, workspace: str = "default") -> None:
+    def _new_from_drawer(self, workspace: str) -> None:
+        """Return to an untouched draft without minting another blank row."""
+        active = self.state.get_active_session()
+        if (
+            active is not None
+            and active.draft
+            and active.workspace == workspace
+            and active.title == "New Session"
+            and active.id not in self.composer_drafts
+            and active.id not in self._pending_options
+            and not self.app.composer.attachments
+        ):
+            self.navigate("conversation")
+        else:
+            self.app._handle_new_session(workspace)
+        self.app.composer.input.run_method("focus")
+
+    def new_session(self, workspace: str | None = None) -> None:
         """Start a fresh session: the host materializes it on first prompt.
 
         Pre-creating the session live would claim its persistence write
@@ -1754,10 +1799,13 @@ class ShellController:
         if active is not None and active.id != self.session_id and not active.turns:
             session_id = active.id
         else:
-            session_id = self.state.create_session(workspace=workspace).id
+            session_id = self.state.create_session(
+                workspace=workspace or self.state.workspace_root
+            ).id
         self.state.active_session_id = session_id
         self.session_id = session_id
         self._restore_active_draft()
+        self.layout.dismiss_sessions()
         self._fresh_sessions.add(session_id)
         self.state.plan_mode = False
         self.app.composer.plan_mode = False
@@ -2258,6 +2306,7 @@ class ShellController:
             self.state.reasoning_effort = updated.reasoning_effort
             self.app.composer.reasoning_effort = updated.reasoning_effort
             self.app.composer._update_model_btn_label()
+        self.app.client.layout.props(f'data-appearance="{updated.theme_mode}"')
         self.app.apply_settings(
             theme_mode=updated.theme_mode,
             text_font_size=updated.text_font_size,
@@ -2448,6 +2497,7 @@ class ShellController:
 
     def navigate(self, target: str) -> None:
         """Switch inline between Chat, Plugins, Automation tasks, and Liveshare."""
+        self.layout.dismiss_sessions()
         if target in ("chat", "conversation"):
             self.app.set_shell_view("conversation")
             return
@@ -2464,6 +2514,9 @@ class ShellController:
                     on_account_action=trigger_account_action,
                     settings=self.settings,
                     on_apply_settings=self.apply_settings,
+                    on_open_settings=lambda section: self.open_settings().set_section(
+                        section
+                    ),
                     capabilities=self.host_capabilities,
                 )
 
@@ -2580,18 +2633,18 @@ class ShellController:
             self.open_shortcuts()
             return True
         if action == "search-sessions":
-            self.app.session_drawer._toggle_search()
+            self.layout.search_sessions()
             return True
         if action == "fork-session":
             self.fork_session(self.state.active_session_id or self.session_id)
             return True
         if action == "open-files":
-            self.app.inspector_drawer.set_visibility(True)
-            self.app.inspector_drawer.set_tab("files")
+            self.layout.open_tool("files")
             return True
         if action == "open-terminal":
-            self.app.inspector_drawer.set_visibility(True)
-            self.app.inspector_drawer.set_tab("terminal")
+            self.layout.open_tool("terminal")
+            return True
+        if action == "abort-turn" and self.layout.dismiss_overlay():
             return True
         if action == "abort-turn" and self.app.composer.is_running:
             self.app._handle_abort()

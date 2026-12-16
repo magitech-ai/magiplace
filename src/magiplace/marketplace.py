@@ -73,9 +73,8 @@ def magirunes_index_components() -> list[dict[str, str]]:
 class HostMarketplace:
     """Host-backed marketplace over the contract's ``plugins/*`` surface.
 
-    Active only when the transport exposes controllers with a mounted plugin
-    manager (an ``magirunes.plugin_manager.component:apply`` profile row);
-    otherwise the page keeps its deterministic in-memory marketplace.
+    Active only when the transport context has a mounted plugin
+    manager. An explicit marketplace can also be supplied by the caller.
     """
 
     def __init__(self, contract: HostContract, principal: Principal) -> None:
@@ -118,6 +117,7 @@ class HostMarketplace:
             {
                 "id": str(bundle.get("name", "")),
                 "name": str(bundle.get("title") or bundle.get("name", "")),
+                "description": str(bundle.get("description") or ""),
                 "version": str(bundle.get("version", "") or ""),
                 "kind": str(bundle.get("kind", "extension")),
                 # Official bundles report installed=False even once enabled
@@ -136,8 +136,7 @@ def host_marketplace_from_transport(
     contract: HostContract, principal: Principal
 ) -> HostMarketplace | None:
     """Build a host marketplace when the transport owns a plugin manager."""
-    controllers = getattr(contract.transport, "controllers", None)
-    ctx = getattr(controllers, "ctx", None)
+    ctx = getattr(contract.transport, "context", None)
     if ctx is None or ctx.get("pluginManager", None, strict=False) is None:
         return None
     return HostMarketplace(contract, principal)
