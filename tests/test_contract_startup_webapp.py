@@ -246,3 +246,19 @@ async def test_session_listing_limits_optional_titles_to_the_dispatched_ids() ->
         "sessions": ["seen", "new"],
         "titles": {},
     }
+    from magimoire.session import SessionPersistenceCorruptionError
+
+    backend.list.side_effect = SessionPersistenceCorruptionError("corrupt header")
+    assert await contract.invoke(owner, "session.list") == {
+        "sessions": ["seen", "new"],
+        "titles": {},
+    }
+    backend.list.side_effect = None
+    backend.list.return_value = [
+        SimpleNamespace(header={"id": key}) for key in ("seen", "new")
+    ]
+    cache.cached_snapshot.side_effect = [
+        KeyError("stale row"),
+        {"values": {"title": "Saved"}},
+    ]
+    assert (await contract.invoke(owner, "session.list"))["titles"] == {"new": "Saved"}

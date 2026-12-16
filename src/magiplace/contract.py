@@ -193,16 +193,19 @@ class InProcessTransport:
             return {}
         try:
             headers = await asyncio.to_thread(backend.list)
-        except OSError:
-            # The optional label lookup must not hide the dispatched session list.
+        except Exception:  # noqa: BLE001 - optional labels must not hide the list
             return {}
         titles = {}
         for item in headers:
-            session_id = item.header["id"]
-            if session_id not in listed:
+            try:
+                header = item.header
+                session_id = header["id"]
+                if session_id not in listed:
+                    continue
+                snapshot = cache.cached_snapshot(header, ["title"])
+                title = snapshot["values"].get("title") if snapshot else None
+            except Exception:  # noqa: BLE001 - skip only the malformed hint
                 continue
-            snapshot = cache.cached_snapshot(item.header, ["title"])
-            title = snapshot["values"].get("title") if snapshot else None
             if isinstance(title, str) and title.strip():
                 titles[session_id] = title.strip()
         return titles
