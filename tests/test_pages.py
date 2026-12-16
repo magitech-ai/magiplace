@@ -261,6 +261,34 @@ async def test_pages_render(gui: User) -> None:
     assert install_buttons.count("Install") == 1
 
 
+async def test_standalone_plugins_service_links_open_shell_settings(
+    gui: User,
+) -> None:
+    page = await gui.open("/probe/plugins")
+    search = next(
+        element
+        for element in page.elements.values()
+        if element.__class__.__name__ == "Input"
+        and element.props.get("placeholder") == "Search plugins..."
+    )
+    with gui:
+        search.set_value("timeout")
+        for listener in list(search._event_listeners.values()):
+            if listener.type == "input":
+                listener.handler(None)
+    configure = next(
+        element
+        for element in page.elements.values()
+        if element.__class__.__name__ == "Button"
+        and element.props.get("aria-label") == "Configure Shell"
+    )
+    with gui:
+        for listener in list(configure._event_listeners.values()):
+            listener.handler(None)
+    await gui.should_see("Output cap per stream", retries=10)
+    assert gui.back_history[-1] == "/probe?settings=shell"
+
+
 async def test_trusted_hosts_enforced_on_all_page_routes(
     gui: User, evil_gui: User
 ) -> None:
