@@ -1,0 +1,110 @@
+# Middle pane parity audit (DSH → magiplace)
+
+Scope: the center column shared by `magi-web` and `magi-desktop` — conversation
+header, hero/active body, transcript, composer seat, view tabs, and the inline
+global pages that replace the conversation. The reference is the DSH Web/Desktop
+client: `ui-layout` AppFrame center track, `ui-conversation` ConversationRoot
+(header, hero, width axis, composer seat), and `ui-chat` ChatView/ChatFlow.
+
+Status key: **Done** = implemented and covered by unit tests and/or the
+Chromium shell check (`scripts/check_shell.py`, `--turn` exercises a live
+offline model turn). **Deferred** = named follow-up with its owner repo.
+
+## Header
+
+- 76px-class geometry (10px top inset, title row, tab strip above the seam
+  rule), blank variant keeps navigation without title/tabs: **Done**
+  (`shell.css` `.mp-header`; blank chrome is already hidden by
+  `MthApp._sync_header_chrome`).
+- View tabs Chat/Trajectory/Stats with an accent underline on the active tab:
+  **Done with one divergence** — DSH registers views (`chat` fixed,
+  `trajectory`, plus plugin views) and folds overflow into a More menu;
+  magiplace has three fixed tabs and no overflow menu. Collapsing the tab set
+  into a registered-views model is a `nicegui-ai` tranche.
+- Session ancestry breadcrumbs (subagent lineage) and header action/utility/
+  corner slots: **Deferred** to `nicegui-ai` header slots; the host header
+  today is title + workspace + work-mode choosers.
+
+## Hero (blank session)
+
+- Centered stack: brand mark + headline + Preview badge, workspace row
+  (workspace chip + agent-preset seat), composer below at the same width as
+  the docked card: **Done**. The mark is the Magitech Spark, not the DSH fish;
+  the fish hover-swim is brand-specific and not ported.
+- Settling phase (composer hidden while history replays): **Mitigated** —
+  replay resets and re-delivers synchronously under a lock, so the hero does
+  not paint for existing sessions; fresh sessions are tracked explicitly.
+
+## Width axis
+
+- Content width resolves from the center column itself:
+  `clamp(680px, 64% of column, 880px)`, composer card = content + 32px,
+  transcript text inset 16px from the card edges: **Done**
+  (`shell_layout.py` center script publishes `--mp-reading-width`).
+- Dual drag handles in the gutters (both edges move, pointer-glow, wheel
+  forwards to the transcript), preference persisted in localStorage
+  (`magiplace.conversation.contentWidth`), handles only in the active chat
+  view: **Done**, exercised by `check_shell.py` (drag, persist, drag back).
+
+## Transcript
+
+- Native scrollport owns follow-tail: new replies pin to the bottom only
+  while following; scrolling away releases follow, restores the per-session
+  reading position on return, and reveals Jump-to-latest:
+  **Done** (`transcript.js`).
+- Turn rail: marks with the active turn current, keyboard-focusable jump
+  buttons, rail hidden in narrow containers: **Done** (DSH preview card and
+  virtualized rail are not ported; marks are ticks with tooltips).
+- Older-history paging ("Load earlier" with more/loading/processing/error
+  states): **Deferred** — `magimoire` `session/history` only slices
+  `sinceSeq` + `limit` from the start of the log, so there is no tail window
+  to page from. Needs a `beforeSeq`/tail parameter in magimoire, then a
+  prepend window in the timeline. Current replay loads up to 500 events.
+- Loading/error history hints and the file-open refusal dialog: **Deferred**
+  (minor; delivery failures surface as notifications today).
+
+## Process (work) rendering
+
+- One ordered work area per turn interleaving Thinking rows, progress
+  messages, and tool rows in arrival order; each row is its own disclosure;
+  the group collapses to "Worked for Ns" (or Stopped/Failed, opened) at turn
+  end; parallel results finish their original row:
+  **Done** (`turn_activity.py`, `events.py` projection).
+- Provider signature blocks are stripped from reasoning before display:
+  **Done** (`events.py`).
+- Tool details: source windows with line numbers and show-more, diff hunks
+  with added/removed lines, terminal sections with copy-command, raw
+  arguments/result fallback: **Done** (`tool_details.py` + `tool_details.js`).
+- Running indicator: live Running tool rows + header Active badge replace
+  DSH's whale/shimmer tail; the animated whale is brand-specific DSH chrome
+  and is not ported.
+
+## Composer seat
+
+- Dock cards above the input card (todos, goal, queue, approval/question/
+  plan takeovers), attachments rail, permission/plan/model seats, context
+  meter, stats pills below the card: **Present** via `nicegui-ai`
+  `MthComposer`.
+- Wheel over the composer chains to the transcript once the draft textarea
+  reaches its scroll edge: **Done** (center script; DSH gets this from the
+  seat living inside the scrollport — magiplace docks the composer below the
+  transcript instead, so no fade mask is needed).
+- Lexical editor with inline command/file/skill chips and per-command ghost
+  hints: **Deferred** to `nicegui-ai`; the composer is a textarea with
+  `/`, `$`, `@` popovers today. Upload-state rails (uploading/failed/retry
+  per attachment) are part of that tranche.
+
+## Inline global pages (Plugins, Automation tasks, Liveshare, Account, Workflow)
+
+- Replace the conversation in the center column while the sidebar stays:
+  **Done** (`inline_view_container`). DSH entry pages own their top chrome
+  the same way; magiplace pages carry a Back header row.
+
+## Explicit non-goals / mechanism differences
+
+- End reserve: DSH shrinks the transcript's end inset so panels can overlap
+  beside it. Magiplace docks the inspector as its own column, so the center
+  (and the width axis) simply re-resolves narrower — same readability, no
+  overlap inset.
+- Composer fade mask: unnecessary under the docked-seat layout (nothing
+  scrolls beneath the card).

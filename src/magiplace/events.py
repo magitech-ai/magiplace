@@ -77,21 +77,28 @@ def project_event(event: Any) -> list[UiEvent]:
         message = payload.get("message")
         blocks = message.get("content", []) if isinstance(message, dict) else []
         if isinstance(blocks, list):
+            has_calls = any(
+                isinstance(b, dict) and b.get("type") == "tool-call" for b in blocks
+            )
             for block in blocks:
                 if not isinstance(block, dict):
                     continue
                 block_type = block.get("type")
                 if block_type in ("text", "reasoning"):
-                    ui_kind = (
-                        "text-delta" if block_type == "text" else "reasoning-delta"
-                    )
-                    result.append(
-                        UiEvent(
-                            ui_kind,
-                            {"delta": str(block.get("text", ""))},
-                            raw,
-                        )
-                    )
+                    text = str(block.get("text", ""))
+                    if block_type == "reasoning":
+                        # Provider signatures are opaque, not readable reasoning.
+                        stripped = text.lstrip()
+                        if stripped.startswith("<signature>"):
+                            text = stripped.partition("</signature>")[2].lstrip("\r\n")
+                        if not text.strip():
+                            continue
+                        ui_kind = "reasoning-delta"
+                    else:
+                        ui_kind = "work-message" if has_calls else "text-delta"
+                        if ui_kind == "work-message" and not text.strip():
+                            continue
+                    result.append(UiEvent(ui_kind, {"delta": text}, raw))
         usage = payload.get("usage")
         if isinstance(usage, dict):
             input_tokens = int(usage.get("inputTokens", 0))

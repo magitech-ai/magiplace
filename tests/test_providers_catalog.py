@@ -285,9 +285,12 @@ class _CatalogTransport:
         self.credentials_result = credentials_result
         self.fail_credentials = fail_credentials
         self.calls: list[tuple[str, Any]] = []
+        self.prompt_received = asyncio.Event()
 
     async def call(self, method: str, params: object) -> Any:
         self.calls.append((method, params))
+        if method == "session/prompt":
+            self.prompt_received.set()
         if method == "llm/providers/list":
             if self.fail_providers:
                 raise RuntimeError("providers failed")
@@ -964,7 +967,7 @@ async def test_send_prompt_effort_and_preset_gating(
             )
             configure(ctrl)
             ctrl.send_prompt("hello")
-        await asyncio.sleep(0.35)
+        await asyncio.wait_for(transport.prompt_received.wait(), timeout=5)
         prompts = _prompt_params(transport)
         assert len(prompts) == 1
         return prompts[0]

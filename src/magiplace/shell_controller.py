@@ -67,6 +67,7 @@ from magiplace.scheduling import schedule_once
 from magiplace.settings_modal import SettingsModal, UiSettingsState
 from magiplace.shell_layout import ShellLayout
 from magiplace.shortcuts_modal import ShortcutsModal, ShortcutsRegistry
+from magiplace.turn_activity import TurnActivity
 
 # Suffixes the Inspector can render from a bounded host binary read.
 PREVIEWABLE_SUFFIXES = frozenset(
@@ -412,6 +413,8 @@ class ShellController:
         self.app.session_drawer.clear()
         self.app.session_drawer._build_ui()
         self.layout = ShellLayout(self.app)
+        self.activity = TurnActivity(self.app)
+        self.layout.transcript.props["session"] = session_id
         self._sync_autocomplete_sources()
         _schedule(self._hydrate_startup)
 
@@ -983,7 +986,7 @@ class ShellController:
                 turn = self.app.state.get_active_turn()
                 if turn is not None:
                     self._turn_event_seqs[turn.turn_id] = int(event.raw.get("seq", 0))
-            self.app.apply_ui_event(event.kind, event.payload, event.raw)
+            self.activity.apply(event)
             # Titles are log metadata. Keep the raw trajectory entry and
             # update the same chrome for live delivery and history replay.
             if event.raw.get("type") == "session/title":
@@ -1037,6 +1040,7 @@ class ShellController:
         self, text: str, attachments: list[dict[str, Any]] | None = None
     ) -> None:
         """Send a prompt for the active session through HostContract."""
+        self.layout.transcript.run_method("followLatest")
         target_session = self.state.active_session_id or self.session_id
         buffered = self._pending_options.get(target_session, {})
         params: dict[str, Any] = {
@@ -1175,7 +1179,9 @@ class ShellController:
     def select_session(self, session_id: str) -> None:
         """Switch active session id, rebind the live feed, and replay history."""
         self.layout.dismiss_sessions()
+        self.activity.reset()
         self.session_id = session_id
+        self.layout.transcript.props["session"] = session_id
         self.state.active_session_id = session_id
         self._restore_active_draft()
         if self.event_feed is not None:
@@ -1205,6 +1211,7 @@ class ShellController:
             # away and back shows each turn once, not duplicated.
             session = self.state.get_session(session_id)
             if session is not None:
+                self.activity.reset()
                 session.turns.clear()
                 session.trajectory.clear()
                 self.app.timeline.render_session(session)
@@ -1220,6 +1227,7 @@ class ShellController:
                         type=row.get("type", "raw"),
                         payload=row.get("payload", {}),
                         seq=seq,
+                        time=row.get("time"),
                     )
                 )
                 self._deliver(projected)
@@ -1804,6 +1812,8 @@ class ShellController:
             ).id
         self.state.active_session_id = session_id
         self.session_id = session_id
+        self.layout.transcript.props["session"] = session_id
+        self.activity.reset()
         self._restore_active_draft()
         self.layout.dismiss_sessions()
         self._fresh_sessions.add(session_id)
@@ -1853,6 +1863,7 @@ class ShellController:
                     )
                 self.state.active_session_id = child_id
                 self.session_id = child_id
+                self.layout.transcript.props["session"] = child_id
                 if self.event_feed is not None:
                     self.event_feed.switch_session(child_id)
                 self._refresh_session_drawer()
@@ -1956,8 +1967,15 @@ class ShellController:
             if self.session_id == session_id:
                 next_id = self.state.active_session_id or ""
                 self.session_id = next_id
+                self.activity.reset()
+                self.layout.transcript.props["session"] = next_id
+                self._restore_active_draft()
                 if self.event_feed is not None and next_id:
                     self.event_feed.switch_session(next_id)
+                if next_id:
+                    # The library rendered the fallback from state with its
+                    # legacy buckets; replay rebuilds the ordered work rows.
+                    _schedule_detached(self._replay_history, name="history-replay")
             self._refresh_session_drawer()
 
         _schedule_detached(_run, name="session-close")
@@ -2307,6 +2325,7 @@ class ShellController:
             self.app.composer.reasoning_effort = updated.reasoning_effort
             self.app.composer._update_model_btn_label()
         self.app.client.layout.props(f'data-appearance="{updated.theme_mode}"')
+        self.app.timeline.props(f'data-work-mode="{updated.work_details_mode}"')
         self.app.apply_settings(
             theme_mode=updated.theme_mode,
             text_font_size=updated.text_font_size,
