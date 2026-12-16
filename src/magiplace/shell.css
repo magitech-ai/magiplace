@@ -46,8 +46,9 @@ body:has(.mp-titlebar) { --mp-titlebar-height: 34px; }
      (680px floor, 64% preferred, 880px cap, dragged preference clamped). */
   --mp-reading-width: 680px;
   --mp-sidebar-width: 280px;
+  --mp-effective-sidebar: var(--mp-sidebar-width);
 }
-.mp-shell[data-collapsed="true"] { --mp-sidebar-width: 56px; }
+.mp-shell[data-collapsed="true"] { --mp-effective-sidebar: 56px; }
 .mp-shell > .mth-canvas { gap: 0; flex: 1 1 0; container-type: inline-size; }
 .mp-shell .mth-row-selected, .mp-settings .mth-row-selected {
   background: var(--mp-selected) !important;
@@ -84,11 +85,28 @@ body .q-dialog__inner > .q-card .q-field { max-width: 100%; }
 /* Session drawer. Keep its hierarchy legible when the component rebuilds
    for updated capabilities, grouping, search or a session change. */
 [data-drawer="sessions"] {
-  width: var(--mp-sidebar-width);
+  width: var(--mp-effective-sidebar);
   padding: 12px 11px 10px;
   height: 100%;
   font-size: 14px;
+  overflow: hidden;
+  transition: width 180ms ease;
 }
+@media (prefers-reduced-motion: reduce) {
+  [data-drawer="sessions"] { transition: none; }
+}
+/* While dragging, the edge must track the pointer, not the easing curve. */
+.mp-shell:has(.mp-sidebar-handle[data-dragging]) [data-drawer="sessions"] { transition: none; }
+/* Drag strip on the drawer's end edge (DSH AppFrame handle parity). */
+.mp-sidebar-handle {
+  position: absolute; top: 0; bottom: 0; z-index: 30;
+  left: calc(var(--mp-effective-sidebar) - 5px); width: 10px;
+  cursor: col-resize; touch-action: none;
+}
+.mp-sidebar-handle:hover, .mp-sidebar-handle[data-dragging] {
+  background: color-mix(in srgb, var(--mg-accent-primary) 45%, transparent);
+}
+.mp-shell[data-collapsed="true"] .mp-sidebar-handle { display: none; }
 [data-drawer="sessions"] .text-xs { font-size: 14px; }
 [data-drawer="sessions"] .font-medium { font-weight: 400; }
 [data-drawer="sessions"] > .nicegui-column:first-child { min-height: 0; gap: 12px; }
@@ -113,8 +131,7 @@ body [data-drawer="sessions"] .mth-btn-spread.q-btn.mth-btn-neutral {
   border-radius: 10px;
   border: 1px solid color-mix(in srgb, var(--mg-ink-primary) 14%, transparent) !important;
 }
-[data-drawer="sessions"] .mth-btn-spread .q-btn__content { justify-content: center !important; }
-[data-drawer="sessions"] .mth-btn-spread .mth-font-mono { display: none; }
+[data-drawer="sessions"] .mth-btn-spread .q-btn__content { justify-content: space-between !important; padding-inline: 2px; }
 [data-drawer="sessions"] .cursor-pointer { min-height: 32px; border-radius: 8px; }
 [data-drawer="sessions"] .cursor-pointer.text-xs {
   padding-inline: 8px;
@@ -127,7 +144,19 @@ body [data-drawer="sessions"] .mth-btn-spread.q-btn.mth-btn-neutral {
 [data-drawer="sessions"] .row.border-t .q-btn--round { width: 30px; height: 30px; }
 [data-drawer="sessions"] .row.border-t .q-icon { font-size: 16px; }
 [data-drawer="sessions"] .row.border-t .q-btn__content { gap: 6px; }
-[data-drawer="sessions"] .overflow-y-auto { min-height: 40px; padding-right: 0; }
+[data-drawer="sessions"] .overflow-y-auto {
+  min-height: 40px; padding-right: 0;
+  scrollbar-width: thin; scrollbar-color: transparent transparent;
+}
+[data-drawer="sessions"]:hover .overflow-y-auto,
+[data-drawer="sessions"]:focus-within .overflow-y-auto {
+  scrollbar-color: var(--mg-border-interactive) transparent;
+}
+[data-drawer="sessions"] .overflow-y-auto::-webkit-scrollbar-thumb { background: transparent; }
+[data-drawer="sessions"]:hover .overflow-y-auto::-webkit-scrollbar-thumb,
+[data-drawer="sessions"]:focus-within .overflow-y-auto::-webkit-scrollbar-thumb {
+  background: var(--mg-border-interactive);
+}
 [data-drawer="sessions"] .overflow-y-auto .border-l { border: 0; padding: 0; width: 100%; margin: 0; }
 [data-drawer="sessions"] .group.cursor-pointer { padding: 2px 6px 2px 30px; gap: 4px; }
 .mp-shell:has(.mp-page:not(.hidden)) [data-drawer="sessions"] .group.mth-row-selected {
@@ -215,7 +244,7 @@ body .mp-hero .q-btn.mth-btn-neutral {
 .mp-timeline .max-w-3xl { max-width: var(--mp-reading-width); }
 .mp-timeline .text-sm { font-size: var(--mg-font-size-text); }
 [data-drawer="tools"]:not(.absolute) {
-  width: min(45vw, calc(100vw - var(--mp-sidebar-width) - 405px));
+  width: min(45vw, calc(100vw - var(--mp-effective-sidebar) - 405px));
   min-width: 340px;
 }
 [data-drawer="tools"] .text-xs, [data-drawer="details"] .text-xs { font-size: 13px; }
@@ -535,5 +564,5 @@ body .mp-shell .mp-timeline + .q-btn.mth-btn-neutral .q-icon { color: var(--mg-i
 .mp-shell:has(.mp-page:not(.hidden)) .mp-width-handle,
 .mp-shell[data-width-handles="off"] .mp-width-handle { display: none; }
 @media (max-width: 639px) {
-  .mp-width-handle { display: none; }
+  .mp-width-handle, .mp-sidebar-handle { display: none; }
 }

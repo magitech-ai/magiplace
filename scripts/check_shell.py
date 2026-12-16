@@ -123,13 +123,73 @@ def host(*, desktop: bool, turn: bool = False) -> Iterator[tuple[str, Path]]:
                     process.kill()
 
 
+def wait_until(page: Page, check, what: str) -> None:
+    deadline = monotonic() + 6
+    while monotonic() < deadline:
+        if check():
+            return
+        page.wait_for_timeout(100)
+    raise AssertionError(f"timed out waiting for {what}")
+
+
+def drag_sidebar_handle(page: Page, dx: float) -> None:
+    box = page.locator(".mp-sidebar-handle").bounding_box()
+    assert box is not None
+    x = box["x"] + box["width"] / 2
+    y = box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    expect(page.locator(".mp-sidebar-handle")).to_have_attribute("data-dragging", "")
+    page.mouse.move(x + dx, y, steps=5)
+    page.mouse.up()
+
+
 def check_layout(page: Page) -> None:
     shell = page.locator(".mp-shell")
     drawer = page.locator('[data-drawer="sessions"]')
     expect(drawer).to_have_css("width", "280px")
+    expect(drawer).to_have_css("transition-duration", "0.18s")
     # Center 1280 - sidebar 280 = 1000; the width axis floors at 680px and
     # the composer card takes the content width plus 32px, as in DSH.
     expect(page.locator(".mth-composer-box")).to_have_css("width", "712px")
+    # Quiet scrollbars: transparent until the pointer enters the drawer.
+    page.mouse.move(900, 400)
+    session_list = drawer.locator(".overflow-y-auto")
+
+    def scrollbar_thumb() -> str:
+        return session_list.evaluate("el => getComputedStyle(el).scrollbarColor")
+
+    wait_until(
+        page,
+        lambda: scrollbar_thumb().startswith("rgba(0, 0, 0, 0)"),
+        "quiet scrollbar",
+    )
+    drawer.hover()
+    wait_until(
+        page,
+        lambda: not scrollbar_thumb().startswith("rgba(0, 0, 0, 0)"),
+        "scrollbar on hover",
+    )
+    # The build chip copies the version instead of navigating.
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    badge = page.locator(
+        '[data-drawer="sessions"] span:has(> [aria-label="MAGITECH"]) + span'
+    )
+    version = badge.inner_text()
+    badge.click()
+    expect(badge).to_have_text("Copied")
+    assert page.evaluate("navigator.clipboard.readText()") == version
+    expect(badge).to_have_text(version)
+    expect(drawer).to_have_css("width", "280px")
+    # Draggable sidebar width (264-420) persists across reload.
+    expect(page.locator(".mp-sidebar-handle")).to_be_visible()
+    drag_sidebar_handle(page, 40)
+    expect(drawer).to_have_css("width", "320px")
+    page.reload()
+    expect(page.locator('[data-drawer="sessions"]')).to_have_css("width", "320px")
+    drag_sidebar_handle(page, -40)
+    expect(page.locator('[data-drawer="sessions"]')).to_have_css("width", "280px")
+    drawer = page.locator('[data-drawer="sessions"]')
     page.set_viewport_size({"width": 768, "height": 768})
     expect(drawer).to_have_css("width", "56px")
     for width in (390, 320):
@@ -146,8 +206,11 @@ def check_layout(page: Page) -> None:
             assert left and right and left["x"] + left["width"] <= right["x"], bounds
     page.get_by_label("Open sessions").click()
     expect(drawer).to_be_visible()
+    expect(drawer).to_have_attribute("role", "dialog")
+    expect(drawer).to_have_attribute("aria-modal", "true")
     page.locator(".mp-scrim").click(position={"x": 310, "y": 150})
     expect(drawer).to_be_hidden()
+    expect(drawer).to_have_attribute("role", "navigation")
     page.keyboard.press("Control+k")
     expect(drawer.locator("input:visible")).to_be_focused()
     page.keyboard.press("Escape")
@@ -165,6 +228,20 @@ def check_layout(page: Page) -> None:
         drawer.get_by_text("New Session", exact=True).first.click()
         expect(page.locator(".mp-composer textarea")).to_be_focused()
     expect(drawer.get_by_text("New Session", exact=True)).to_have_count(2)
+    # Wheel over the drawer's chrome hands off into the session list.
+    session_list = drawer.locator(".overflow-y-auto")
+    for i in range(25):
+        if session_list.evaluate("el => el.scrollHeight > el.clientHeight + 50"):
+            break
+        # An untouched draft is reused; touch it so each click adds a row.
+        page.locator(".mp-composer textarea").click()
+        page.keyboard.type(f"draft {i}")
+        drawer.get_by_text("New Session", exact=True).first.click()
+    page.locator('[data-drawer="sessions"] [aria-label="MAGITECH"]').hover()
+    page.mouse.wheel(0, 800)
+    wait_until(
+        page, lambda: session_list.evaluate("el => el.scrollTop") > 0, "wheel handoff"
+    )
 
 
 def check_theme(page: Page) -> None:

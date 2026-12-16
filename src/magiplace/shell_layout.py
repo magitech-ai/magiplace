@@ -133,6 +133,115 @@ def install_shell_styles(mode: str) -> None:
           else init()
         })()
         </script>
+        <script>
+        // Sidebar chrome (DSH SidebarRoot/AppFrame parity): draggable width
+        // 264-420 persisted locally, wheel over the drawer's non-list chrome
+        // continues into the session list, and the build chip copies the
+        // version on click instead of navigating.
+        (function () {
+          if (window.__mpSidebarInit) return
+          window.__mpSidebarInit = true
+          const PREF_KEY = 'magiplace.sidebar.width'
+          const MIN = 264
+          const MAX = 420
+          const clamp = px => Math.min(MAX, Math.max(MIN, Math.round(px)))
+          const init = () => {
+            const shell = document.querySelector('.mp-shell')
+            const drawer = document.querySelector('[data-drawer="sessions"]')
+            if (!shell || !drawer) return
+            const applyPref = () => {
+              try {
+                const v = Number(localStorage.getItem(PREF_KEY))
+                if (Number.isFinite(v) && v > 0) {
+                  shell.style.setProperty('--mp-sidebar-width', `${clamp(v)}px`)
+                  return
+                }
+              } catch {}
+              shell.style.removeProperty('--mp-sidebar-width')
+            }
+            applyPref()
+            const handle = shell.querySelector('.mp-sidebar-handle')
+            if (handle) {
+              let drag = null
+              let raf = null
+              let latestX = 0
+              const applyLatest = () => {
+                raf = null
+                if (!drag) return
+                drag.width = clamp(drag.startWidth + (latestX - drag.originX))
+                shell.style.setProperty('--mp-sidebar-width', `${drag.width}px`)
+              }
+              const end = commit => {
+                if (!drag) return
+                if (raf !== null) {
+                  cancelAnimationFrame(raf)
+                  applyLatest()
+                }
+                if (commit && latestX !== drag.originX) {
+                  try { localStorage.setItem(PREF_KEY, String(drag.width)) } catch {}
+                }
+                drag = null
+                handle.toggleAttribute('data-dragging', false)
+                if (!commit) applyPref()
+              }
+              handle.addEventListener('pointerdown', event => {
+                if (event.button !== 0) return
+                event.preventDefault()
+                handle.setPointerCapture(event.pointerId)
+                const fromVar = parseFloat(
+                  getComputedStyle(shell).getPropertyValue('--mp-sidebar-width')
+                )
+                const width = Number.isFinite(fromVar) ? fromVar : drawer.clientWidth || 280
+                drag = { id: event.pointerId, originX: event.clientX, startWidth: width, width }
+                latestX = event.clientX
+                handle.toggleAttribute('data-dragging', true)
+              })
+              handle.addEventListener('pointermove', event => {
+                if (!drag || event.pointerId !== drag.id) return
+                latestX = event.clientX
+                raf ??= requestAnimationFrame(applyLatest)
+              })
+              handle.addEventListener('pointerup', event => { if (drag?.id === event.pointerId) end(true) })
+              handle.addEventListener('pointercancel', () => end(false))
+              handle.addEventListener('lostpointercapture', () => end(false))
+            }
+            document.addEventListener('wheel', event => {
+              if (event.ctrlKey || event.deltaY === 0) return
+              if (!drawer.contains(event.target)) return
+              const list = drawer.querySelector('.overflow-y-auto')
+              if (!list || list.contains(event.target)) return
+              let dy = event.deltaY
+              if (event.deltaMode === 1) dy *= 16
+              else if (event.deltaMode === 2) dy *= list.clientHeight
+              list.scrollTop += dy
+            }, { passive: true })
+            document.addEventListener('click', event => {
+              const badge = drawer.querySelector('span:has(> [aria-label="MAGITECH"]) + span')
+              if (!badge || !(event.target === badge || badge.contains(event.target))) return
+              event.stopPropagation()
+              event.preventDefault()
+              const version = badge.dataset.version ??= badge.textContent.trim()
+              badge.title = 'Copy version'
+              const feedback = text => {
+                badge.textContent = text
+                if (badge.dataset.timer) clearTimeout(Number(badge.dataset.timer))
+                badge.dataset.timer = String(
+                  setTimeout(() => { badge.textContent = version }, 1200)
+                )
+              }
+              if (navigator.clipboard?.writeText) {
+                navigator.clipboard.writeText(version)
+                  .then(() => feedback('Copied'))
+                  .catch(() => feedback('Copy failed'))
+              } else {
+                feedback('Copy failed')
+              }
+            }, { capture: true })
+          }
+          if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init)
+          else init()
+        })()
+        </script>
     """)
 
 
@@ -200,6 +309,7 @@ class ShellLayout:
                 .classes("mp-open-sessions mth-ink-secondary")
             )
             ui.element("div").classes("mp-scrim").on("click", self.dismiss_sessions)
+            ui.element("div").classes("mp-sidebar-handle").props('aria-hidden="true"')
             ui.element("q-resize-observer").props("debounce=50").on(
                 "resize", self._resize
             )
@@ -216,6 +326,7 @@ class ShellLayout:
         if self.app.session_drawer.collapsed != collapsed:
             self.app.toggle_sidebar()
         self.app.props(f'data-layout="{mode}"')
+        self._sync_drawer_semantics()
 
     def _drawer_changed(self, collapsed: bool) -> None:
         self.app.state.sidebar_collapsed = collapsed
@@ -223,6 +334,17 @@ class ShellLayout:
             self.wide_collapsed = collapsed
         self.app.props(f'data-collapsed="{str(collapsed).lower()}"')
         self.open_button.props(f'aria-expanded="{str(not collapsed).lower()}"')
+        self._sync_drawer_semantics()
+
+    def _sync_drawer_semantics(self) -> None:
+        """Phone drawer is a modal dialog; docked drawer stays navigation."""
+        dialog = self.mode == "phone" and not self.app.session_drawer.collapsed
+        drawer = self.app.session_drawer
+        drawer.props(f'role="{"dialog" if dialog else "navigation"}"')
+        if dialog:
+            drawer.props('aria-modal="true"')
+        else:
+            drawer._props.pop("aria-modal", None)
 
     def dismiss_sessions(self) -> bool:
         """Dismiss the phone overlay without collapsing a docked sidebar."""
