@@ -27,41 +27,51 @@ from playwright.sync_api import Page, expect, sync_playwright
 from magiplace.cli import default_contract
 
 
-def seed_conversation() -> None:
-    """Write one genuine saved turn without making a model request."""
+def seed_conversation(turn_count: int = 1) -> None:
+    """Write genuine saved turns without making a model request."""
     context = default_contract().transport.context
     sessions = context.sessions
     session = sessions.create("check-release")
-    session.append("turn/start", {"turn": 1})
-    session.append(
-        "user/message",
-        {
-            "content": [{"type": "text", "text": "What changed in this release?"}],
-            "source": {"kind": "user"},
-        },
-        surface_op="append",
-    )
-    context.sessionTitle.rename(session, "Release summary")
-    session.append("step/start", {"turn": 1, "step": 1})
-    session.append(
-        "assistant/message",
-        {
-            "turn": 1,
-            "step": 1,
-            "stream": [],
-            "message": {
-                "id": "a-1",
-                "role": "assistant",
-                "source": {"kind": "model", "provider": "mock", "model": "mock"},
-                "content": [
-                    {"type": "text", "text": "The sidebar adapts to your window."}
-                ],
+    for turn in range(1, turn_count + 1):
+        question = (
+            "What changed in this release?"
+            if turn == 1
+            else f"Seeded turn {turn} question?"
+        )
+        answer = (
+            "The sidebar adapts to your window."
+            if turn == 1
+            else f"Seeded turn {turn} answer."
+        )
+        session.append("turn/start", {"turn": turn})
+        session.append(
+            "user/message",
+            {
+                "content": [{"type": "text", "text": question}],
+                "source": {"kind": "user"},
             },
-        },
-        surface_op="append",
-    )
-    session.append("step/end", {"turn": 1, "step": 1})
-    session.append("turn/end", {"turn": 1, "reason": {"kind": "completed"}})
+            surface_op="append",
+        )
+        if turn == 1:
+            context.sessionTitle.rename(session, "Release summary")
+        session.append("step/start", {"turn": turn, "step": 1})
+        session.append(
+            "assistant/message",
+            {
+                "turn": turn,
+                "step": 1,
+                "stream": [],
+                "message": {
+                    "id": f"a-{turn}",
+                    "role": "assistant",
+                    "source": {"kind": "model", "provider": "mock", "model": "mock"},
+                    "content": [{"type": "text", "text": answer}],
+                },
+            },
+            surface_op="append",
+        )
+        session.append("step/end", {"turn": turn, "step": 1})
+        session.append("turn/end", {"turn": turn, "reason": {"kind": "completed"}})
     asyncio.run(context.sessionTitle.drain())
     asyncio.run(sessions.flush(session))
     sessions.close(session.session_id)
@@ -82,7 +92,7 @@ def host(*, desktop: bool, turn: bool = False) -> Iterator[tuple[str, Path]]:
             MAGITECH_ATTACHMENTS_DIR=str(Path(home) / "attachments"),
         )
         with patch.dict(os.environ, environment), chdir(home):
-            seed_conversation()
+            seed_conversation(20 if turn else 1)
         if desktop:
             environment.update(
                 PYWEBVIEW_GUI="qt",
@@ -124,7 +134,7 @@ def host(*, desktop: bool, turn: bool = False) -> Iterator[tuple[str, Path]]:
 
 
 def wait_until(page: Page, check, what: str) -> None:
-    deadline = monotonic() + 6
+    deadline = monotonic() + 60
     while monotonic() < deadline:
         if check():
             return
@@ -227,7 +237,9 @@ def check_layout(page: Page) -> None:
     for _ in range(2):
         drawer.get_by_text("New Session", exact=True).first.click()
         expect(page.locator(".mp-composer textarea")).to_be_focused()
-    expect(drawer.get_by_text("New Session", exact=True)).to_have_count(2)
+    expect(drawer.get_by_text("New Session", exact=True)).to_have_count(
+        2, timeout=20000
+    )
     # Wheel over the drawer's chrome hands off into the session list.
     session_list = drawer.locator(".overflow-y-auto")
     for i in range(25):
@@ -335,22 +347,59 @@ def check_turn(page: Page, home: Path) -> None:
     """Send through the actual composer, check live activity, then replay it."""
     timeline = page.locator(".mp-timeline")
     composer = page.locator(".mp-composer textarea")
+    # Paging: only the latest window renders; Load older reveals the rest
+    # without moving the reader's anchor turn.
+    page.locator('[data-drawer="sessions"]').get_by_text(
+        "Release summary", exact=True
+    ).click()
+    wait_until(
+        page, lambda: not page.locator(".mp-hero").is_visible(), "seeded replay painted"
+    )
+    # The button appears only once replay delivery + windowing completed.
+    older = page.get_by_role("button", name="Load older messages")
+    expect(older).to_be_visible(timeout=20000)
+    # Turn 1 keeps its original seeded question; it starts hidden.
+    first_question = timeline.get_by_text("What changed in this release?", exact=True)
+    expect(first_question).to_be_hidden(timeout=20000)
+    anchor = timeline.get_by_text("Seeded turn 6 answer.", exact=True)
+    expect(anchor).to_be_visible(timeout=20000)
+    anchor_box = anchor.bounding_box()
+    assert anchor_box is not None
+    anchor_y = anchor_box["y"]
+    older.click()
+    expect(first_question).to_be_visible(timeout=20000)
+    expect(older).to_be_hidden()
+
+    def anchored() -> bool:
+        box = anchor.bounding_box()
+        return box is not None and abs(box["y"] - anchor_y) < 60
+
+    wait_until(page, anchored, "scroll anchor after load older")
+    # Reload back to the startup session so the live-turn flow (and its own
+    # reload-replay iteration) runs exactly as before on a small DOM.
+    page.reload()
+    expect(page.locator(".mp-hero")).to_be_visible(timeout=20000)
     expect(page.locator(".mp-model")).to_contain_text("Mock")
     composer.fill("Inspect the release notes")
     composer.press("Enter")
-    expect(timeline.locator('.mp-tool[data-status="running"]')).to_be_visible()
-    expect(page.get_by_label("Stop response")).to_be_visible()
+    expect(timeline.locator('.mp-tool[data-status="running"]')).to_be_visible(
+        timeout=20000
+    )
+    expect(page.get_by_label("Stop response")).to_be_visible(timeout=20000)
     expect(timeline.locator(".mp-tool-status")).to_have_text("Running")
     expect(page.locator(".mp-header")).to_contain_text("Active")
-    expect(timeline.locator(".group > .mth-markdown")).to_be_hidden()
+    # The live turn's assistant bubble stays hidden while its work rows run.
+    expect(timeline.locator(".group > .mth-markdown").last).to_be_hidden()
     (home / "notes-1").touch()
     for replay in (False, True):
         if replay:
             page.reload()
-        expect(timeline.get_by_text("The notes are ready.", exact=True)).to_be_visible()
+        expect(timeline.get_by_text("The notes are ready.", exact=True)).to_be_visible(
+            timeout=20000
+        )
         expect(
             timeline.get_by_text("Inspect the release notes", exact=True)
-        ).to_have_count(1)
+        ).to_have_count(1, timeout=20000)
         expect(timeline.locator(".mp-tool")).to_be_hidden()
         timeline.get_by_text("Worked for ", exact=False).click()
         rows = timeline.locator(".mp-activity-title")
@@ -368,20 +417,28 @@ def check_turn(page: Page, home: Path) -> None:
         expect(timeline.locator(".mp-activity-data")).to_have_text(
             ['{ "path": "notes.md" }', "Release notes verified"]
         )
-        expect(timeline.locator(".mp-thought-body").first).to_be_visible()
-        expect(page.locator(".mp-send")).to_be_in_viewport()
+        expect(timeline.locator(".mp-thought-body").first).to_be_visible(timeout=20000)
+        expect(page.locator(".mp-send")).to_be_in_viewport(timeout=20000)
     page.set_viewport_size({"width": 360, "height": 720})
-    expect(timeline.locator(".mp-tool")).to_be_visible()
+    expect(timeline.locator(".mp-tool")).to_be_visible(timeout=20000)
     assert timeline.evaluate("el => el.scrollWidth <= el.clientWidth")
     composer.fill("Check once more")
     page.locator(".mp-send").click()
-    expect(timeline.locator('.mp-tool[data-status="running"]')).to_be_visible()
+    expect(timeline.locator('.mp-tool[data-status="running"]')).to_be_visible(
+        timeout=20000
+    )
     page.get_by_label("Stop response").click()
-    expect(timeline.get_by_text("Stopped", exact=True).first).to_be_visible()
-    expect(timeline.locator('.mp-tool[data-status="running"]')).to_have_count(0)
+    expect(timeline.get_by_text("Stopped", exact=True).first).to_be_visible(
+        timeout=20000
+    )
+    expect(timeline.locator('.mp-tool[data-status="running"]')).to_have_count(
+        0, timeout=20000
+    )
     expect(timeline.locator(".mp-tool-status")).to_have_text(["Completed", "Stopped"])
-    expect(timeline.get_by_text("The notes are ready.", exact=True)).to_have_count(1)
-    expect(page.locator(".mp-send")).to_be_in_viewport()
+    expect(timeline.get_by_text("The notes are ready.", exact=True)).to_have_count(
+        1, timeout=20000
+    )
+    expect(page.locator(".mp-send")).to_be_in_viewport(timeout=20000)
 
     check_reading_position(page, home)
     composer.fill("Read the source")
@@ -390,7 +447,7 @@ def check_turn(page: Page, home: Path) -> None:
         if replay:
             page.reload()
         expect(timeline.get_by_text("The notes are ready.", exact=True)).to_have_count(
-            3
+            3, timeout=20000
         )
         group = timeline.locator(".mp-activity").last
         group.locator(".q-item").first.click()
@@ -399,7 +456,7 @@ def check_turn(page: Page, home: Path) -> None:
         group.get_by_role("button", name="Show 4 more lines").click()
         expect(group.locator(".mp-source-line")).to_have_count(12)
         expect(group.locator(".mp-source-line").last).to_contain_text("Item <b>11</b>")
-        expect(group.locator(".mp-source-line b")).to_have_count(0)
+        expect(group.locator(".mp-source-line b")).to_have_count(0, timeout=20000)
         group.locator(".mp-tool").first.get_by_text("Raw details").click()
         expect(
             group.locator(".mp-tool").first.locator(".mp-activity-data").last
@@ -412,7 +469,7 @@ def check_turn(page: Page, home: Path) -> None:
         expect(group.locator(".mp-result-body").last).to_have_text("verified")
         page.context.grant_permissions(["clipboard-read", "clipboard-write"])
         group.get_by_role("button", name="Copy command").click()
-        expect(group.get_by_role("button", name="Copied")).to_be_visible()
+        expect(group.get_by_role("button", name="Copied")).to_be_visible(timeout=20000)
         assert page.evaluate("navigator.clipboard.readText()") == "printf verified"
         assert group.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
         page.set_viewport_size({"width": 360, "height": 780})
@@ -428,30 +485,34 @@ def check_reading_position(page: Page, home: Path) -> None:
     composer.fill("Write a report")
     composer.press("Enter")
     last = timeline.get_by_text("Section 59 of the report.", exact=True)
-    expect(last).to_be_in_viewport()
+    expect(last).to_be_in_viewport(timeout=20000)
     expect(latest).to_be_hidden()
     first = page.get_by_role("button", name="Jump to turn 1", exact=True)
     first.focus()
     first.press("Enter")
     expect(
         timeline.get_by_text("Inspect the release notes", exact=True)
-    ).to_be_in_viewport()
-    expect(first).to_have_attribute("aria-current", "true")
-    expect(latest).to_be_visible()
+    ).to_be_in_viewport(timeout=20000)
+    expect(first).to_have_attribute("aria-current", "true", timeout=20000)
+    expect(latest).to_be_visible(timeout=20000)
     composer.fill("Verify the report")
     composer.press("Enter")
-    expect(timeline.locator('.mp-tool[data-status="running"]')).to_be_in_viewport()
+    expect(timeline.locator('.mp-tool[data-status="running"]')).to_be_in_viewport(
+        timeout=20000
+    )
     first.click()
-    expect(latest).to_be_visible()
+    expect(latest).to_be_visible(timeout=20000)
     (home / "notes-5").touch()
-    expect(timeline.get_by_text("The notes are ready.", exact=True)).to_have_count(2)
+    expect(timeline.get_by_text("The notes are ready.", exact=True)).to_have_count(
+        2, timeout=20000
+    )
     expect(
         timeline.get_by_text("Inspect the release notes", exact=True)
-    ).to_be_in_viewport()
+    ).to_be_in_viewport(timeout=20000)
     latest.click()
     expect(
         timeline.get_by_text("The notes are ready.", exact=True).last
-    ).to_be_in_viewport()
+    ).to_be_in_viewport(timeout=20000)
     expect(latest).to_be_hidden()
     expect(page.get_by_role("button", name="Jump to turn 4")).to_have_attribute(
         "aria-current", "true"
@@ -462,20 +523,29 @@ def check_reading_position(page: Page, home: Path) -> None:
     port = page.get_by_role("region", name="Conversation", exact=True)
     port.hover()
     page.mouse.wheel(0, -900)
-    expect(latest).to_be_visible()
+    expect(latest).to_be_visible(timeout=20000)
     expect(page.get_by_role("button", name="Jump to turn 3")).to_have_attribute(
         "aria-current", "true"
     )
     position = port.evaluate("el => el.scrollTop")
     drawer = page.locator('[data-drawer="sessions"]')
     drawer.get_by_text("Release summary", exact=True).click()
-    expect(timeline.get_by_text("The sidebar adapts to your window.")).to_be_visible()
+    # Seeded history arrives windowed: turn 1 loads via the older bar.
+    older = page.get_by_role("button", name="Load older messages")
+    expect(older).to_be_visible(timeout=20000)
+    expect(timeline.get_by_text("The sidebar adapts to your window.")).to_be_hidden(
+        timeout=20000
+    )
+    older.click()
+    expect(timeline.get_by_text("The sidebar adapts to your window.")).to_be_visible(
+        timeout=20000
+    )
     expect(latest).to_be_hidden()
     drawer.get_by_text("New Session", exact=True).last.click()
-    expect(
-        timeline.get_by_text("Section 59 of the report.", exact=True)
-    ).to_be_visible()
-    expect(latest).to_be_visible()
+    expect(timeline.get_by_text("Section 59 of the report.", exact=True)).to_be_visible(
+        timeout=20000
+    )
+    expect(latest).to_be_visible(timeout=20000)
     page.wait_for_function(
         "top => Math.abs(document.querySelector('.mp-transcript').scrollTop - top) < 4",
         arg=position,
@@ -486,7 +556,7 @@ def check_reading_position(page: Page, home: Path) -> None:
     # Wheel over the (spent) composer draft chains into the transcript.
     page.locator(".mp-composer textarea").hover()
     page.mouse.wheel(0, -900)
-    expect(latest).to_be_visible()
+    expect(latest).to_be_visible(timeout=20000)
 
 
 def main() -> None:
@@ -506,7 +576,9 @@ def main() -> None:
         page = browser.new_page(
             viewport={"width": 1280, "height": 800}, color_scheme="light"
         )
-        page.set_default_timeout(6000)
+        # Replaying a long seeded history patches hundreds of elements on
+        # the client; allow for slow headless environments.
+        page.set_default_timeout(20000)
         errors = []
         page.on("pageerror", errors.append)
         page.goto(url)

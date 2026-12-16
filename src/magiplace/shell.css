@@ -469,12 +469,15 @@ body .mp-shell .mp-timeline + .q-btn.mth-btn-neutral {
 }
 body .mp-shell .mp-timeline + .q-btn.mth-btn-neutral .q-icon { color: var(--mg-ink-primary) !important; font-size: 18px; }
 
-.mp-timeline .q-scrollarea__content { height: 100%; padding: 0; }
+.mp-timeline .q-scrollarea__content {
+  height: 100%; padding: 0; display: flex; flex-direction: column;
+}
 .mp-transcript {
-  width: 100%; height: 100%; min-height: 0; overflow-y: auto;
+  width: 100%; flex: 1 1 auto; height: auto; min-height: 0; overflow-y: auto;
   overscroll-behavior: contain; scrollbar-width: thin; padding-inline: 16px;
 }
 .mp-transcript > .nicegui-column { padding-block: 12px 24px; }
+.mp-older { flex: 0 0 auto; align-self: center; margin: 4px 0 2px; font-size: 13px; }
 .mp-transcript:focus-visible { outline: 1px solid var(--mg-border-interactive); outline-offset: -1px; }
 .mp-timeline:not([data-reading-history]) + .mp-latest { display: none !important; }
 /* The rail anchors to the start edge; the end gutter belongs to the
