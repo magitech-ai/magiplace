@@ -149,12 +149,17 @@ def install_shell_styles(mode: str) -> None:
             const shell = document.querySelector('.mp-shell')
             const drawer = document.querySelector('[data-drawer="sessions"]')
             if (!shell || !drawer) return
-            try {
-              const v = Number(localStorage.getItem(PREF_KEY))
-              if (Number.isFinite(v) && v > 0) {
-                shell.style.setProperty('--mp-sidebar-width', `${clamp(v)}px`)
-              }
-            } catch {}
+            const applyPref = () => {
+              try {
+                const v = Number(localStorage.getItem(PREF_KEY))
+                if (Number.isFinite(v) && v > 0) {
+                  shell.style.setProperty('--mp-sidebar-width', `${clamp(v)}px`)
+                  return
+                }
+              } catch {}
+              shell.style.removeProperty('--mp-sidebar-width')
+            }
+            applyPref()
             const handle = shell.querySelector('.mp-sidebar-handle')
             if (handle) {
               let drag = null
@@ -177,6 +182,7 @@ def install_shell_styles(mode: str) -> None:
                 }
                 drag = null
                 handle.toggleAttribute('data-dragging', false)
+                if (!commit) applyPref()
               }
               handle.addEventListener('pointerdown', event => {
                 if (event.button !== 0) return
@@ -216,10 +222,20 @@ def install_shell_styles(mode: str) -> None:
               event.preventDefault()
               const version = badge.dataset.version ??= badge.textContent.trim()
               badge.title = 'Copy version'
-              navigator.clipboard?.writeText(version).then(() => {
-                badge.textContent = 'Copied'
-                setTimeout(() => { badge.textContent = version }, 1200)
-              }).catch(() => {})
+              const feedback = text => {
+                badge.textContent = text
+                if (badge.dataset.timer) clearTimeout(Number(badge.dataset.timer))
+                badge.dataset.timer = String(
+                  setTimeout(() => { badge.textContent = version }, 1200)
+                )
+              }
+              if (navigator.clipboard?.writeText) {
+                navigator.clipboard.writeText(version)
+                  .then(() => feedback('Copied'))
+                  .catch(() => feedback('Copy failed'))
+              } else {
+                feedback('Copy failed')
+              }
             }, { capture: true })
           }
           if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init)
@@ -323,10 +339,12 @@ class ShellLayout:
     def _sync_drawer_semantics(self) -> None:
         """Phone drawer is a modal dialog; docked drawer stays navigation."""
         dialog = self.mode == "phone" and not self.app.session_drawer.collapsed
-        self.app.session_drawer.props(
-            f'role="{"dialog" if dialog else "navigation"}" '
-            f'aria-modal="{str(dialog).lower()}"'
-        )
+        drawer = self.app.session_drawer
+        drawer.props(f'role="{"dialog" if dialog else "navigation"}"')
+        if dialog:
+            drawer.props('aria-modal="true"')
+        else:
+            drawer._props.pop("aria-modal", None)
 
     def dismiss_sessions(self) -> bool:
         """Dismiss the phone overlay without collapsing a docked sidebar."""

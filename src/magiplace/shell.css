@@ -92,12 +92,11 @@ body .q-dialog__inner > .q-card .q-field { max-width: 100%; }
   overflow: hidden;
   transition: width 180ms ease;
 }
-[data-drawer="sessions"] > .nicegui-column { animation: mp-drawer-in 180ms ease; }
-@keyframes mp-drawer-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   [data-drawer="sessions"] { transition: none; }
-  [data-drawer="sessions"] > .nicegui-column { animation: none; }
 }
+/* While dragging, the edge must track the pointer, not the easing curve. */
+.mp-shell:has(.mp-sidebar-handle[data-dragging]) [data-drawer="sessions"] { transition: none; }
 /* Drag strip on the drawer's end edge (DSH AppFrame handle parity). */
 .mp-sidebar-handle {
   position: absolute; top: 0; bottom: 0; z-index: 30;

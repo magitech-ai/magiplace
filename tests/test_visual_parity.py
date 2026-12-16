@@ -630,4 +630,4 @@ async def test_sidebar_handle_and_phone_dialog_semantics(gui: User) -> None:
         assert drawer.props.get("aria-modal") == "true"
         shell.toggle_sidebar()
         assert drawer.props.get("role") == "navigation"
-        assert drawer.props.get("aria-modal") == "false"
+        assert drawer.props.get("aria-modal") is None

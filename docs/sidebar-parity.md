@@ -16,10 +16,11 @@ the phone overlay. Status: **Present** / **Gap** / **Deferred** (owner repo).
 - Collapse/expand: DSH freezes the wide content at its expanded width,
   fades it over 150ms while the grid track slides, then swaps in the rail
   icons entering from the same offset; only the foot settings control fades.
-  Magiplace: 180ms width transition on the drawer plus a fade-in on the
-  swapped inner column. **Done (approximation)** — the builder swap is
+  Magiplace: 180ms width transition on the drawer; the swapped inner
+  column appears instantly. **Done (approximation)** — the builder swap is
   instant in the component, so there is no frozen-content crossfade; the
   staged swap is a `nicegui-ai` follow-up if the approximation reads poorly.
+  The transition pauses while the width handle is dragging.
 - Widths: drag-resize 264–420 persisted, 280 default, 56 rail, 0-width
   presentations on some desktop chromes. Magiplace: edge drag handle
   publishing `--mp-sidebar-width`, persisted in
