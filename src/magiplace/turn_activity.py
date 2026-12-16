@@ -209,5 +209,5 @@ class TurnActivity:
             "aborted",
             "interrupted",
             "error",
-        ) or self.app.timeline.work_details_mode in ("detailed", "verbose")
+        ) or self.app.timeline.work_details_mode in ("detailed", "expanded", "verbose")
         self.reset()

@@ -74,6 +74,7 @@ export default {
         this.restorePosition();
         this.replaying = false;
       }
+      if (turns.length === 0) this.replaying = false;
       this.turns = turns;
       this.marks = this.rail ? Array.from(this.rail.querySelectorAll('button')) : [];
       this.marks.forEach((button, i) => button.setAttribute('aria-label', 'Jump to turn ' + (i + 1)));
@@ -105,7 +106,9 @@ export default {
       this.sample();
     },
     scheduleRestoreSettle() {
-      if (this.restoreTimer) return;
+      // Debounce: each still-growing batch restarts the quiet window, so the
+      // settle only fires once replay has actually stopped arriving.
+      if (this.restoreTimer) clearTimeout(this.restoreTimer);
       this.restoreTimer = setTimeout(() => {
         this.restoreTimer = null;
         if (this.restoreTop === undefined) return;

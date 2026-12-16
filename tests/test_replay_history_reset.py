@@ -381,14 +381,14 @@ async def test_replay_preserves_work_duration_and_tool_identity(
         ctrl = ShellController(
             contract, Principal("owner"), session_id="s1", projector=EventProjector()
         )
-        for mode in ("standard", "detailed", "verbose", "compact"):
+        for mode in ("standard", "detailed", "expanded", "verbose", "compact"):
             ctrl.app.timeline.set_work_details_mode(mode)
             await ctrl._replay_history()
             turn = ctrl.state.get_active_turn()
             assert turn and len(turn.tool_calls) == 1
             group = ctrl.app.timeline._work_accordions[turn.turn_id]
             assert group.text == "Worked for 9s"
-            assert group.value == (mode in ("detailed", "verbose"))
+            assert group.value == (mode in ("detailed", "expanded", "verbose"))
             assert [
                 e.text for e in group.descendants() if isinstance(e, ui.label)
             ].count("No output") == 1

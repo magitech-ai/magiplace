@@ -187,9 +187,9 @@ def drag_width_handle(page: Page, side: str, dx: float) -> None:
     y = box["y"] + box["height"] / 2
     page.mouse.move(x, y)
     page.mouse.down()
-    expect(
-        page.locator(f'.mp-width-handle[data-side="{side}"]')
-    ).to_have_attribute("data-dragging", "")
+    expect(page.locator(f'.mp-width-handle[data-side="{side}"]')).to_have_attribute(
+        "data-dragging", ""
+    )
     page.mouse.move(x + dx, y, steps=5)
     page.mouse.up()
 
