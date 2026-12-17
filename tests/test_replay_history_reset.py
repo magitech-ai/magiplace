@@ -206,6 +206,35 @@ async def test_replay_history_surfaces_loading_and_error(
         assert not ctrl.layout.error_hint.visible
         ctrl.layout.show_history_loading(False)
         assert not ctrl.layout.loading_hint.visible
+        # The DOM class must track visibility, including on the first show.
+        # NiceGUI only removes "hidden" when the visible value changes, so
+        # constructing with the class and value already True would be a no-op.
+        ctrl.layout.show_history_loading(True)
+        assert "hidden" not in ctrl.layout.loading_hint.classes
+        ctrl.layout.show_history_loading(False)
+        assert "hidden" in ctrl.layout.loading_hint.classes
+
+
+async def test_replay_delivery_failure_surfaces_error(
+    replay_gui: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A malformed row during delivery shows an error instead of hanging in loading."""
+    transport = _FakeTransport()
+    contract = HostContract(transport)  # type: ignore[arg-type]
+    await replay_gui.open("/replay-probe")
+    with replay_gui:
+        ctrl = ShellController(
+            contract,
+            Principal("owner", "delivery-error"),
+            session_id="s1",
+            projector=EventProjector(),
+        )
+        # A malformed seq escapes int() in the delivery loop (after fetch).
+        transport.history_rows = [{"type": "raw", "seq": "not-an-int", "payload": {}}]
+        await ctrl._replay_history()
+        assert not ctrl.layout.loading_hint.visible
+        assert ctrl.layout.error_hint.visible
+        assert "Could not load conversation history" in ctrl.layout.error_label.text
 
 
 async def test_select_session_runs_replay_as_background_task(

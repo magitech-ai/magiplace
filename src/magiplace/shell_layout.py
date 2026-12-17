@@ -376,15 +376,15 @@ class ShellLayout:
             # History load status hints (DSH ChatView openState hints). These
             # sit outside the transcript slot so replay clears only the turns.
             with ui.row().classes(
-                "mp-history-hint w-full justify-center py-2 hidden"
+                "mp-history-hint w-full justify-center py-2"
             ) as self.loading_hint:
                 ui.spinner(size="sm")
                 ui.label("Loading conversation history...").classes(
                     "text-xs mth-ink-muted"
                 )
-            self.error_hint = ui.element("div").classes(
-                "mp-history-error w-full hidden"
-            )
+            self.loading_hint.set_visibility(False)
+            self.error_hint = ui.element("div").classes("mp-history-error w-full")
+            self.error_hint.set_visibility(False)
             with self.error_hint:
                 with ui.row().classes(
                     "w-full items-center gap-2 px-3 py-2 mth-recessed rounded-xl"

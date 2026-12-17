@@ -1255,39 +1255,47 @@ class ShellController:
                 # the lock); delivering now would append to the wrong session.
                 # The queued replay owns the status hints from here.
                 return
-            # Replay is not idempotent by itself: the app select handler already
-            # re-rendered this session's state turns, and delivery below appends
-            # via add_turn/render_turn. Reset state + timeline first so switching
-            # away and back shows each turn once, not duplicated.
-            session = self.state.get_session(session_id)
-            if session is not None:
-                self.activity.reset()
-                session.turns.clear()
-                session.trajectory.clear()
-                self.app.timeline.render_session(session)
-                self.app.trajectory_view.set_entries([])
-            seqs: list[int] = []
-            for row in events:
-                if not isinstance(row, dict):
-                    continue
-                seq = int(row.get("seq", 0))
-                seqs.append(seq)
-                projected = self.projector.feed(
-                    SimpleNamespace(
-                        type=row.get("type", "raw"),
-                        payload=row.get("payload", {}),
-                        seq=seq,
-                        time=row.get("time"),
+            try:
+                # Replay is not idempotent by itself: the app select handler
+                # already re-rendered this session's state turns, and delivery
+                # below appends via add_turn/render_turn. Reset state + timeline
+                # first so switching away and back shows each turn once.
+                session = self.state.get_session(session_id)
+                if session is not None:
+                    self.activity.reset()
+                    session.turns.clear()
+                    session.trajectory.clear()
+                    self.app.timeline.render_session(session)
+                    self.app.trajectory_view.set_entries([])
+                seqs: list[int] = []
+                for row in events:
+                    if not isinstance(row, dict):
+                        continue
+                    seq = int(row.get("seq", 0))
+                    seqs.append(seq)
+                    projected = self.projector.feed(
+                        SimpleNamespace(
+                            type=row.get("type", "raw"),
+                            payload=row.get("payload", {}),
+                            seq=seq,
+                            time=row.get("time"),
+                        )
                     )
+                    self._deliver(projected)
+                if self.event_feed is not None:
+                    # Keep the next live poll from re-delivering replayed seqs.
+                    self.event_feed.seed_cursor(seqs)
+                self.ingested = len(self.projector.events)
+                self._apply_turn_window(session)
+                self._restore_inspector_tab()
+                self.layout.clear_history_status()
+            except Exception as exc:
+                # A malformed row or a failing projector/delivery must not
+                # leave the loading spinner up forever with no retry path.
+                self.layout.show_history_error(
+                    f"Could not load conversation history: {exc}"
                 )
-                self._deliver(projected)
-            if self.event_feed is not None:
-                # Keep the next live poll from re-delivering replayed seqs.
-                self.event_feed.seed_cursor(seqs)
-            self.ingested = len(self.projector.events)
-            self._apply_turn_window(session)
-            self._restore_inspector_tab()
-            self.layout.clear_history_status()
+                self._restore_inspector_tab()
         # session.stats is the single source for contextWindow; loading it on
         # activation (not only on Stats-tab open) lets the meter render.
         await self._load_stats()
