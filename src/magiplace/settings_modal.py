@@ -249,7 +249,7 @@ class SettingsModal(ui.dialog):
             # The show handler may have focused the pre-restore button;
             # re-target focus/scroll to the restored section when visible.
             ui.run_javascript(
-                """() => {
+                """{
                     const button = document.querySelector(
                         '.mp-settings-nav [aria-current="page"]'
                     )

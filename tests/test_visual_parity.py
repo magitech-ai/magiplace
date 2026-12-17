@@ -786,6 +786,7 @@ async def test_transient_frames_are_session_scoped_and_never_replayed(
         await ctrl.poll_live()
         assert ctrl.activity.answer and ctrl.activity.answer.content == "**Ready** now"
         frame("end", "text-only")
+        turn.is_deliberating = False
         await ctrl.poll_live()
         assert ctrl.activity.answer is None
         assert not turn.assistant_text
