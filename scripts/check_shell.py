@@ -342,14 +342,30 @@ def check_settings(page: Page) -> None:
     expect(dialog.get_by_text("How will you use Magiplace?")).to_be_visible()
     dialog.locator('[data-onboarding-purpose="development"]').click()
     dialog.get_by_role("button", name="Next").click()
-    expect(dialog.get_by_text("Response Detail Level")).to_be_visible()
+    wait_until(
+        page,
+        lambda: dialog.get_by_text("Response Detail Level").is_visible(),
+        "onboarding process step",
+    )
     dialog.locator('[data-onboarding-process="detailed"]').click()
     dialog.get_by_role("button", name="Finish").click()
-    expect(dialog.get_by_text("You're all set!")).to_be_visible()
+    wait_until(
+        page,
+        lambda: dialog.get_by_text("You're all set!").is_visible(),
+        "onboarding completion",
+    )
     dialog.get_by_role("button", name="Restart setup").click()
-    expect(dialog.get_by_text("Welcome to Magiplace", exact=True)).to_be_visible()
+    wait_until(
+        page,
+        lambda: dialog.get_by_text("Welcome to Magiplace", exact=True).is_visible(),
+        "onboarding restart",
+    )
     dialog.get_by_role("button", name="Skip setup").click()
-    expect(dialog.get_by_text("You're all set!")).to_be_visible()
+    wait_until(
+        page,
+        lambda: dialog.get_by_text("You're all set!").is_visible(),
+        "onboarding skip",
+    )
     page.keyboard.press("Escape")
 
 
@@ -560,17 +576,17 @@ def check_conversation(page: Page) -> None:
     # Fullscreen expand covers the shell; collapsing restores docked width.
     # Header icon buttons carry no text (SVG icons): expand is the 10th
     # button, close the 11th, after the nine labeled tab buttons.
-    tools.locator("button").nth(9).click()
+    tools.get_by_role("button", name="Toggle fullscreen inspector").click()
     wait_until(
         page,
         lambda: (tools.bounding_box() or {"width": 0})["width"] > 1200,
         "tools fullscreen",
     )
-    tools.locator("button").nth(9).click()
+    tools.get_by_role("button", name="Toggle fullscreen inspector").click()
     expect(tools).to_have_css("width", "576px")
     # Closing from inside returns focus to the header toggle.
     files_btn.click()
-    tools.locator("button").nth(10).click()
+    tools.get_by_role("button", name="Close inspector").click()
     expect(tools).to_be_hidden()
     wait_until(
         page,

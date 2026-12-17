@@ -655,6 +655,18 @@ async def test_inspector_handle_and_per_session_tab_memory(
         ]
         assert len(handles) == 1
         drawer = controller.app.inspector_drawer
+        # Host-stable hooks for the inspector header controls, independent of
+        # how many tab buttons the component version renders.
+        assert (
+            drawer.expand_btn.props.get("aria-label") == "Toggle fullscreen inspector"
+        )
+        close_buttons = [
+            el
+            for el in drawer.descendants()
+            if el.__class__.__name__ == "Button" and el._props.get("icon") == "close"  # noqa: SLF001
+        ]
+        assert close_buttons
+        assert close_buttons[0].props.get("aria-label") == "Close inspector"
         drawer.set_tab("files")
         assert controller._inspector_tabs["s-1"] == "files"
         # Guide-card jumps go through the same recording wrapper.
