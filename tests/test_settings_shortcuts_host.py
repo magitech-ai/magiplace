@@ -221,7 +221,7 @@ async def test_onboarding_flow_steps_and_persistence(settings_gui: User) -> None
 
         # Continue Later marks credit funded and advances to Purpose
         settings_gui.find("Continue Later").click()
-        assert state.onboarding_credit_funded is True
+        assert state.onboarding_credit_funded is False
         assert state.onboarding_step == "purpose"
 
         # Choose a purpose, then advance to Process
@@ -278,34 +278,23 @@ async def test_onboarding_flow_steps_and_persistence(settings_gui: User) -> None
     assert applied and applied[-1].onboarding_completed is True
 
 
-async def test_onboarding_invalid_step_recharge_and_back(settings_gui: User) -> None:
-    """Unknown step falls back to welcome; recharge and back paths are reachable."""
-    called_recharge: list[bool] = []
+async def test_onboarding_invalid_step_and_back(settings_gui: User) -> None:
+    """Unknown step falls back to welcome; Back from credit returns there."""
     await settings_gui.open("/settings-probe")
     state = UiSettingsState()
     state.onboarding_step = "bogus"
     with settings_gui:
-        modal = SettingsModal(
-            state, on_open_config=lambda: called_recharge.append(True)
-        )
+        modal = SettingsModal(state)
         modal.set_section("onboarding")
-        # Unknown step renders the welcome stage.
+        # Unknown step renders the welcome stage (normalized at render).
         assert "Welcome to Magiplace" in [
             el.text
             for el in settings_gui.client.elements.values()
             if hasattr(el, "text") and el.text
         ]
-        # Recharge Now appears when not funded and a config callback is given.
+        # "Later" defers credit without claiming the account is funded.
         modal._onboarding_advance(step="credit")
-        recharge_buttons = [
-            el
-            for el in settings_gui.client.elements.values()
-            if getattr(el, "text", None) == "Recharge Now"
-        ]
-        assert len(recharge_buttons) == 1
-        listener = next(iter(recharge_buttons[0]._event_listeners.values()))
-        listener.handler(None)  # type: ignore[union-attr]
-        assert called_recharge == [True]
+        assert state.onboarding_credit_funded is False
         # Back from credit returns to welcome.
         back_buttons = [
             el

@@ -739,19 +739,14 @@ class SettingsModal(ui.dialog):
                 ui.label(
                     "Your account is funded and ready to go."
                     if funded
-                    else "Your account needs funding to get started."
+                    else "You can add credit later from your account page."
                 ).classes("text-lg mth-ink-secondary text-center")
-                with ui.row().classes("w-full justify-center gap-4"):
-                    if not funded and self.on_open_config:
-                        ui.button("Recharge Now", on_click=self.on_open_config).props(
-                            "unelevated color=primary"
-                        ).classes("w-48")
-                    ui.button(
-                        "Continue Later",
-                        on_click=lambda: self._onboarding_advance(
-                            step="purpose", credit_funded=True
-                        ),
-                    ).props("flat color=primary").classes("w-48")
+                # Native recharge is deferred (see audit). "Continue Later"
+                # defers credit without claiming the account is funded.
+                ui.button(
+                    "Continue Later",
+                    on_click=lambda: self._onboarding_advance(step="purpose"),
+                ).props("unelevated color=primary").classes("w-48")
 
             elif step == "purpose":
                 ui.label("How will you use Magiplace?").classes(

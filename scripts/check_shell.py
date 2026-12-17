@@ -461,6 +461,11 @@ def drag_width_handle(page: Page, side: str, dx: float) -> None:
 
 
 def drag_tools_handle(page: Page, dx: float) -> None:
+    wait_until(
+        page,
+        lambda: page.locator(".mp-tools-handle").is_visible(),
+        "tools handle visible",
+    )
     box = page.locator(".mp-tools-handle").bounding_box()
     assert box is not None
     x = box["x"] + box["width"] / 2
