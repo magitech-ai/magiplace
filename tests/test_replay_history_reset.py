@@ -141,6 +141,73 @@ async def test_replay_history_is_idempotent_per_session(replay_gui: User) -> Non
         assert len(ctrl.app.timeline._turn_containers) == 1  # noqa: SLF001
 
 
+async def test_replay_history_surfaces_loading_and_error(
+    replay_gui: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """History replay shows a loading hint, a retryable error, and clears on success."""
+    transport = _FakeTransport()
+    contract = HostContract(transport)  # type: ignore[arg-type]
+    ctrl: ShellController
+    await replay_gui.open("/replay-probe")
+    with replay_gui:
+        ctrl = ShellController(
+            contract,
+            Principal("owner", "hint"),
+            session_id="s1",
+            projector=EventProjector(),
+        )
+        # Success: hints cleared afterward.
+        await ctrl._replay_history()
+        assert not ctrl.layout.loading_hint.visible
+        assert not ctrl.layout.error_hint.visible
+
+        # First-page failure: error shown, loading cleared, retry wired.
+        async def boom(method: str, params: object) -> Any:
+            if method.replace("_", "/") == "session/history":
+                raise RuntimeError("host down")
+            return await transport.call(method, params)
+
+        paged = HostContract(boom)  # type: ignore[arg-type]
+        ctrl.contract = paged
+        await ctrl._replay_history()
+        assert not ctrl.layout.loading_hint.visible
+        assert ctrl.layout.error_hint.visible
+        assert "Could not load conversation history" in ctrl.layout.error_label.text
+        assert ctrl.layout._on_retry_history.__func__ is ctrl._retry_history.__func__  # type: ignore[union-attr]
+
+        # Retry with a healthy contract clears the error and loads the log.
+        ctrl.contract = contract
+        await ctrl._replay_history()
+        assert not ctrl.layout.error_hint.visible
+        session = ctrl.state.get_active_session()
+        assert session is not None and len(session.turns) == 1
+        # The delegated retry callback schedules another replay.
+        scheduled: list[Any] = []
+        import magiplace.shell_controller as sc_module
+
+        original_schedule = sc_module._schedule_detached
+
+        def capture(awaitable: Any, *, name: str = "") -> Any:
+            if name == "history-retry":
+                scheduled.append(name)
+                return None
+            return original_schedule(awaitable, name=name)
+
+        monkeypatch.setattr(sc_module, "_schedule_detached", capture)
+        ctrl._retry_history()
+        ctrl.layout._request_history_retry()
+        assert scheduled == ["history-retry", "history-retry"]
+        # Unwired retry delegation is a no-op.
+        ctrl.layout._on_retry_history = None
+        ctrl.layout._request_history_retry()
+        # Loading hint hides the error when shown, and clears without one.
+        ctrl.layout.show_history_error()
+        ctrl.layout.show_history_loading(True)
+        assert not ctrl.layout.error_hint.visible
+        ctrl.layout.show_history_loading(False)
+        assert not ctrl.layout.loading_hint.visible
+
+
 async def test_select_session_runs_replay_as_background_task(
     replay_gui: User, monkeypatch: pytest.MonkeyPatch
 ) -> None:

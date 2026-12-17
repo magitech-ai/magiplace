@@ -485,6 +485,9 @@ def check_conversation(page: Page) -> None:
     expect(timeline.get_by_text("What changed in this release?")).to_be_visible()
     expect(timeline.get_by_text("The sidebar adapts to your window.")).to_be_visible()
     expect(page.locator(".mp-hero")).to_be_hidden()
+    # History status hints stay clear after a successful replay.
+    expect(page.locator(".mp-history-hint")).to_be_hidden()
+    expect(page.locator(".mp-history-error")).to_be_hidden()
     # The width handles flank the active transcript only; a 30px outward drag
     # moves both edges (60px), persists across reload, and drags back.
     handle = page.locator('.mp-width-handle[data-side="right"]')

@@ -419,6 +419,7 @@ class ShellController:
         self.app.session_drawer.clear()
         self.app.session_drawer._build_ui()
         self.layout = ShellLayout(self.app)
+        self.layout._on_retry_history = self._retry_history
         self.activity = TurnActivity(self.app)
         self._window_start = 0
         self._window_session = ""
@@ -1228,21 +1229,31 @@ class ShellController:
             self.event_feed.switch_session(session_id)
         _schedule_detached(self._replay_history, name="history-replay")
 
+    def _retry_history(self) -> None:
+        """Retry history replay for the active session after a load error."""
+        _schedule_detached(self._replay_history, name="history-retry")
+
     async def _replay_history(self) -> None:
         """Replay the selected session's committed log into the timeline."""
         session_id = self.session_id
         async with self._replay_lock:
+            self.layout.show_history_loading(True)
             try:
                 events = await self._fetch_history_rows(session_id)
-            except Exception:
+            except Exception as exc:
+                self.layout.show_history_error(
+                    f"Could not load conversation history: {exc}"
+                )
                 self._restore_inspector_tab()
                 return
             if events is None:
+                self.layout.show_history_error()
                 self._restore_inspector_tab()
                 return
             if self.session_id != session_id:
                 # Superseded by a newer selection (its replay is queued on
                 # the lock); delivering now would append to the wrong session.
+                # The queued replay owns the status hints from here.
                 return
             # Replay is not idempotent by itself: the app select handler already
             # re-rendered this session's state turns, and delivery below appends
@@ -1276,6 +1287,7 @@ class ShellController:
             self.ingested = len(self.projector.events)
             self._apply_turn_window(session)
             self._restore_inspector_tab()
+            self.layout.clear_history_status()
         # session.stats is the single source for contextWindow; loading it on
         # activation (not only on Stats-tab open) lets the meter render.
         await self._load_stats()
