@@ -290,9 +290,7 @@ async def test_shortcuts_conflicts_fixed_rows_and_capture(gui: User) -> None:
         # keyup are ignored; Escape cancels the dialog.
         edit_dlg2 = modal2._open_edit_dialog(registry2.entries[0])
         edit_keyboard = next(
-            el
-            for el in edit_dlg2.descendants()
-            if el.__class__.__name__ == "Keyboard"
+            el for el in edit_dlg2.descendants() if el.__class__.__name__ == "Keyboard"
         )
         capture = edit_keyboard._key_handlers[0]
         inp = next(
