@@ -239,7 +239,19 @@ def test_shortcut_reload_preserves_reassigned_defaults() -> None:
     assert registry.resolve_action("b", ctrl=True) == "toggle-inspector"
     assert registry.resolve_action("b", ctrl=True, shift=True) == "toggle-sidebar"
     assert registry.apply_bindings({"toggle-sidebar": "Ctrl+N"}) == 0
-    for invalid in ("Shift+X", "j", "Ctrl", "Alt+Shift", "Ctrl++", "Ctrl+a+b"):
+    for invalid in (
+        "Ctrl+Enter",
+        "Alt+Enter",
+        "Ctrl+Shift+Enter",
+        "Meta+Enter",
+        "Alt+Shift+Enter",
+        "Shift+X",
+        "j",
+        "Ctrl",
+        "Alt+Shift",
+        "Ctrl++",
+        "Ctrl+a+b",
+    ):
         assert not registry.set_binding("toggle-sidebar", invalid)
         assert registry.apply_bindings({"toggle-sidebar": invalid}) == 0
 
@@ -335,6 +347,7 @@ async def test_shortcuts_conflicts_fixed_rows_and_capture(gui: User) -> None:
         for key, modifiers, expected in [
             ("n", {"ctrl": True}, "ctrl+n"),
             ("ArrowUp", {}, "arrowup"),
+            ("Enter", {"ctrl": True}, "ctrl+enter"),
             ("j", {}, "j"),
         ]:
             capture(SimpleNamespace(args={"key_name": key, **modifiers}))

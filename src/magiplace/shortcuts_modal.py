@@ -51,7 +51,7 @@ def _bindable(combo: str) -> bool:
     return bool(
         re.fullmatch(
             r"(?:ctrl(?:\+alt)?|alt)(?:\+shift)?\+"
-            r"(?:[^+\s]|space|plus|enter|backspace|delete|insert|home|end|pageup|pagedown|"
+            r"(?:[^+\s]|space|plus|backspace|delete|insert|home|end|pageup|pagedown|"
             r"arrow(?:up|down|left|right)|f(?:[1-9]|1[0-9]|2[0-4]))",
             normalize_combo(combo),
         )
@@ -278,6 +278,15 @@ class ShortcutsRegistry:
         return None
 
 
+def _keycaps(keys: list[str] | tuple[str, ...]) -> None:
+    with ui.row().classes("items-center gap-1"):
+        for key in keys:
+            with ui.element("kbd").classes(
+                "mth-canvas border mth-border-seam rounded-md px-1.5 py-0.5 text-[11px] mth-font-mono mth-ink-primary"
+            ):
+                ui.label(key.strip())
+
+
 class ShortcutsModal(ui.dialog):
     """480x600px DSH-parity Keyboard Shortcuts modal with split keycap chips."""
 
@@ -368,12 +377,7 @@ class ShortcutsModal(ui.dialog):
                         ):
                             ui.label(item.label).classes("text-xs mth-ink-primary")
                             with ui.row().classes("items-center gap-1.5"):
-                                with ui.row().classes("items-center gap-1"):
-                                    for part in item.combo.split("+"):
-                                        with ui.element("kbd").classes(
-                                            "mth-canvas border mth-border-seam rounded-md px-1.5 py-0.5 text-[11px] mth-font-mono mth-ink-primary"
-                                        ):
-                                            ui.label(part.strip())
+                                _keycaps(item.combo.split("+"))
                                 if item.editable:
                                     ui.button(
                                         icon="edit",
@@ -400,12 +404,7 @@ class ShortcutsModal(ui.dialog):
                         "mp-shortcut w-full items-center justify-between rounded-xl mth-recessed"
                     ):
                         ui.label(label).classes("text-xs mth-ink-primary")
-                        with ui.row().classes("items-center gap-1"):
-                            for part in keys:
-                                with ui.element("kbd").classes(
-                                    "mth-canvas border mth-border-seam rounded-md px-1.5 py-0.5 text-[11px] mth-font-mono mth-ink-primary"
-                                ):
-                                    ui.label(part)
+                        _keycaps(keys)
 
         self.footer_row.clear()
         overrides = self.registry.override_count()
@@ -456,6 +455,9 @@ class ShortcutsModal(ui.dialog):
 
             def _save() -> None:
                 cleaned = str(inp.value or "").strip()
+                if normalize_combo(cleaned).split("+")[-1] == "enter":
+                    ui.notify("Enter is reserved for the composer", type="negative")
+                    return
                 if normalize_combo(cleaned) in FIXED_MENU_COMBOS:
                     ui.notify("Menu navigation keys are reserved", type="negative")
                     return

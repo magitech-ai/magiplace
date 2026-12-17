@@ -26,7 +26,8 @@ the `ui.shortcuts` settings key.
   restart. If multiple overrides claim a key, registry order decides which
   is considered first. Rejected overrides keep their prior binding.
 - **Focus.** While recording, the host suspends global shortcut dispatch.
-  Outside the recorder the composer handles send and newline itself.
+  Enter and its modified combinations belong to the composer. The registry
+  rejects them both when recording and when loading saved settings.
   The app still lacks DSH's full context-specific shortcut catalog and
   dynamic shortcut hints on every menu item.
 
@@ -37,6 +38,9 @@ the `ui.shortcuts` settings key.
   It verifies the sidebar actually collapses and expands, restores the
   default and checks that Ctrl+, stays in the recorder and Ctrl+N conflicts.
   After Escape closes the dialogs, Ctrl+B must work again.
+- The live turn check seeds a saved Ctrl+Enter sidebar override and waits
+  for startup to load it. Sending a draft with Ctrl+Enter must start the
+  reply and leave the sidebar open on both hosts.
 - Registry and dialog tests cover fixed keys, conflict handling, restore,
   malformed settings, shortcut swaps, search and capture cleanup.
 

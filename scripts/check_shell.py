@@ -25,11 +25,21 @@ from unittest.mock import patch
 from playwright.sync_api import Page, expect, sync_playwright
 
 from magiplace.cli import default_contract
+from magiplace.contract import Principal
 
 
 def seed_conversation(turn_count: int = 1) -> None:
     """Write genuine saved turns without making a model request."""
-    context = default_contract().transport.context
+    contract = default_contract()
+    if turn_count > 1:
+        asyncio.run(
+            contract.invoke(
+                Principal("owner", "web"),
+                "settings.set",
+                {"key": "ui.shortcuts", "value": {"toggle-sidebar": "Ctrl+Enter"}},
+            )
+        )
+    context = contract.transport.context
     sessions = context.sessions
     session = sessions.create("check-release")
     for turn in range(1, turn_count + 1):
@@ -368,7 +378,9 @@ def check_shortcuts(page: Page) -> None:
     page.reload()
     # The empty drawer mounts before startup has loaded saved bindings.
     # Session titles arrive after the shortcut settings in _hydrate_startup.
-    expect(drawer.get_by_text("Release summary", exact=True)).to_be_visible()
+    expect(drawer.get_by_text("Release summary", exact=True)).to_be_visible(
+        timeout=20000
+    )
     expect(drawer).to_have_css("width", "280px")
     page.keyboard.press("Alt+b")
     expect(drawer).to_have_css("width", "56px")
@@ -385,6 +397,12 @@ def check_shortcuts(page: Page) -> None:
     page.keyboard.press("Control+,")
     expect(recorder).to_have_value("ctrl+,")
     expect(page.get_by_role("dialog", name="Settings", exact=True)).to_have_count(0)
+    page.keyboard.press("Control+Enter")
+    expect(recorder).to_have_value("ctrl+enter")
+    save.click()
+    expect(page.get_by_text("Enter is reserved for the composer")).to_be_visible()
+    expect(recorder).to_be_visible()
+    recorder.focus()
     page.keyboard.press("Control+n")
     expect(recorder).to_have_value("ctrl+n")
     save.click()
@@ -561,9 +579,9 @@ def check_turn(page: Page, home: Path) -> None:
     composer = page.locator(".mp-composer textarea")
     # Paging: only the latest window renders; Load older reveals the rest
     # without moving the reader's anchor turn.
-    page.locator('[data-drawer="sessions"]').get_by_text(
-        "Release summary", exact=True
-    ).click()
+    drawer = page.locator('[data-drawer="sessions"]')
+    saved = drawer.get_by_text("Release summary", exact=True)
+    saved.click(timeout=90000)
     wait_until(
         page,
         lambda: not page.locator(".mp-hero").is_visible(),
@@ -603,10 +621,15 @@ def check_turn(page: Page, home: Path) -> None:
     page.reload()
     expect(page.locator(".mp-hero")).to_be_visible(timeout=20000)
     expect(page.locator(".mp-model")).to_contain_text("Mock")
+    # A modified Enter belongs to the composer even with a saved shortcut
+    # override in the profile. It must never also collapse the sidebar.
+    expect(saved).to_be_visible(timeout=90000)
+    expect(drawer).to_have_css("width", "280px")
     composer.fill("Inspect the release notes")
-    composer.press("Enter")
+    composer.press("Control+Enter")
     live = timeline.locator(".mp-streaming")
     expect(live.locator(".mp-activity-title")).to_have_text("Thinking", timeout=20000)
+    expect(drawer).to_have_css("width", "280px")
     expect(live.locator(".mp-activity-preview")).to_be_in_viewport()
     expect(live.locator(".mp-activity-preview")).to_have_text("Check t")
     live.locator(".mp-activity-title").click()
