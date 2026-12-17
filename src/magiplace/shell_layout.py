@@ -334,6 +334,7 @@ class ShellLayout:
     def __init__(self, app: MthApp) -> None:
         install_shell_styles(app.state.theme_mode)
         self.app = app
+        self._on_retry_history: Callable[[], None] | None = None
         self.mode = "wide"
         self.wide_collapsed = app.session_drawer.collapsed
         app.classes("mp-shell")
@@ -372,6 +373,33 @@ class ShellLayout:
                 .classes("mp-older mth-ink-secondary")
             )
             self.older_button.set_visibility(False)
+            # History load status hints (DSH ChatView openState hints). These
+            # sit outside the transcript slot so replay clears only the turns.
+            with ui.row().classes(
+                "mp-history-hint w-full justify-center py-2"
+            ) as self.loading_hint:
+                ui.spinner(size="sm")
+                ui.label("Loading conversation history...").classes(
+                    "text-xs mth-ink-muted"
+                )
+            self.loading_hint.set_visibility(False)
+            self.error_hint = ui.element("div").classes("mp-history-error w-full")
+            self.error_hint.set_visibility(False)
+            with self.error_hint:
+                with ui.row().classes(
+                    "w-full items-center gap-2 px-3 py-2 mth-recessed rounded-xl"
+                ):
+                    ui.icon("error_outline", size="16px").classes(
+                        "mth-ink-danger shrink-0"
+                    )
+                    self.error_label = ui.label(
+                        "Could not load conversation history."
+                    ).classes("text-xs mth-ink-danger flex-grow")
+                    self.retry_button = (
+                        ui.button("Retry", on_click=self._request_history_retry)
+                        .props("dense flat no-caps")
+                        .classes("mth-ink-accent text-xs")
+                    )
             self.transcript = Transcript()
             app.timeline.content_column.move(self.transcript)
         app.composer.classes("mp-composer")
@@ -404,6 +432,28 @@ class ShellLayout:
             )
         app.session_drawer.on_toggle_collapsed = self._drawer_changed
         self._drawer_changed(app.session_drawer.collapsed)
+
+    def _request_history_retry(self) -> None:
+        """Delegate a history retry to the controller, if wired."""
+        if self._on_retry_history is not None:
+            self._on_retry_history()
+
+    def show_history_loading(self, loading: bool) -> None:
+        """Show or hide the history loading hint (DSH ChatView loading state)."""
+        self.loading_hint.set_visibility(loading)
+        if loading:
+            self.error_hint.set_visibility(False)
+
+    def show_history_error(self, message: str = "") -> None:
+        """Surface a history load error with a retry action (DSH loadError)."""
+        self.loading_hint.set_visibility(False)
+        self.error_label.text = message or "Could not load conversation history."
+        self.error_hint.set_visibility(True)
+
+    def clear_history_status(self) -> None:
+        """Clear both history status hints after a successful replay."""
+        self.loading_hint.set_visibility(False)
+        self.error_hint.set_visibility(False)
 
     def _resize(self, event: GenericEventArguments) -> None:
         width = event.args["width"]

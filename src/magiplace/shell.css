@@ -529,6 +529,10 @@ body .mp-shell .mp-timeline + .q-btn.mth-btn-neutral .q-icon { color: var(--mg-i
 }
 .mp-transcript > .nicegui-column { padding-block: 12px 24px; }
 .mp-older { flex: 0 0 auto; align-self: center; margin: 4px 0 2px; font-size: 13px; }
+.mp-history-hint, .mp-history-error { flex: 0 0 auto; max-width: 100%; }
+.mp-history-hint:not(.hidden) { color: var(--mg-ink-muted); }
+.mp-history-error:not(.hidden) .q-icon { color: var(--mg-status-danger-fg) !important; }
+.mp-history-error:not(.hidden) .q-btn { color: var(--mg-accent-primary) !important; }
 .mp-transcript:focus-visible { outline: 1px solid var(--mg-border-interactive); outline-offset: -1px; }
 .mp-timeline:not([data-reading-history]) + .mp-latest { display: none !important; }
 /* The rail anchors to the start edge; the end gutter belongs to the

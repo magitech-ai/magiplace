@@ -69,8 +69,12 @@ offline model turn). **Deferred** = named follow-up with its owner repo.
   all turns are still rendered (hidden ones included), so very long
   sessions paint slower than DSH's virtualized list; true windowing of
   render (not just visibility) is deferred.
-- Loading/error history hints and the file-open refusal dialog: **Deferred**
-  (minor; delivery failures surface as notifications today).
+- Loading/error history hints: **Done** — replay shows a spinner + "Loading
+  conversation history..." while fetching, and a retryable error banner when
+  the fetch fails (first-page failure returns no events; later-page failures
+  deliver the fetched prefix). A `Retry` button re-runs the replay; hints
+  clear on success. File-open refusal dialog remains **Deferred** (delivery
+  failures surface as notifications).
 
 ## Process (work) rendering
 
