@@ -151,6 +151,8 @@ class TurnActivity:
         elif self.answer is not None:
             self.answer.delete()
             self.answer = None
+            if turn is not None and turn.is_deliberating:
+                self.app.timeline.start_running_tail()
 
     def reset(self) -> None:
         """Forget widget references when the feed changes or the turn closes."""

@@ -773,10 +773,13 @@ async def test_transient_frames_are_session_scoped_and_never_replayed(
         turn = ctrl.state.get_active_turn()
         assert turn and turn.assistant_text == "" and turn.reasoning == []
         frame("end")
+        turn.is_deliberating = True
         dispatch.rows.append({"seq": 3, "type": "assistant/attempt", "payload": {}})
         await ctrl.poll_live()
         assert thought.row.is_deleted and answer.is_deleted
         assert ctrl.activity.group and not ctrl.activity.group.visible
+        # Abandoning the preview answer restores the running tail.
+        assert ctrl.app.timeline.running_tail is not None
 
         frame("start", "text-only")
         frame("chunk", "text-only", type="text-delta", index=0, text="**Ready** now")

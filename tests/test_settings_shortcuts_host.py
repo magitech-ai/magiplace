@@ -192,7 +192,7 @@ async def test_settings_section_restore_respects_explicit_navigation(
         modal._restore_section("shell")
         assert modal.active_section == "shell"
         assert modal.nav_buttons["shell"].props["aria-current"] == "page"
-        assert modal.nav_buttons["general"].props["aria-current"] == "false"
+        assert modal.nav_buttons["general"].props.get("aria-current") is None
         linked = SettingsModal(UiSettingsState())
         linked.set_section("general")
         linked._restore_section("shell")

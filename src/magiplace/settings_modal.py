@@ -246,6 +246,17 @@ class SettingsModal(ui.dialog):
             and saved in self.nav_buttons
         ):
             self.set_section(saved)
+            # The show handler may have focused the pre-restore button;
+            # re-target focus/scroll to the restored section when visible.
+            ui.run_javascript(
+                """() => {
+                    const button = document.querySelector(
+                        '.mp-settings-nav [aria-current="page"]'
+                    )
+                    button?.focus({preventScroll: true})
+                    button?.scrollIntoView({block: 'nearest', inline: 'nearest'})
+                }"""
+            )
 
     def set_section(self, section: str) -> None:
         """Select a settings page before any delayed preference restoration."""
@@ -264,9 +275,10 @@ class SettingsModal(ui.dialog):
 
     def _render_section(self) -> None:
         for sec_id, btn in self.nav_buttons.items():
-            btn.props["aria-current"] = (
-                "page" if sec_id == self.active_section else "false"
-            )
+            if sec_id == self.active_section:
+                btn.props["aria-current"] = "page"
+            else:
+                btn._props.pop("aria-current", None)
             if sec_id == self.active_section:
                 btn.classes(
                     replace="w-full rounded-xl px-3 py-2 text-xs font-medium justify-start mth-row-selected border mth-ink-primary"

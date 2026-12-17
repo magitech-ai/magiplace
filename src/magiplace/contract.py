@@ -192,12 +192,16 @@ class InProcessTransport:
 
     async def call(self, method: str, params: Mapping[str, Any]) -> Any:
         result = await self.dispatch.call(method, dict(params))
-        # Dispatch must authorize the durable read first. Never forward the
-        # agent, provider state or unfinished tool arguments to the browser.
-        if method == "session/events" and params["principal"]["kind"] == "owner":
-            current = self._live.get(params["sessionId"])
-            if current is not None:
-                return {**result, "preview": current[1].interrupted_blocks()}
+        # Owner-only transient preview, attached after dispatch. The durable
+        # read above has already run; preview blocks carry text/reasoning
+        # only (never tool arguments). Direct transport.call callers may
+        # omit principal/sessionId — treat those as non-owner.
+        principal = params.get("principal")
+        kind = principal.get("kind") if isinstance(principal, dict) else None
+        session_id = params.get("sessionId")
+        current = self._live.get(session_id) if isinstance(session_id, str) else None
+        if method == "session/events" and kind == "owner" and current is not None:
+            return {**result, "preview": current[1].interrupted_blocks()}
         if (
             method == "session/list"
             and self.context is not None
