@@ -115,7 +115,7 @@ def install_shell_styles(mode: str) -> None:
                 const port = findTranscript()
                 if (!port) return
                 port.scrollBy({ top: wheelDelta(event, port) })
-                port.dispatchEvent(new CustomEvent('mp-release-follow'))
+                port.dispatchEvent(new CustomEvent('mp-release-follow', {detail: {deltaY: event.deltaY}}))
               }, { passive: true })
             })
             const composer = shell.querySelector('.mp-composer')
@@ -129,7 +129,7 @@ def install_shell_styles(mode: str) -> None:
               if ((event.deltaY < 0 && up) || (event.deltaY > 0 && down)) return
               event.preventDefault()
               port.scrollBy({ top: wheelDelta(event, port) })
-              port.dispatchEvent(new CustomEvent('mp-release-follow'))
+              port.dispatchEvent(new CustomEvent('mp-release-follow', {detail: {deltaY: event.deltaY}}))
             }, { passive: false })
           }
           if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init)
