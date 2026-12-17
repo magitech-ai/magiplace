@@ -339,6 +339,7 @@ _SERVICE_DESCRIPTIONS = {
     "agent-loop": "Limit how many tools can run in parallel.",
     "subagents": "Choose how many subagents can run at once.",
     "web-search": "View how this host handles web search and fetch.",
+    "onboarding": "Revisit the first-run setup steps and preferences.",
 }
 
 

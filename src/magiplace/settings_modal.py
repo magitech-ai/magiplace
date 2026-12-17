@@ -43,6 +43,7 @@ SERVICE_SECTIONS: tuple[tuple[str, str, str], ...] = (
     ("agent-loop", "Agent Loop", "account_tree"),
     ("subagents", "Subagent", "smart_toy"),
     ("web-search", "Web Search", "search"),
+    ("onboarding", "Onboarding", "school"),
 )
 
 
@@ -72,6 +73,12 @@ class UiSettingsState:
     # Live host limit: pushed to the host service on settings apply.
     agent_loop_parallel_cap: int = 4
     custom_presets: list[list[str]] = field(default_factory=list)
+    # Onboarding progress (DSH parity): step, purpose, process, credit funded
+    onboarding_step: str = "welcome"
+    onboarding_purpose: str = ""
+    onboarding_process: str = ""
+    onboarding_credit_funded: bool = False
+    onboarding_completed: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         """Serialize settings for persistence through HostContract."""
@@ -655,6 +662,189 @@ class SettingsModal(ui.dialog):
                 "no separate search-provider settings are mounted here."
             ).classes("text-[11px] mth-ink-muted")
             return
+        if section == "onboarding":
+            self._render_onboarding_section()
+            return
+
+    def _onboarding_advance(self, **changes: object) -> None:
+        """Persist onboarding changes and re-render the section."""
+        for key, value in changes.items():
+            setattr(self.settings, f"onboarding_{key}", value)
+        self._emit_apply()
+        self._render_section()
+
+    def _render_onboarding_section(self) -> None:
+        """Render the DSH-parity onboarding flow (Welcome -> Credit -> Purpose -> Process)."""
+        if self.settings.onboarding_completed:
+            with ui.column().classes("w-full items-center justify-center gap-6 py-12"):
+                ui.icon("check_circle", size="64px").classes("mth-ink-accent")
+                ui.label("You're all set!").classes(
+                    "text-3xl font-semibold mth-ink-primary"
+                )
+                ui.label(
+                    "Magiplace is ready to help you code, research, and automate."
+                ).classes("text-lg mth-ink-secondary text-center max-w-md")
+                ui.button("Restart setup", on_click=self._onboarding_restart).props(
+                    "flat no-caps"
+                ).classes("mth-ink-secondary")
+            return
+
+        steps = ("welcome", "credit", "purpose", "process")
+        step = self.settings.onboarding_step
+        if step not in steps:
+            step = "welcome"
+
+        with ui.row().classes(
+            "w-full items-center justify-between gap-2 pb-3 border-b mth-border-seam"
+        ):
+            for index, name in enumerate(steps):
+                active = name == step
+                done = steps.index(step) > index
+                color = (
+                    "var(--mg-accent-primary)"
+                    if active or done
+                    else "var(--mg-ink-muted)"
+                )
+                with ui.column().classes("items-center gap-1"):
+                    ui.icon("check_circle" if done else "radio_button_unchecked").style(
+                        f"color: {color}"
+                    ).classes("text-lg")
+                    ui.label(name.capitalize()).classes(
+                        "text-[11px] mth-font-mono"
+                    ).style(f"color: {color}")
+
+        with ui.column().classes("w-full items-center justify-center gap-6 py-8"):
+            if step == "welcome":
+                ui.html(
+                    """<svg width="64" height="64" viewBox="0 0 100 100" fill="none"
+                        aria-hidden="true"><path d="M50 5L30 25L20 40L30 55L50 95L70 55L80 40L70 25L50 5Z"
+                        fill="currentColor"/></svg>"""
+                ).style("color: var(--mg-accent-primary)")
+                ui.label("Welcome to Magiplace").classes(
+                    "text-3xl font-semibold mth-ink-primary"
+                )
+                ui.label(
+                    "Your AI assistant for code, research, and automation"
+                ).classes("text-lg mth-ink-secondary text-center max-w-md")
+                ui.button(
+                    "Get Started",
+                    on_click=lambda: self._onboarding_advance(step="credit"),
+                ).props("unelevated color=primary").classes("w-48")
+
+            elif step == "credit":
+                ui.label("Starting Credit").classes(
+                    "text-xl font-semibold mth-ink-primary"
+                )
+                funded = self.settings.onboarding_credit_funded
+                ui.label(
+                    "Your account is funded and ready to go."
+                    if funded
+                    else "Your account needs funding to get started."
+                ).classes("text-lg mth-ink-secondary text-center")
+                with ui.row().classes("w-full justify-center gap-4"):
+                    if not funded and self.on_open_config:
+                        ui.button("Recharge Now", on_click=self.on_open_config).props(
+                            "unelevated color=primary"
+                        ).classes("w-48")
+                    ui.button(
+                        "Continue Later",
+                        on_click=lambda: self._onboarding_advance(
+                            step="purpose", credit_funded=True
+                        ),
+                    ).props("flat color=primary").classes("w-48")
+
+            elif step == "purpose":
+                ui.label("How will you use Magiplace?").classes(
+                    "text-xl font-semibold mth-ink-primary"
+                )
+                for pid, label, desc in (
+                    ("office", "Office Work", "Email, documents, scheduling"),
+                    (
+                        "development",
+                        "Software Development",
+                        "Code, debugging, DevOps",
+                    ),
+                    ("both", "Both", "Office work and development"),
+                ):
+                    selected = self.settings.onboarding_purpose == pid
+                    with (
+                        ui.card()
+                        .classes(
+                            "w-full cursor-pointer mp-onboarding-choice "
+                            + ("ring-2 ring-primary" if selected else "")
+                        )
+                        .props(f'data-onboarding-purpose="{pid}"')
+                        .on(
+                            "click",
+                            lambda _, p=pid: self._onboarding_advance(purpose=p),
+                        )
+                    ):
+                        ui.label(label).classes("font-semibold mth-ink-primary")
+                        ui.label(desc).classes("text-sm mth-ink-secondary")
+                ui.button(
+                    "Next",
+                    on_click=lambda: self._onboarding_advance(step="process"),
+                ).props("unelevated color=primary").classes("w-48")
+
+            else:
+                # step == "process" after normalization above
+                ui.label("Response Detail Level").classes(
+                    "text-xl font-semibold mth-ink-primary"
+                )
+                for pid, label, desc in (
+                    ("compact", "Compact", "Essential output only"),
+                    ("standard", "Standard", "Balanced detail"),
+                    ("detailed", "Detailed", "Full reasoning and context"),
+                ):
+                    selected = self.settings.onboarding_process == pid
+                    with (
+                        ui.card()
+                        .classes(
+                            "w-full cursor-pointer mp-onboarding-choice "
+                            + ("ring-2 ring-primary" if selected else "")
+                        )
+                        .props(f'data-onboarding-process="{pid}"')
+                        .on(
+                            "click",
+                            lambda _, p=pid: self._onboarding_advance(process=p),
+                        )
+                    ):
+                        ui.label(label).classes("font-semibold mth-ink-primary")
+                        ui.label(desc).classes("text-sm mth-ink-secondary")
+                ui.button(
+                    "Finish",
+                    on_click=lambda: self._onboarding_advance(
+                        step="done", completed=True
+                    ),
+                ).props("unelevated color=primary").classes("w-48")
+
+        with ui.row().classes("w-full justify-between pt-3"):
+            ui.button("Skip setup", on_click=self._onboarding_skip).props(
+                "flat no-caps"
+            ).classes("mth-ink-secondary")
+            if step != "welcome":
+                back = {
+                    "credit": "welcome",
+                    "purpose": "credit",
+                    "process": "purpose",
+                }[step]
+                ui.button(
+                    "Back", on_click=lambda: self._onboarding_advance(step=back)
+                ).props("flat no-caps").classes("mth-ink-secondary")
+
+    def _onboarding_restart(self) -> None:
+        """Restart onboarding from the welcome step."""
+        self._onboarding_advance(
+            step="welcome",
+            purpose="",
+            process="",
+            credit_funded=False,
+            completed=False,
+        )
+
+    def _onboarding_skip(self) -> None:
+        """Skip remaining onboarding while keeping already-chosen values."""
+        self._onboarding_advance(step="done", completed=True)
 
     def _render_builtin_plugins(self) -> None:
         with ui.row().classes(

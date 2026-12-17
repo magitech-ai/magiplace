@@ -332,6 +332,25 @@ def check_settings(page: Page) -> None:
     assert (
         page.evaluate("localStorage.getItem('magiplace.settings.section')") == "models"
     )
+    # Onboarding flow: all four steps, selection persistence, completion.
+    page.keyboard.press("Control+,")
+    dialog.get_by_role("button", name="Onboarding", exact=True).click()
+    expect(dialog.get_by_text("Welcome to Magiplace", exact=True)).to_be_visible()
+    dialog.get_by_role("button", name="Get Started").click()
+    expect(dialog.get_by_text("Starting Credit", exact=True)).to_be_visible()
+    dialog.get_by_role("button", name="Continue Later").click()
+    expect(dialog.get_by_text("How will you use Magiplace?")).to_be_visible()
+    dialog.locator('[data-onboarding-purpose="development"]').click()
+    dialog.get_by_role("button", name="Next").click()
+    expect(dialog.get_by_text("Response Detail Level")).to_be_visible()
+    dialog.locator('[data-onboarding-process="detailed"]').click()
+    dialog.get_by_role("button", name="Finish").click()
+    expect(dialog.get_by_text("You're all set!")).to_be_visible()
+    dialog.get_by_role("button", name="Restart setup").click()
+    expect(dialog.get_by_text("Welcome to Magiplace", exact=True)).to_be_visible()
+    dialog.get_by_role("button", name="Skip setup").click()
+    expect(dialog.get_by_text("You're all set!")).to_be_visible()
+    page.keyboard.press("Escape")
 
 
 def check_shortcuts(page: Page) -> None:
