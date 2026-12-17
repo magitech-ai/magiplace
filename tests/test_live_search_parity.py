@@ -1,9 +1,6 @@
 """Live-search binding parity for magiplace-owned search inputs.
 
-The plugins and shortcuts searches filter only when their handlers run on
-Quasar's ``update:model-value`` event (when NiceGUI has synced the input's
-server-side value); an ``input``-only binding reads a stale empty query and
-the list never filters as the user types.
+Verify the shortcut list after the input value has synchronized.
 """
 
 from __future__ import annotations
@@ -65,7 +62,18 @@ async def test_plugins_and_shortcuts_search_use_live_binding(gui: User) -> None:
     await gui.open("/live-search-probe")
     with gui:
         box = ui.column()
-        render_plugins_view(box, PluginsPageModel(InMemoryMarketplace()))
+        actions = render_plugins_view(
+            box,
+            PluginsPageModel(InMemoryMarketplace()),
+            on_open_settings=lambda section: None,
+        )
+        configure = next(
+            el
+            for el in box.descendants()
+            if el.props.get("aria-label") == "Configure Shell"
+        )
+        actions["refresh"]()
+        assert not configure.is_deleted
         inputs = [
             element
             for element in box.descendants()
@@ -76,4 +84,8 @@ async def test_plugins_and_shortcuts_search_use_live_binding(gui: User) -> None:
             _assert_live_bound(element)
 
         modal = ShortcutsModal(ShortcutsRegistry())
-        _assert_live_bound(modal.search_input)
+        modal.search_input.set_value("Toggle left")
+        assert modal.search_query == "Toggle left"
+        labels = [getattr(el, "text", "") for el in modal.list_container.descendants()]
+        assert "Toggle left sidebar" in labels
+        assert "Toggle right sidebar" not in labels

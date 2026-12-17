@@ -9,43 +9,36 @@ Magiplace: `src/magiplace/shortcuts_modal.py` (registry + modal, host-owned)
 wired through `ShellController.handle_key` and persisted overrides under
 the `ui.shortcuts` settings key.
 
-## Shortcuts engine
+## Shortcuts engine and reference dialog
 
-- Registry with categories, searchable reference dialog, per-action
-  rebinding with conflict detection, persisted overrides, and fixed
-  (non-rebindable) reservations shown for conflict checking
-  (`fixed.*`: menu move/select/dismiss). Magiplace registry has
-  categories, search, editable flags, persisted overrides via
-  `apply_bindings`. **Present (subset).**
-- Conflict detection on rebind (two actions on one combo): **Done** —
-  `set_binding`/`apply_bindings` reject combos owned by another entry
-  (first-writer-wins on restore) and the bare arrow reservations; the
-  edit dialog keeps open and notifies on rejection.
-- Capture-based rebinding (press keys to bind, with sequence support):
-  **Done (single chords)** — the edit dialog listens for the next keydown
-  and fills the combo (lone modifiers ignored, Esc cancels); the text
-  field remains as fallback. Multi-chord sequences remain out of scope.
-- Fixed reservations display: **Done** — "Fixed" group rows (menu
-  navigate/select/dismiss) render read-only in the reference dialog and
-  participate in search.
-- Chord display in tooltips/menus (DSH shows shortcut hints on menu
-  items and buttons via ShortcutKeys): magiplace shows a few hints
-  (New Session Ctrl+N, Collapse sidebar tooltip). **Partial** — audit
-  call sites during implementation; likely nicegui-ai/components work
-  beyond the host layer.
-- Focus scoping: DSH's engine scopes bindings by context (composer vs
-  global, modal layers). Magiplace `handle_key` is global with the
-  pages.py keyboard shim skipping form controls. **Partial** — verify
-  composer-context bindings (send/newline are declared non-editable and
-  handled by the composer itself) during implementation; do not restructure
-  the engine in this tranche.
+- **Recording.** The focused recorder captures a single key combination.
+  Ctrl or Command maps to the primary modifier. Alt and Shift are supported.
+  Printable keys require Ctrl, Command or Alt so ordinary typing stays
+  available to the composer. Tab moves between controls and Esc cancels.
+  Magiplace uses an explicit Save button. DSH also supports key sequences
+  on some desktop platforms.
+- **Conflicts.** Editing and restoring a binding check the active commands.
+  Modifier order, case and equivalent names resolve to the same binding.
+  The reference lists the fixed menu keys for navigation, selection and
+  dismissal. Search includes those rows and uses the current input value.
+- **Persistence.** The host stores overrides in `ui.shortcuts`. Reload
+  validates the whole set so reassigned defaults and swaps survive a
+  restart. If multiple overrides claim a key, registry order decides which
+  is considered first. Rejected overrides keep their prior binding.
+- **Focus.** While recording, the host suspends global shortcut dispatch.
+  Outside the recorder the composer handles send and newline itself.
+  The app still lacks DSH's full context-specific shortcut catalog and
+  dynamic shortcut hints on every menu item.
 
-## Reference dialog
+## Verification
 
-- Searchable list grouped by category, restore-one / restore-all,
-  inline editor dialog. Magiplace modal covers all of these.
-  **Present.** Gaps: conflict surfacing (above), fixed rows (above),
-  and focus return to the invoking shortcut hint on close (verify).
+- `check_shortcuts` in `scripts/check_shell.py` opens the reference with
+  Ctrl+/, filters it, records Alt+B, saves from the keyboard and reloads.
+  It verifies the sidebar actually collapses and expands, restores the
+  default and checks that Ctrl+, stays in the recorder and Ctrl+N conflicts.
+  After Escape closes the dialogs, Ctrl+B must work again.
+- Registry and dialog tests cover fixed keys, conflict handling, restore,
+  malformed settings, shortcut swaps, search and capture cleanup.
 
 ## Onboarding
 
@@ -56,15 +49,3 @@ the `ui.shortcuts` settings key.
   **Deferred (product decision)** — a magiplace onboarding flow needs
   product copy and gating decisions (when to show, skip persistence);
   not a host-layer parity item this tranche. Note only.
-
-## Tranche order (this branch)
-
-1. Conflict detection on rebind (reject combos owned by another entry,
-   editable or fixed), with unit tests. **Done.**
-2. Capture-to-bind in the shortcuts modal editor (keydown listener
-   writing the combo string), keeping the text field as fallback. **Done.**
-3. Fixed-reservation rows in the reference dialog. **Done.**
-4. E2E in `scripts/check_shell.py` (inside `check_settings`): open
-   shortcuts (Ctrl+/), search, rebind via capture (Alt+B), conflict
-   rejection (Ctrl+N owned), restore default, persistence across
-   reopen. **Done.**

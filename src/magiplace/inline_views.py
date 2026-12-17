@@ -488,7 +488,16 @@ def render_plugins_view(
                     ui.icon("search", size="16px").classes("mth-ink-muted")
                 bind_live_search(search_input, lambda _: _on_search())
 
+            # A host catalog refresh can land while a service button is
+            # being pressed. Keep those buttons mounted across refreshes.
+            services = ui.element("div").classes("contents")
             plugins_grid = ui.column().classes("w-full gap-3")
+
+            def _render_services() -> None:
+                services.clear()
+                if filter_state["tab"] == "all" and on_open_settings is not None:
+                    with services:
+                        _service_links(filter_state["query"], on_open_settings)
 
             def _toggle_experimental(key: str, enabled: bool) -> None:
                 if (
@@ -533,8 +542,6 @@ def render_plugins_view(
                         return
 
                     if tab == "all":
-                        if on_open_settings is not None:
-                            _service_links(query, on_open_settings)
                         active_caps = capabilities or {}
                         matching_caps = [
                             (cid, cname, cdesc)
@@ -696,10 +703,12 @@ def render_plugins_view(
 
             def _set_tab(tab_id: str) -> None:
                 filter_state["tab"] = tab_id
+                _render_services()
                 _render_plugins()
 
             def _on_search() -> None:
                 filter_state["query"] = (search_input.value or "").strip().casefold()
+                _render_services()
                 _render_plugins()
 
             def _refresh_plugins() -> None:
@@ -709,6 +718,7 @@ def render_plugins_view(
                     model.refresh()
                     _render_plugins()
 
+            _render_services()
             _render_plugins()
 
             if model.host is not None and model.host_rows is None:

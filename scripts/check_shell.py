@@ -322,35 +322,83 @@ def check_settings(page: Page) -> None:
     assert (
         page.evaluate("localStorage.getItem('magiplace.settings.section')") == "models"
     )
-    # Shortcuts reference: capture-to-bind, conflict rejection, persistence.
-    page.keyboard.press("Control+/")
-    expect(page.get_by_text("Keyboard Shortcuts", exact=True)).to_be_visible()
-    expect(page.get_by_text("Fixed", exact=True)).to_be_visible()
-    page.get_by_placeholder("Search shortcuts...").fill("Toggle left")
-    row = page.locator("div.h-10", has_text="Toggle left sidebar").last
-    row.locator("button").first.click()
+
+
+def check_shortcuts(page: Page) -> None:
+    """Each press reaches only its intended owner, including after reload."""
+    search = page.get_by_placeholder("Search shortcuts...")
+    edit = page.get_by_role("button", name="Edit Toggle left sidebar")
+    restore = page.get_by_role("button", name="Restore Toggle left sidebar")
+    recorder = page.get_by_label("Press a shortcut", exact=True)
+    save = page.get_by_role("button", name="Save", exact=True)
+    cancel = page.get_by_role("button", name="Cancel", exact=True)
+    drawer = page.locator('[data-drawer="sessions"]')
+
+    def open_editor() -> None:
+        page.keyboard.press("Control+/")
+        expect(search).to_be_focused()
+        expect(page.get_by_text("Fixed", exact=True)).to_be_visible()
+        rows = page.locator(".mp-shortcut")
+        expect(rows.first).to_be_visible()
+        assert rows.evaluate_all("""rows => rows.every(row =>
+            row.scrollHeight <= row.clientHeight + 1 && row.scrollWidth <= row.clientWidth + 1
+        )""")
+        search.fill("Toggle left")
+        expect(page.get_by_text("Toggle right sidebar", exact=True)).to_be_hidden()
+        edit.click()
+        expect(recorder).to_be_focused()
+        expect(recorder).to_have_value("Ctrl+B")
+
+    page.set_viewport_size({"width": 360, "height": 780})
+    open_editor()
     page.keyboard.press("Alt+b")
-    edit_input = page.locator("input:visible").last
-    expect(edit_input).to_have_value("alt+b")
-    page.get_by_role("button", name="Save", exact=True).click()
-    expect(row).to_contain_text("alt")
+    expect(recorder).to_have_value("alt+b")
+    page.keyboard.press("Tab")
+    expect(cancel).to_be_focused()
+    expect(recorder).to_have_value("alt+b")
+    page.keyboard.press("Tab")
+    expect(save).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(recorder).to_be_hidden()
+    expect(restore).to_be_visible()
     page.keyboard.press("Escape")
-    expect(page.get_by_text("Keyboard Shortcuts", exact=True)).to_be_hidden()
-    # Persisted override survives reopen; restart restores the default.
+    expect(search).to_be_hidden()
+
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.reload()
+    # The empty drawer mounts before startup has loaded saved bindings.
+    # Session titles arrive after the shortcut settings in _hydrate_startup.
+    expect(drawer.get_by_text("Release summary", exact=True)).to_be_visible()
+    expect(drawer).to_have_css("width", "280px")
+    page.keyboard.press("Alt+b")
+    expect(drawer).to_have_css("width", "56px")
+    page.keyboard.press("Alt+b")
+    expect(drawer).to_have_css("width", "280px")
     page.keyboard.press("Control+/")
-    page.get_by_placeholder("Search shortcuts...").fill("Toggle left")
-    row = page.locator("div.h-10", has_text="Toggle left sidebar").last
-    expect(row).to_contain_text("alt")
-    row.locator("button").last.click()
-    expect(row).to_contain_text("Ctrl")
-    # Conflict: Ctrl+N is owned by New session; Save is rejected in-dialog.
-    row.locator("button").first.click()
+    expect(search).to_be_focused()
+    restore.click()
+    expect(restore).to_be_hidden()
+    edit.click()
+    expect(recorder).to_be_focused()
+    expect(recorder).to_have_value("Ctrl+B")
+    # Ctrl+, opens Settings globally. It must stay inside the recorder.
+    page.keyboard.press("Control+,")
+    expect(recorder).to_have_value("ctrl+,")
+    expect(page.get_by_role("dialog", name="Settings", exact=True)).to_have_count(0)
     page.keyboard.press("Control+n")
-    expect(edit_input).to_have_value("ctrl+n")
-    page.get_by_role("button", name="Save", exact=True).click()
+    expect(recorder).to_have_value("ctrl+n")
+    save.click()
     expect(page.get_by_text("That combination is already in use")).to_be_visible()
-    page.get_by_role("button", name="Cancel", exact=True).click()
+    expect(recorder).to_be_visible()
     page.keyboard.press("Escape")
+    expect(recorder).to_be_hidden()
+    expect(search).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(search).to_be_hidden()
+    page.keyboard.press("Control+b")
+    expect(drawer).to_have_css("width", "56px")
+    page.keyboard.press("Control+b")
+    expect(drawer).to_have_css("width", "280px")
 
 
 def drag_width_handle(page: Page, side: str, dx: float) -> None:
@@ -836,6 +884,7 @@ def main() -> None:
             check_layout(page)
             check_theme(page)
             check_settings(page)
+            check_shortcuts(page)
             check_conversation(page)
             check_automations(page)
         assert not errors, errors
