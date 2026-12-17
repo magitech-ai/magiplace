@@ -560,17 +560,17 @@ def check_conversation(page: Page) -> None:
     # Fullscreen expand covers the shell; collapsing restores docked width.
     # Header icon buttons carry no text (SVG icons): expand is the 10th
     # button, close the 11th, after the nine labeled tab buttons.
-    tools.locator("button").nth(9).click()
+    tools.get_by_role("button", name="Toggle fullscreen inspector").click()
     wait_until(
         page,
         lambda: (tools.bounding_box() or {"width": 0})["width"] > 1200,
         "tools fullscreen",
     )
-    tools.locator("button").nth(9).click()
+    tools.get_by_role("button", name="Toggle fullscreen inspector").click()
     expect(tools).to_have_css("width", "576px")
     # Closing from inside returns focus to the header toggle.
     files_btn.click()
-    tools.locator("button").nth(10).click()
+    tools.get_by_role("button", name="Close inspector").click()
     expect(tools).to_be_hidden()
     wait_until(
         page,

@@ -413,6 +413,17 @@ class ShellLayout:
         app.composer.model_btn.classes("mp-model")
         app.composer.action_btn.classes("mp-send")
         app.inspector_toggle_btn.props('aria-label="Toggle workspace tools"')
+        # Stable host hooks for the inspector header controls (component adds
+        # a More tab button, so positional selectors shift between versions).
+        app.inspector_drawer.expand_btn.props(
+            'aria-label="Toggle fullscreen inspector"'
+        )
+        for btn in (
+            el
+            for el in app.inspector_drawer.descendants()
+            if el.__class__.__name__ == "Button" and el._props.get("icon") == "close"
+        ):
+            btn.props('aria-label="Close inspector"')
         app.session_panel_btn.props('aria-label="Session details"')
         app.more_menu_btn.props('aria-label="Session actions"')
         # The built-in button lives inside the active-turn header. The host
