@@ -322,6 +322,35 @@ def check_settings(page: Page) -> None:
     assert (
         page.evaluate("localStorage.getItem('magiplace.settings.section')") == "models"
     )
+    # Shortcuts reference: capture-to-bind, conflict rejection, persistence.
+    page.keyboard.press("Control+/")
+    expect(page.get_by_text("Keyboard Shortcuts", exact=True)).to_be_visible()
+    expect(page.get_by_text("Fixed", exact=True)).to_be_visible()
+    page.get_by_placeholder("Search shortcuts...").fill("Toggle left")
+    row = page.locator("div.h-10", has_text="Toggle left sidebar").last
+    row.locator("button").first.click()
+    page.keyboard.press("Alt+b")
+    edit_input = page.locator("input:visible").last
+    expect(edit_input).to_have_value("alt+b")
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(row).to_contain_text("alt")
+    page.keyboard.press("Escape")
+    expect(page.get_by_text("Keyboard Shortcuts", exact=True)).to_be_hidden()
+    # Persisted override survives reopen; restart restores the default.
+    page.keyboard.press("Control+/")
+    page.get_by_placeholder("Search shortcuts...").fill("Toggle left")
+    row = page.locator("div.h-10", has_text="Toggle left sidebar").last
+    expect(row).to_contain_text("alt")
+    row.locator("button").last.click()
+    expect(row).to_contain_text("Ctrl")
+    # Conflict: Ctrl+N is owned by New session; Save is rejected in-dialog.
+    row.locator("button").first.click()
+    page.keyboard.press("Control+n")
+    expect(edit_input).to_have_value("ctrl+n")
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.get_by_text("That combination is already in use")).to_be_visible()
+    page.get_by_role("button", name="Cancel", exact=True).click()
+    page.keyboard.press("Escape")
 
 
 def drag_width_handle(page: Page, side: str, dx: float) -> None:

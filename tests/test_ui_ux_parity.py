@@ -223,6 +223,126 @@ async def test_shortcuts_registry_and_modal(gui: User) -> None:
         modal.close()
 
 
+async def test_shortcuts_conflicts_fixed_rows_and_capture(gui: User) -> None:
+    """Rebinding rejects owned/fixed combos; capture builds combo strings."""
+    from types import SimpleNamespace
+
+    from magiplace.shortcuts_modal import (
+        FIXED_RESERVATIONS,
+        ShortcutsRegistry,
+        combo_from_key,
+        normalize_combo,
+    )
+
+    registry = ShortcutsRegistry()
+    # Owned by new-session (Ctrl+N): rejected, combo unchanged.
+    assert registry.set_binding("toggle-sidebar", "ctrl+n") is False
+    sidebar = next(e for e in registry.entries if e.action_id == "toggle-sidebar")
+    assert sidebar.combo == "Ctrl+B"
+    # Rebinding to its own combo (any case) is accepted.
+    assert registry.set_binding("toggle-sidebar", "CTRL+b") is True
+    # Fixed menu reservations reject bare arrows.
+    assert registry.set_binding("toggle-sidebar", "ArrowDown") is False
+    # Non-editable entries keep their combos.
+    assert registry.set_binding("send-prompt", "Ctrl+Enter") is False
+    # Persisted conflicts apply first-writer-wins.
+    fresh = ShortcutsRegistry()
+    applied = fresh.apply_bindings(
+        {
+            "toggle-sidebar": "Alt+X",
+            "toggle-inspector": "alt+x",
+            "new-session": "ArrowUp",
+        }
+    )
+    assert applied == 1
+    assert fresh.resolve_action("x", alt=True) == "toggle-sidebar"
+    # Capture builder: modifiers, lone-modifier rejection, esc naming.
+    assert combo_from_key("b", alt=True) == "alt+b"
+    assert combo_from_key("B", ctrl=True, shift=True) == "ctrl+shift+b"
+    assert combo_from_key("Control", ctrl=True) is None
+    assert combo_from_key("Escape") == "esc"
+    assert normalize_combo("Ctrl + Shift + B") == "ctrl+shift+b"
+    assert registry.find_conflict("ArrowDown") is None
+    assert registry.find_conflict("") is None
+    assert registry.resolve_action("Control", ctrl=True) is None
+
+    await gui.open("/parity-ui")
+    with gui:
+        modal = ShortcutsModal(ShortcutsRegistry())
+        modal.open()
+        labels = [
+            el.text for el in modal.list_container.descendants() if hasattr(el, "text")
+        ]
+        for fixed_label, _keys in FIXED_RESERVATIONS:
+            assert fixed_label in labels
+        modal.close()
+        # Conflict save path: owned combo rejected, dialog stays open.
+        registry2 = ShortcutsRegistry()
+        modal2 = ShortcutsModal(registry2)
+        edit_dlg = modal2._open_edit_dialog(registry2.entries[0])
+        for el in edit_dlg.descendants():
+            if el.__class__.__name__ == "Input":
+                el.set_value("Ctrl+N")
+        gui.find("Save").click()
+        assert registry2.entries[0].combo == "Ctrl+B"
+        edit_dlg.close()
+        # Capture-to-bind: keydown fills the combo; lone modifiers and
+        # keyup are ignored; Escape cancels the dialog.
+        edit_dlg2 = modal2._open_edit_dialog(registry2.entries[0])
+        edit_keyboard = next(
+            el
+            for el in edit_dlg2.descendants()
+            if el.__class__.__name__ == "Keyboard"
+        )
+        capture = edit_keyboard._key_handlers[0]
+        inp = next(
+            el for el in edit_dlg2.descendants() if el.__class__.__name__ == "Input"
+        )
+        mods = SimpleNamespace(ctrl=False, meta=False, alt=True, shift=False)
+        capture(
+            SimpleNamespace(
+                action=SimpleNamespace(keydown=True),
+                key=SimpleNamespace(name="b"),
+                modifiers=mods,
+            )
+        )
+        assert inp.value == "alt+b"
+        capture(
+            SimpleNamespace(
+                action=SimpleNamespace(keydown=False),
+                key=SimpleNamespace(name="c"),
+                modifiers=mods,
+            )
+        )
+        assert inp.value == "alt+b"
+        capture(
+            SimpleNamespace(
+                action=SimpleNamespace(keydown=True),
+                key=SimpleNamespace(name="Control"),
+                modifiers=mods,
+            )
+        )
+        assert inp.value == "alt+b"
+        closed: list[bool] = []
+        original_close = edit_dlg2.close
+
+        def _spy_close() -> None:
+            closed.append(True)
+            original_close()
+
+        edit_dlg2.close = _spy_close  # type: ignore[method-assign]
+        capture(
+            SimpleNamespace(
+                action=SimpleNamespace(keydown=True),
+                key=SimpleNamespace(name="Escape"),
+                modifiers=SimpleNamespace(
+                    ctrl=False, meta=False, alt=False, shift=False
+                ),
+            )
+        )
+        assert closed == [True]
+
+
 async def test_settings_modal_all_sections(gui: User) -> None:
     """Exercise SettingsModal General, Models, and Agent Presets sections."""
     applied: list[dict[str, Any]] = []

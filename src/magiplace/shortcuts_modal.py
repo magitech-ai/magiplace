@@ -26,6 +26,43 @@ class ShortcutEntry:
         return self.combo != self.default_combo
 
 
+def normalize_combo(combo: str) -> str:
+    """Canonical form for conflict checks and key resolution."""
+    return "+".join(p.strip().lower() for p in combo.split("+") if p.strip())
+
+
+# Bare menu keys reserved by the platform (DSH `fixed.*` reservations):
+# menu navigation/select/dismiss must stay available in every menu.
+FIXED_MENU_COMBOS = frozenset({"arrowup", "arrowdown"})
+
+# Reference rows for the fixed reservations (display only, never editable).
+FIXED_RESERVATIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Menu navigate", ("↑", "↓")),
+    ("Menu select", ("Enter",)),
+    ("Menu dismiss", ("Esc",)),
+)
+
+
+def combo_from_key(
+    key_name: str, *, ctrl: bool = False, alt: bool = False, shift: bool = False
+) -> str | None:
+    """Build a combo string from one keydown, or None for lone modifiers."""
+    name = key_name.strip().lower()
+    if name in {"control", "shift", "alt", "meta"}:
+        return None
+    if name == "escape":
+        name = "esc"
+    parts: list[str] = []
+    if ctrl:
+        parts.append("ctrl")
+    if alt:
+        parts.append("alt")
+    if shift:
+        parts.append("shift")
+    parts.append(name)
+    return "+".join(parts)
+
+
 def default_shortcuts() -> list[ShortcutEntry]:
     """Build the DSH-parity default keyboard shortcut table across 4 categories."""
     specs: tuple[tuple[str, str, str, str, bool], ...] = (
@@ -101,23 +138,54 @@ class ShortcutsRegistry:
             or needle in entry.combo.lower()
         ]
 
+    def find_conflict(
+        self, combo: str, *, exclude_action_id: str | None = None
+    ) -> ShortcutEntry | None:
+        """Return the entry already owning *combo* (live bindings), if any."""
+        normalized = normalize_combo(combo)
+        if not normalized or normalized in FIXED_MENU_COMBOS:
+            return None
+        for entry in self.entries:
+            if entry.action_id == exclude_action_id:
+                continue
+            if normalize_combo(entry.combo) == normalized:
+                return entry
+        return None
+
     def apply_bindings(self, bindings: Mapping[str, Any]) -> int:
-        """Restore persisted overrides; unknown, blank or non-string values are ignored."""
+        """Restore persisted overrides; unknown, blank or non-string values are ignored.
+
+        Candidates conflicting with a live or already-applied binding (or a
+        fixed menu reservation) are skipped, first-writer-wins.
+        """
         applied = 0
         for entry in self.entries:
             combo = bindings.get(entry.action_id)
             if entry.editable and isinstance(combo, str) and combo.strip():
+                normalized = normalize_combo(combo)
+                if normalized in FIXED_MENU_COMBOS:
+                    continue
+                if self.find_conflict(combo, exclude_action_id=entry.action_id):
+                    continue
                 entry.combo = combo.strip()
                 applied += 1
         return applied
 
     def set_binding(self, action_id: str, combo: str) -> bool:
-        """Override an editable shortcut's key combination."""
+        """Override an editable shortcut's key combination.
+
+        Returns False for blank input, unknown/non-editable actions, combos
+        owned by another entry, and fixed menu reservations.
+        """
         cleaned = combo.strip()
         if not cleaned:
             return False
+        if normalize_combo(cleaned) in FIXED_MENU_COMBOS:
+            return False
         for entry in self.entries:
             if entry.action_id == action_id and entry.editable:
+                if self.find_conflict(cleaned, exclude_action_id=action_id):
+                    return False
                 entry.combo = cleaned
                 return True
         return False
@@ -152,23 +220,11 @@ class ShortcutsRegistry:
         alt: bool = False,
     ) -> str | None:
         """Match a pressed key + modifiers against live (customized) shortcut bindings."""
-        parts: list[str] = []
-        if ctrl:
-            parts.append("ctrl")
-        if alt:
-            parts.append("alt")
-        if shift:
-            parts.append("shift")
-        normalized_key = key.strip().lower()
-        if normalized_key == "escape":
-            normalized_key = "esc"
-        parts.append(normalized_key)
-        pressed = "+".join(parts)
+        pressed = combo_from_key(key, ctrl=ctrl, alt=alt, shift=shift)
+        if pressed is None:
+            return None
         for entry in self.entries:
-            combo_parts = [
-                p.strip().lower() for p in entry.combo.split("+") if p.strip()
-            ]
-            if "+".join(combo_parts) == pressed:
+            if normalize_combo(entry.combo) == pressed:
                 return entry.action_id
         return None
 
@@ -274,6 +330,29 @@ class ShortcutsModal(ui.dialog):
                                     ).props("dense flat round size=xs").classes(
                                         "mth-ink-warn"
                                     )
+                # Fixed menu reservations (DSH `fixed.*`): shown for conflict
+                # awareness, never editable.
+                fixed = [
+                    (label, keys)
+                    for label, keys in FIXED_RESERVATIONS
+                    if not self.search_query
+                    or self.search_query.lower() in label.lower()
+                ]
+                if fixed:
+                    ui.label("Fixed").classes(
+                        "text-xs font-semibold mth-ink-muted pt-1.5"
+                    )
+                    for label, keys in fixed:
+                        with ui.row().classes(
+                            "w-full h-10 items-center justify-between px-3 rounded-xl mth-recessed"
+                        ):
+                            ui.label(label).classes("text-xs mth-ink-primary")
+                            with ui.row().classes("items-center gap-1"):
+                                for part in keys:
+                                    with ui.element("kbd").classes(
+                                        "mth-canvas border mth-border-seam rounded-md px-1.5 py-0.5 text-[11px] mth-font-mono mth-ink-primary"
+                                    ):
+                                        ui.label(part)
 
         self.footer_row.clear()
         overrides = self.registry.override_count()
@@ -315,10 +394,32 @@ class ShortcutsModal(ui.dialog):
             )
 
             def _save() -> None:
-                self.registry.set_binding(entry.action_id, str(inp.value or ""))
+                if not self.registry.set_binding(entry.action_id, str(inp.value or "")):
+                    ui.notify("That combination is already in use", type="negative")
+                    return
                 self._emit_change()
                 self._render_list()
                 dialog.close()
+
+            def _capture(event: Any) -> None:
+                if not event.action.keydown:
+                    return
+                mods = event.modifiers
+                combo = combo_from_key(
+                    event.key.name,
+                    ctrl=bool(mods.ctrl or mods.meta),
+                    alt=bool(mods.alt),
+                    shift=bool(mods.shift),
+                )
+                if combo is None:
+                    return
+                if combo == "esc":
+                    dialog.close()
+                    return
+                inp.set_value(combo)
+
+            keyboard = ui.keyboard(on_key=_capture)
+            dialog.on("hide", keyboard.delete)
 
             with ui.row().classes("w-full justify-end gap-2"):
                 ui.button("Cancel", on_click=dialog.close).props(
