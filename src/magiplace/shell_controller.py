@@ -2789,6 +2789,8 @@ class ShellController:
         alt: bool = False,
     ) -> bool:
         """Dispatch a global keyboard shortcut via live ShortcutsRegistry bindings."""
+        if self.shortcuts.capture_active:
+            return False
         action = self.shortcuts.resolve_action(key, ctrl=ctrl, shift=shift, alt=alt)
         if action == "toggle-inspector":
             self.app.toggle_inspector()

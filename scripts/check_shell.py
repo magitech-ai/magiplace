@@ -25,11 +25,21 @@ from unittest.mock import patch
 from playwright.sync_api import Page, expect, sync_playwright
 
 from magiplace.cli import default_contract
+from magiplace.contract import Principal
 
 
 def seed_conversation(turn_count: int = 1) -> None:
     """Write genuine saved turns without making a model request."""
-    context = default_contract().transport.context
+    contract = default_contract()
+    if turn_count > 1:
+        asyncio.run(
+            contract.invoke(
+                Principal("owner", "web"),
+                "settings.set",
+                {"key": "ui.shortcuts", "value": {"toggle-sidebar": "Ctrl+Enter"}},
+            )
+        )
+    context = contract.transport.context
     sessions = context.sessions
     session = sessions.create("check-release")
     for turn in range(1, turn_count + 1):
@@ -324,6 +334,99 @@ def check_settings(page: Page) -> None:
     )
 
 
+def check_shortcuts(page: Page) -> None:
+    """Each press reaches only its intended owner, including after reload."""
+    # Press Ctrl+/ to open the shortcuts modal
+    page.keyboard.press("Control+/")
+    # Wait for the shortcuts modal dialog to be fully mounted
+    dialog = page.locator('[role="dialog"][aria-label="Keyboard Shortcuts"]')
+    expect(dialog).to_be_visible(timeout=20000)
+    # Scope search to the dialog to avoid multiple matches
+    search = dialog.locator('input[placeholder="Search shortcuts..."]')
+    expect(search).to_be_visible(timeout=10000)
+    expect(search).to_be_focused(timeout=5000)
+    edit = page.get_by_role("button", name="Edit Toggle left sidebar")
+    restore = page.get_by_role("button", name="Restore Toggle left sidebar")
+    recorder = page.get_by_label("Press a shortcut", exact=True)
+    save = page.get_by_role("button", name="Save", exact=True)
+    cancel = page.get_by_role("button", name="Cancel", exact=True)
+    drawer = page.locator('[data-drawer="sessions"]')
+
+    def open_editor() -> None:
+        page.keyboard.press("Control+/")
+        expect(search).to_be_focused()
+        expect(page.get_by_text("Fixed", exact=True)).to_be_visible()
+        rows = page.locator(".mp-shortcut")
+        expect(rows.first).to_be_visible()
+        assert rows.evaluate_all("""rows => rows.every(row =>
+            row.scrollHeight <= row.clientHeight + 1 && row.scrollWidth <= row.clientWidth + 1
+        )""")
+        search.fill("Toggle left")
+        expect(page.get_by_text("Toggle right sidebar", exact=True)).to_be_hidden()
+        edit.click()
+        expect(recorder).to_be_focused()
+        expect(recorder).to_have_value("Ctrl+B")
+
+    page.set_viewport_size({"width": 360, "height": 780})
+    open_editor()
+    page.keyboard.press("Alt+b")
+    expect(recorder).to_have_value("alt+b")
+    page.keyboard.press("Tab")
+    expect(cancel).to_be_focused()
+    expect(recorder).to_have_value("alt+b")
+    page.keyboard.press("Tab")
+    expect(save).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(recorder).to_be_hidden()
+    expect(restore).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(search).to_be_hidden()
+
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.reload()
+    # The empty drawer mounts before startup has loaded saved bindings.
+    # Session titles arrive after the shortcut settings in _hydrate_startup.
+    expect(drawer.get_by_text("Release summary", exact=True)).to_be_visible(
+        timeout=20000
+    )
+    expect(drawer).to_have_css("width", "280px")
+    page.keyboard.press("Alt+b")
+    expect(drawer).to_have_css("width", "56px")
+    page.keyboard.press("Alt+b")
+    expect(drawer).to_have_css("width", "280px")
+    page.keyboard.press("Control+/")
+    expect(search).to_be_focused()
+    restore.click()
+    expect(restore).to_be_hidden()
+    edit.click()
+    expect(recorder).to_be_focused()
+    expect(recorder).to_have_value("Ctrl+B")
+    # Ctrl+, opens Settings globally. It must stay inside the recorder.
+    page.keyboard.press("Control+,")
+    expect(recorder).to_have_value("ctrl+,")
+    expect(page.get_by_role("dialog", name="Settings", exact=True)).to_have_count(0)
+    page.keyboard.press("Control+Enter")
+    expect(recorder).to_have_value("ctrl+enter")
+    save.click()
+    expect(page.get_by_text("Enter is reserved for the composer")).to_be_visible()
+    expect(recorder).to_be_visible()
+    recorder.focus()
+    page.keyboard.press("Control+n")
+    expect(recorder).to_have_value("ctrl+n")
+    save.click()
+    expect(page.get_by_text("That combination is already in use")).to_be_visible()
+    expect(recorder).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(recorder).to_be_hidden()
+    expect(search).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(search).to_be_hidden()
+    page.keyboard.press("Control+b")
+    expect(drawer).to_have_css("width", "56px")
+    page.keyboard.press("Control+b")
+    expect(drawer).to_have_css("width", "280px")
+
+
 def drag_width_handle(page: Page, side: str, dx: float) -> None:
     box = page.locator(f'.mp-width-handle[data-side="{side}"]').bounding_box()
     assert box is not None
@@ -484,9 +587,9 @@ def check_turn(page: Page, home: Path) -> None:
     composer = page.locator(".mp-composer textarea")
     # Paging: only the latest window renders; Load older reveals the rest
     # without moving the reader's anchor turn.
-    page.locator('[data-drawer="sessions"]').get_by_text(
-        "Release summary", exact=True
-    ).click()
+    drawer = page.locator('[data-drawer="sessions"]')
+    saved = drawer.get_by_text("Release summary", exact=True)
+    saved.click(timeout=90000)
     wait_until(
         page,
         lambda: not page.locator(".mp-hero").is_visible(),
@@ -526,10 +629,15 @@ def check_turn(page: Page, home: Path) -> None:
     page.reload()
     expect(page.locator(".mp-hero")).to_be_visible(timeout=20000)
     expect(page.locator(".mp-model")).to_contain_text("Mock")
+    # A modified Enter belongs to the composer even with a saved shortcut
+    # override in the profile. It must never also collapse the sidebar.
+    expect(saved).to_be_visible(timeout=90000)
+    expect(drawer).to_have_css("width", "280px")
     composer.fill("Inspect the release notes")
-    composer.press("Enter")
+    composer.press("Control+Enter")
     live = timeline.locator(".mp-streaming")
     expect(live.locator(".mp-activity-title")).to_have_text("Thinking", timeout=20000)
+    expect(drawer).to_have_css("width", "280px")
     expect(live.locator(".mp-activity-preview")).to_be_in_viewport()
     expect(live.locator(".mp-activity-preview")).to_have_text("Check t")
     live.locator(".mp-activity-title").click()
@@ -807,6 +915,7 @@ def main() -> None:
             check_layout(page)
             check_theme(page)
             check_settings(page)
+            check_shortcuts(page)
             check_conversation(page)
             check_automations(page)
         assert not errors, errors

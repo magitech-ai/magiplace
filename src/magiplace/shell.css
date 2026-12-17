@@ -390,6 +390,17 @@ body .mp-hero .q-btn.mth-btn-neutral {
   [data-conversation]:has(.mp-hero:not(.hidden)) { padding-bottom: 0; }
 }
 
+/* Allow long command names and multi-key bindings to share narrow dialogs. */
+.mp-shortcuts .q-scrollarea__content { width: 100%; padding: 0 10px 0 0; }
+.mp-shortcuts .mp-shortcut { min-height: 38px; gap: 6px; padding: 6px 9px; }
+.mp-shortcut > .mth-ink-primary { flex: 1 1 90px; overflow-wrap: anywhere; }
+.mp-shortcut > .nicegui-row { margin-left: auto; max-width: 100%; }
+.mp-shortcut kbd { white-space: nowrap; }
+@media (max-width: 480px) {
+  .q-dialog__inner:has(.mp-shortcuts) { padding: 8px; }
+  body .q-dialog__inner > .mp-shortcuts { width: 100%; max-width: 100%; }
+}
+
 /* Preferences share one navigation list at all sizes. On phones the
    horizontal strip leaves the full content width available to editors. */
 body .q-dialog__inner > .mp-settings {

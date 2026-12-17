@@ -223,6 +223,164 @@ async def test_shortcuts_registry_and_modal(gui: User) -> None:
         modal.close()
 
 
+def test_shortcut_reload_preserves_reassigned_defaults() -> None:
+    registry = ShortcutsRegistry()
+    # A user can free up a later command's default, then assign it to an
+    # earlier command. Even a complete swap must survive a restart.
+    assert (
+        registry.apply_bindings(
+            {
+                "toggle-sidebar": "Ctrl+Shift+B",
+                "toggle-inspector": "Ctrl+B",
+            }
+        )
+        == 2
+    )
+    assert registry.resolve_action("b", ctrl=True) == "toggle-inspector"
+    assert registry.resolve_action("b", ctrl=True, shift=True) == "toggle-sidebar"
+    assert registry.apply_bindings({"toggle-sidebar": "Ctrl+N"}) == 0
+    for invalid in (
+        "Ctrl+Enter",
+        "Alt+Enter",
+        "Ctrl+Shift+Enter",
+        "Meta+Enter",
+        "Alt+Shift+Enter",
+        "Shift+X",
+        "j",
+        "Ctrl",
+        "Alt+Shift",
+        "Ctrl++",
+        "Ctrl+a+b",
+    ):
+        assert not registry.set_binding("toggle-sidebar", invalid)
+        assert registry.apply_bindings({"toggle-sidebar": invalid}) == 0
+
+
+async def test_shortcuts_conflicts_fixed_rows_and_capture(gui: User) -> None:
+    """Rebinding rejects owned/fixed combos; capture builds combo strings."""
+    from types import SimpleNamespace
+
+    from magiplace.shortcuts_modal import (
+        FIXED_RESERVATIONS,
+        ShortcutsRegistry,
+        combo_from_key,
+        normalize_combo,
+    )
+
+    registry = ShortcutsRegistry()
+    # Owned by new-session (Ctrl+N): rejected, combo unchanged.
+    assert registry.set_binding("toggle-sidebar", "ctrl+n") is False
+    sidebar = next(e for e in registry.entries if e.action_id == "toggle-sidebar")
+    assert sidebar.combo == "Ctrl+B"
+    # Rebinding to its own combo (any case) is accepted.
+    assert registry.set_binding("toggle-sidebar", "CTRL+b") is True
+    # Fixed menu reservations reject bare arrows.
+    assert registry.set_binding("toggle-sidebar", "ArrowDown") is False
+    # Non-editable entries keep their combos.
+    assert registry.set_binding("send-prompt", "Ctrl+Enter") is False
+    # Persisted conflicts apply first-writer-wins.
+    fresh = ShortcutsRegistry()
+    applied = fresh.apply_bindings(
+        {
+            "toggle-sidebar": "Alt+X",
+            "toggle-inspector": "alt+x",
+            "new-session": "ArrowUp",
+        }
+    )
+    assert applied == 1
+    assert fresh.resolve_action("x", alt=True) == "toggle-sidebar"
+    # Capture builder: modifiers, lone-modifier rejection, esc naming.
+    assert combo_from_key("b", alt=True) == "alt+b"
+    assert combo_from_key("B", ctrl=True, shift=True) == "ctrl+shift+b"
+    assert combo_from_key("Control", ctrl=True) is None
+    assert combo_from_key("Escape") == "esc"
+    assert normalize_combo("Ctrl + Shift + B") == "ctrl+shift+b"
+    assert registry.find_conflict("ArrowDown") is None
+    assert registry.find_conflict("") is None
+    assert registry.resolve_action("Control", ctrl=True) is None
+    # Modifier order and aliases canonicalize: Shift+Ctrl+B is the
+    # inspector's Ctrl+Shift+B; Meta+N folds to Ctrl+N; Escape to esc.
+    assert registry.set_binding("toggle-sidebar", "Shift+Ctrl+B") is False
+    assert registry.set_binding("toggle-sidebar", "Meta+N") is False
+    assert registry.set_binding("toggle-sidebar", "Escape") is False
+    assert normalize_combo("Shift+Ctrl+B") == "ctrl+shift+b"
+    assert normalize_combo("Meta+N") == "ctrl+n"
+    # Restoring a default another entry now owns is refused (no shadowing).
+    assert registry.set_binding("toggle-sidebar", "Alt+B") is True
+    inspector = next(e for e in registry.entries if e.action_id == "toggle-inspector")
+    assert registry.set_binding("toggle-inspector", "Ctrl+B") is True
+    assert registry.restore_default("toggle-sidebar") is False
+    assert sidebar.combo == "Alt+B"
+    assert registry.restore_default("toggle-inspector") is True
+    assert registry.restore_default("toggle-sidebar") is True
+    assert inspector.combo == "Ctrl+Shift+B"
+    assert sidebar.combo != "Ctrl+Shift+B"
+
+    await gui.open("/parity-ui")
+    with gui:
+        modal = ShortcutsModal(ShortcutsRegistry())
+        modal.open()
+        labels = [
+            el.text for el in modal.list_container.descendants() if hasattr(el, "text")
+        ]
+        for fixed_label, _keys in FIXED_RESERVATIONS:
+            assert fixed_label in labels
+        # Fixed rows still render when no registry entry matches the query.
+        modal.search_query = "Menu dismiss"
+        modal._render_list()
+        labels = [
+            el.text for el in modal.list_container.descendants() if hasattr(el, "text")
+        ]
+        assert "No matching shortcuts" not in labels
+        assert "Menu dismiss" in labels
+        modal.close()
+        registry2 = ShortcutsRegistry()
+        modal2 = ShortcutsModal(registry2)
+        edit_dlg = modal2._open_edit_dialog(registry2.entries[0])
+        inp = next(el for el in edit_dlg.descendants() if isinstance(el, ui.input))
+        capture = next(
+            listener.handler
+            for listener in inp._event_listeners.values()
+            if listener.type == "keydown"
+        )
+        assert registry2.capture_active
+        for key, modifiers, expected in [
+            ("n", {"ctrl": True}, "ctrl+n"),
+            ("ArrowUp", {}, "arrowup"),
+            ("Enter", {"ctrl": True}, "ctrl+enter"),
+            ("j", {}, "j"),
+        ]:
+            capture(SimpleNamespace(args={"key_name": key, **modifiers}))
+            assert inp.value == expected
+            gui.find("Save").click()
+            assert registry2.entries[0].combo == "Ctrl+B"
+        capture(SimpleNamespace(args={"key_name": "b", "alt": True}))
+        capture(SimpleNamespace(args={"key_name": "Control", "ctrl": True}))
+        assert inp.value == "alt+b"
+        ctrl = ShellController(
+            HostContract(_ParityTransport()),
+            Principal("owner", "cap"),
+            session_id="s-cap",
+            projector=EventProjector(),
+        )
+        ctrl.shortcuts = registry2
+        assert registry2.capture_active is True
+        assert ctrl.handle_key("b", ctrl=True) is False
+        # The simulator has no Quasar transition, so deliver its hide event.
+        hide = next(
+            listener.handler
+            for listener in edit_dlg._event_listeners.values()
+            if listener.type == "hide"
+        )
+        hide()
+        assert not registry2.capture_active and edit_dlg.is_deleted
+        assert ctrl.handle_key("b", ctrl=True) is True
+        assert registry2.set_binding("toggle-sidebar", "Alt+B")
+        assert registry2.set_binding("toggle-inspector", "Ctrl+B")
+        modal2._restore_one("toggle-sidebar")
+        assert registry2.entries[0].combo == "Alt+B"
+
+
 async def test_settings_modal_all_sections(gui: User) -> None:
     """Exercise SettingsModal General, Models, and Agent Presets sections."""
     applied: list[dict[str, Any]] = []
