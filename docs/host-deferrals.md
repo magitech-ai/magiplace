@@ -1,9 +1,9 @@
 # Host deferrals feasibility check (2026-12-17)
 
-Two items in the parity audits were listed as "host-feasible". Investigation
-against the current host shows neither has a live consumer, so implementing
-them would violate the workspace "no dead code" law. Both stay deferred with
-the gate that would make them real.
+Two items in the parity audits appeared implementable in the host.
+Investigation against the current host shows neither has a live consumer, so
+implementing them would violate the workspace "no dead code" law. Both stay
+deferred with the gate that would make them real.
 
 ## Connection indicator (settings-parity.md)
 
@@ -40,7 +40,10 @@ exist first. Then a General-settings row can write it. Owner: magimoire.
 
 ## Next in dependency order
 
-`nicegui-ai`-owned items (Lexical composer chips, header breadcrumbs/tab
-overflow, Stats tab, inspector More-menu, staged collapse) require changes in
-that repo plus a release and magiplace dependency bump — see that repo's
-AGENTS.md and release process.
+`nicegui-ai`-owned items (Lexical composer chips, header breadcrumbs, the
+registered-views/overflow model for the view tabs, the inspector attention
+flash) require changes in that repo plus a release and magiplace dependency
+bump — see that repo's AGENTS.md and release process. The inspector More-menu
+and staged-collapse fade are already shipped (0.4.24 / 0.4.25) and the Stats
+tab itself is present; the deferred piece there is only the registered-views
+model.
