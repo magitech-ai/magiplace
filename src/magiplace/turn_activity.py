@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from magimoire.tools.contracts import TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH
 from magimoire.tools.pipeline import parse_arguments
 from nicegui import ui
+from nicegui_ai.markdown import autolink_bare_urls
+from nicegui_ai.mth.action_card import strip_action_card_blocks
 from nicegui_ai.mth.app import MthApp
 from nicegui_ai.mth.state import MthToolCallItem
 
@@ -15,48 +18,75 @@ from magiplace.events import UiEvent
 from magiplace.tool_details import ToolDetails, sections
 
 
-def _row(title: str, icon: str, preview: str) -> ui.expansion:
+def _row(title: str, icon: str, preview: str) -> tuple[ui.expansion, ui.label]:
     row = ui.expansion(title).classes("mp-activity-row")
     with row.add_slot("header"):
         ui.icon(icon, size="16px")
         ui.label(title).classes("mp-activity-title")
-        ui.label(preview).classes("mp-activity-preview")
-    return row
+        summary = ui.label(preview).classes("mp-activity-preview")
+    return row, summary
+
+
+def _preview_markdown(text: str) -> str:
+    """Close a leading bold title while its first line is still arriving."""
+    return re.sub(r"\A\*\*([^\s*][^*\n]*?)([ \t]*)\Z", r"**\1**\2", text)
+
+
+class _Thought:
+    def __init__(self) -> None:
+        self.row, self.summary = _row("Thinking", "psychology", "")
+        self.row.classes("mp-thought")
+        with self.row:
+            self.body = ui.markdown(
+                "", extras=["fenced-code-blocks", "tables"]
+            ).classes("mth-markdown mp-thought-body")
+
+    def update(self, text: str) -> None:
+        self.summary.text = text.split("\n", 1)[0].replace("**", "")
+        self.body.content = text
 
 
 class _ToolRow:
     """Keep a call in its original position when parallel results arrive."""
 
-    def __init__(self, tool: MthToolCallItem) -> None:
+    def __init__(self, tool: MthToolCallItem, recorded_reason: object) -> None:
         self.tool = tool
         self.done = False
-        preview = next(
+        title, icon = {
+            "read_file": ("Read file", "description"),
+            "write_file": ("Write file", "edit"),
+            "edit_file": ("Edit file", "edit"),
+            "apply_patch": ("Apply patch", "difference"),
+            "glob": ("Find files", "search"),
+            "grep": ("Search files", "search"),
+            "web_search": ("Search web", "search"),
+            "web_fetch": ("Fetch page", "language"),
+            "bash": ("Run command", "terminal"),
+            "pwsh": ("Run PowerShell", "terminal"),
+        }.get(tool.name, (tool.name, "extension"))
+        target = next(
             (
                 str(tool.args[k])
-                for k in ("command", "path", "file_path", "query", "url", "pattern")
+                for k in ("command", "pattern", "query", "url", "path", "file_path")
                 if tool.args.get(k)
             ),
             "",
         )
-        icon = {
-            "read_file": "description",
-            "write_file": "edit",
-            "edit_file": "edit",
-            "apply_patch": "difference",
-            "glob": "search",
-            "grep": "search",
-            "web_search": "search",
-        }.get(tool.name, "terminal")
-        self.row = _row(tool.name, icon, preview).classes("mp-tool")
+        reason = recorded_reason.strip() if isinstance(recorded_reason, str) else ""
+        preview = " · ".join(filter(None, (target, reason)))
+        self.row, _ = _row(title, icon, preview)
+        self.row.classes("mp-tool")
         self.row.props('data-status="running"')
         with self.row.slots["header"]:
             self.status = (
                 ui.label("Running").classes("mp-tool-status").props('role="status"')
             )
         with self.row:
+            if reason:
+                ui.label(reason).classes("mp-tool-reason")
             self.details = ToolDetails()
         with self.details:
-            ui.label("Arguments").classes("mp-activity-label")
+            ui.label(f"{tool.name} · Arguments").classes("mp-activity-label")
             ui.label(json.dumps(tool.args, indent=2, ensure_ascii=False)).classes(
                 "mp-activity-data"
             )
@@ -82,9 +112,49 @@ class TurnActivity:
         self.group: ui.expansion | None = None
         self.pending: dict[str, _ToolRow] = {}
         self.started: float | None = None
+        self.thought: _Thought | None = None
+        self.answer: ui.markdown | None = None
+
+    def preview(self, events: list[UiEvent]) -> None:
+        """Refresh transient content without appending to history or turn state."""
+        if not events and self.thought is None and self.answer is None:
+            return
+        turn = self.app.state.get_active_turn()
+        reasoning = "\n\n".join(
+            e.payload["delta"] for e in events if e.kind == "reasoning-delta"
+        )
+        text = strip_action_card_blocks(
+            "".join(e.payload["delta"] for e in events if e.kind == "text-delta")
+        )
+        if reasoning and turn:
+            if self.thought is None:
+                with self._mount(turn.turn_id):
+                    self.thought = _Thought()
+                    self.thought.row.classes("mp-streaming")
+            self.thought.update(_preview_markdown(reasoning))
+        elif self.thought is not None:
+            self.thought.row.delete()
+            self.thought = None
+            if self.group is not None and not list(self.group):
+                self.group.set_visibility(False)
+        if text and turn:
+            if self.answer is None:
+                timeline = self.app.timeline
+                timeline.stop_running_tail()
+                with timeline._turn_containers[turn.turn_id]:
+                    self.answer = ui.markdown(
+                        "", extras=["fenced-code-blocks", "tables"]
+                    ).classes(
+                        "mth-markdown mp-streaming mp-stream-answer w-full text-sm leading-relaxed"
+                    )
+            self.answer.content = autolink_bare_urls(_preview_markdown(text))
+        elif self.answer is not None:
+            self.answer.delete()
+            self.answer = None
 
     def reset(self) -> None:
         """Forget widget references when the feed changes or the turn closes."""
+        self.preview([])
         for row in self.pending.values():
             row.finish("Stopped")
         self.group = None
@@ -125,6 +195,8 @@ class TurnActivity:
                 "running" if kind == "turn-start" else ("failed" if failed else "idle")
             )
             self.app._sync_status_badge()
+        if raw["type"] == "assistant/attempt":
+            self.preview([])
         if kind == "turn-start":
             self.reset()
             self.started = raw.get("time")
@@ -155,15 +227,10 @@ class TurnActivity:
             group = self._mount(active.turn_id)
             with group:
                 if kind == "reasoning-delta":
-                    text = payload["delta"]
-                    with _row(
-                        "Thinking",
-                        "psychology",
-                        text.split("\n", 1)[0].replace("**", ""),
-                    ).classes("mp-thought"):
-                        ui.markdown(
-                            text, extras=["fenced-code-blocks", "tables"]
-                        ).classes("mth-markdown mp-thought-body")
+                    thought = self.thought or _Thought()
+                    self.thought = None
+                    thought.row.classes(remove="mp-streaming")
+                    thought.update(payload["delta"])
                 elif kind == "work-message":
                     ui.markdown(payload["delta"]).classes("mth-markdown mp-progress")
                 else:
@@ -171,7 +238,9 @@ class TurnActivity:
                     replaced = self.pending.get(tool.call_id)
                     if replaced is not None:
                         replaced.finish("Stopped")
-                    self.pending[tool.call_id] = _ToolRow(tool)
+                    self.pending[tool.call_id] = _ToolRow(
+                        tool, raw["payload"].get("toolUseReason")
+                    )
         elif kind == "tool-result":
             match = self.pending.pop(payload["callId"], None)
             if match:

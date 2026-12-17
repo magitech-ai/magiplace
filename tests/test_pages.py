@@ -718,3 +718,13 @@ async def test_only_frameless_route_has_window_controls(
             any("mp-titlebar" in el.classes for el in client.elements.values())
             is expected
         )
+
+
+async def test_unknown_settings_link_opens_general(gui: User) -> None:
+    page = await gui.open("/probe?settings=removed")
+    await gui.should_see("Default permission preset")
+    assert [
+        element.props.get("data-settings-section")
+        for element in page.elements.values()
+        if element.props.get("aria-current") == "page"
+    ] == ["general"]

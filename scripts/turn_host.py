@@ -32,7 +32,7 @@ class NotesModel(MockLlmAdapter):
                     "type": "tool-call",
                     "name": "inspect_notes",
                     "id": f"notes-{self.step}",
-                    "arguments": '{"path":"notes.md"}',
+                    "arguments": '{"path":"notes.md","tool_use_reason":"Verify the release date."}',
                 },
             ]
             reason = "tool-calls"
@@ -43,7 +43,13 @@ class NotesModel(MockLlmAdapter):
                     "name": "read_file",
                     "id": "read-source",
                     "arguments": '{"path":"notes.md"}',
-                }
+                },
+                {
+                    "type": "tool-call",
+                    "name": "grep",
+                    "id": "find-source",
+                    "arguments": '{"pattern":"Item","include":"notes.md","tool_use_reason":"Find entries to revise."}',
+                },
             ]
             reason = "tool-calls"
         elif self.step == 8:
@@ -62,6 +68,18 @@ class NotesModel(MockLlmAdapter):
                 },
             ]
             reason = "tool-calls"
+        elif self.step == 10:
+            yield {"type": "block-start", "index": 0, "blockType": "text"}
+            yield {"type": "text-delta", "index": 0, "text": "Partial answer"}
+            signal = options["signal"]
+            cancelled = asyncio.Event()
+            dispose = signal.on_abort(cancelled.set)
+            try:
+                await asyncio.wait_for(cancelled.wait(), timeout=30)
+                signal.throw_if_aborted()
+            finally:
+                dispose()
+            return
         elif self.step == 4:
             blocks = [
                 {
@@ -82,7 +100,14 @@ class NotesModel(MockLlmAdapter):
             kind = block["type"]
             yield {"type": "block-start", "index": index, "blockType": kind}
             if "text" in block:
-                yield {"type": f"{kind}-delta", "index": index, "text": block["text"]}
+                text = block["text"]
+                if (self.step, kind) in ((1, "reasoning"), (2, "text")):
+                    prefix, text = text[:9], text[9:]
+                    yield {"type": f"{kind}-delta", "index": index, "text": prefix}
+                    async with asyncio.timeout(30):
+                        while not (Path.home() / f"continue-{kind}").exists():
+                            await asyncio.sleep(0.05)
+                yield {"type": f"{kind}-delta", "index": index, "text": text}
             yield {"type": "block-end", "index": index, "block": block}
         yield {"type": "finish", "reason": {"kind": reason}}
 

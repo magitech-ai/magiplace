@@ -143,6 +143,28 @@ class SettingsModal(ui.dialog):
         self.models_view: ModelsSectionView | None = None
         self._default_model_container: ui.column | None = None
         self.active_section: str = "general"
+        self._section_selected = False
+        self.props('aria-label="Settings"')
+        self.on(
+            "before-show",
+            lambda event: self._restore_section(event.args),
+            js_handler="""() => {
+                try {
+                    const saved = localStorage.getItem('magiplace.settings.section')
+                    if (saved) emit(saved)
+                } catch {}
+            }""",
+        )
+        self.on(
+            "show",
+            js_handler="""() => {
+                const button = document.querySelector(
+                    '.mp-settings-nav [aria-current="page"]'
+                )
+                button?.focus({preventScroll: true})
+                button?.scrollIntoView({block: 'nearest', inline: 'nearest'})
+            }""",
+        )
         self.plugin_query: str = ""
         self._plugin_grid: ui.column | None = None
         self._build_ui()
@@ -191,6 +213,16 @@ class SettingsModal(ui.dialog):
                                     "w-full rounded-xl px-3 py-2 text-xs font-medium justify-start"
                                 )
                             )
+                            btn.props["data-settings-section"] = sec_id
+                            btn.on(
+                                "click",
+                                js_handler="""event => {
+                                try {
+                                    localStorage.setItem('magiplace.settings.section',
+                                        event.currentTarget.dataset.settingsSection)
+                                } catch {}
+                            }""",
+                            )
                             self.nav_buttons[sec_id] = btn
 
                     ui.label(_version_banner()).classes(
@@ -205,8 +237,19 @@ class SettingsModal(ui.dialog):
 
             self._render_section()
 
+    def _restore_section(self, saved: object) -> None:
+        # A deep link, plugin shortcut or fast click can precede the browser
+        # reply. Even an explicit choice of General must take precedence.
+        if (
+            not self._section_selected
+            and isinstance(saved, str)
+            and saved in self.nav_buttons
+        ):
+            self.set_section(saved)
+
     def set_section(self, section: str) -> None:
-        """Switch active settings section ('general', 'models', 'presets', 'plugins')."""
+        """Select a settings page before any delayed preference restoration."""
+        self._section_selected = True
         self.active_section = section
         self._render_section()
 
@@ -221,6 +264,9 @@ class SettingsModal(ui.dialog):
 
     def _render_section(self) -> None:
         for sec_id, btn in self.nav_buttons.items():
+            btn.props["aria-current"] = (
+                "page" if sec_id == self.active_section else "false"
+            )
             if sec_id == self.active_section:
                 btn.classes(
                     replace="w-full rounded-xl px-3 py-2 text-xs font-medium justify-start mth-row-selected border mth-ink-primary"

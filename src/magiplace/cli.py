@@ -130,7 +130,9 @@ def default_contract(
     ctx.provide("profileContext", profile_context)
     mount_configured_providers(ctx)
     attach_personalized_pages(ctx)
-    return HostContract(InProcessTransport(RemoteDispatch(ctx, interactions=True), ctx))
+    transport = InProcessTransport(RemoteDispatch(ctx, interactions=True), ctx)
+    ctx.on("agent/assistant-stream", transport.observe_stream)
+    return HostContract(transport)
 
 
 def serve_web(

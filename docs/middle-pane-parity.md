@@ -74,6 +74,15 @@ offline model turn). **Deferred** = named follow-up with its owner repo.
 
 ## Process (work) rendering
 
+- Live model output in the in-process Web and Desktop hosts follows the
+  existing session poll. Owners see a preview of the current attempt.
+  Opening a Thinking row while text arrives keeps it open when the message
+  is saved. A retry clears abandoned text. After Stop, replay shows only
+  the prefix saved by Magimoire. Guest and service principals receive no
+  preview. The transient blocks stay out of history and trajectory.
+  The offline `--turn` probe pauses the model before completing a thought
+  and an answer, then interrupts another answer and reloads it.
+
 - One ordered work area per turn interleaving Thinking rows, progress
   messages, and tool rows in arrival order; each row is its own disclosure;
   the group collapses to "Worked for Ns" (or Stopped/Failed, opened) at turn
@@ -81,6 +90,14 @@ offline model turn). **Deferred** = named follow-up with its owner repo.
   **Done** (`turn_activity.py`, `events.py` projection).
 - Provider signature blocks are stripped from reasoning before display:
   **Done** (`events.py`).
+- The tool row shows the target and Magimoire's recorded `toolUseReason`
+  when present. Expansion shows the full explanation as plain text. The
+  raw tool name and arguments remain available for inspection. The Web
+  and Desktop hosts use Magimoire 0.4.14 or newer for this event field.
+- File searches show the pattern, recorded match count, paths, line
+  numbers and any host limit notice. The eight-line preview expands to
+  show all returned lines. The shell probe reads genuine grep output and
+  checks the live and replayed rows.
 - Tool details: source windows with line numbers and show-more, diff hunks
   with added/removed lines, terminal sections with copy-command, raw
   arguments/result fallback: **Done** (`tool_details.py` + `tool_details.js`).

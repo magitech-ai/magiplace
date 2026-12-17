@@ -429,7 +429,13 @@ async def test_ordered_work_rows_and_independent_results(gui: User) -> None:
             },
         )
         emit("tool/call", callId="a", name="read", arguments='{"path":"notes.md"}')
-        emit("tool/call", callId="b", name="bash", arguments='{"command":"pwd"}')
+        emit(
+            "tool/call",
+            callId="b",
+            name="bash",
+            arguments='{"command":"pwd"}',
+            toolUseReason="  Locate the workspace.  ",
+        )
         turn = ctrl.state.get_active_turn()
         assert turn and turn.tool_calls[0].args == {"path": "notes.md"}
         assert turn.reasoning == ["**Check**\n\nFirst"]
@@ -454,7 +460,7 @@ async def test_ordered_work_rows_and_independent_results(gui: User) -> None:
         assert turn.assistant_text == "Done."
         assert not group.value and group.text.startswith("Worked for ")
         rows = [r for r in group.descendants() if isinstance(r, ui.expansion)]
-        assert [r.text for r in rows] == ["Thinking", "read", "bash", "Thinking"]
+        assert [r.text for r in rows] == ["Thinking", "read", "Run command", "Thinking"]
         # The empty text block in the tool-call message creates no progress row.
         progress = [
             el
@@ -464,6 +470,10 @@ async def test_ordered_work_rows_and_independent_results(gui: User) -> None:
         assert len(progress) == 1
         assert "notes" in _label_texts(rows[1]) and "denied" in _label_texts(rows[2])
         assert "Failed" in _label_texts(rows[2])
+        assert "Locate the workspace." in _label_texts(rows[2])
+        assert "Locate the workspace." not in _label_texts(rows[1])
+        assert "pwd · Locate the workspace." in _label_texts(rows[2])
+        assert turn.tool_calls[1].name == "bash"
         assert "Check" in _label_texts(rows[0])
         assert not any(row.value for row in rows)
 
@@ -687,3 +697,127 @@ async def test_inspector_handle_and_per_session_tab_memory(
         controller.session_id = "s-1"
         await controller._replay_history()
         assert drawer.active_tab == "changes"
+
+
+async def test_transient_frames_are_session_scoped_and_never_replayed(
+    gui: User,
+) -> None:
+    from types import SimpleNamespace
+
+    from magiplace.contract import InProcessTransport
+    from magiplace.events import SessionEventFeed
+
+    class Dispatch:
+        rows: list[dict[str, Any]] = []
+
+        async def call(self, method: str, params: dict[str, Any]) -> Any:
+            assert method == "session/events"
+            return {"events": self.rows}
+
+    dispatch = Dispatch()
+    transport = InProcessTransport(dispatch)
+    contract = HostContract(transport)
+    owner = Principal("owner")
+    feed = SessionEventFeed(contract, owner, "s-1")
+    agent = SimpleNamespace(session=SimpleNamespace(id="s-1"))
+
+    def frame(kind: str, attempt: str = "a", **chunk: Any) -> None:
+        transport.observe_stream(
+            {
+                "agent": agent,
+                "frame": {"type": kind, "attemptId": attempt, "chunk": chunk},
+            }
+        )
+
+    frame("chunk", type="text-delta", index=1, text="before start")
+    frame("start")
+    frame("chunk", type="reasoning-delta", index=0, text="<signature>opaque")
+    await feed.poll()
+    assert not feed.preview
+    frame("chunk", type="reasoning-delta", index=0, text="</signature>Check")
+    frame("chunk", type="text-delta", index=1, text="**Draft")
+    frame("chunk", type="tool-call-delta", id="test", index=2, argumentsDelta="private")
+    frame("end", "stale")
+    for principal, sid in [(Principal("guest"), "s-1"), (owner, "s-2")]:
+        assert "preview" not in await contract.invoke(
+            principal, "session.events", {"sessionId": sid}
+        )
+    await feed.poll()
+    assert [e.payload["delta"] for e in feed.preview] == ["Check", "**Draft"]
+    assert not feed.projector.events and not feed.seen
+
+    await gui.open("/visual-parity-probe")
+    with gui:
+        ctrl = _controller(_Transport())
+        ctrl.event_feed = feed
+        ctrl.projector = feed.projector
+        dispatch.rows = [
+            {"type": "turn/start", "seq": 1, "payload": {"turn": 1}},
+            {
+                "type": "user/message",
+                "seq": 2,
+                "payload": {"content": [{"type": "text", "text": "Review"}]},
+            },
+        ]
+        await ctrl.poll_live()
+        thought = ctrl.activity.thought
+        answer = ctrl.activity.answer
+        assert thought and thought.body.content == "Check"
+        assert answer and answer.content == "**Draft**"
+        thought.row.open()
+        frame("chunk", type="reasoning-delta", index=0, text=" file")
+        frame("chunk", type="text-delta", index=1, text=" reply")
+        await ctrl.poll_live()
+        assert thought.row.value and thought.body.content == "Check file"
+        assert answer.content == "**Draft reply**"
+        turn = ctrl.state.get_active_turn()
+        assert turn and turn.assistant_text == "" and turn.reasoning == []
+        frame("end")
+        dispatch.rows.append({"seq": 3, "type": "assistant/attempt", "payload": {}})
+        await ctrl.poll_live()
+        assert thought.row.is_deleted and answer.is_deleted
+        assert ctrl.activity.group and not ctrl.activity.group.visible
+
+        frame("start", "text-only")
+        frame("chunk", "text-only", type="text-delta", index=0, text="**Ready** now")
+        await ctrl.poll_live()
+        assert ctrl.activity.answer and ctrl.activity.answer.content == "**Ready** now"
+        frame("end", "text-only")
+        await ctrl.poll_live()
+        assert ctrl.activity.answer is None
+        assert not turn.assistant_text
+
+        frame("start", "b")
+        frame("chunk", "b", type="reasoning-delta", index=0, text="Second")
+        await ctrl.poll_live()
+        second = ctrl.activity.thought
+        assert second
+        second.row.open()
+        frame("end", "b")
+        dispatch.rows.append(
+            {
+                "seq": 4,
+                "type": "assistant/message",
+                "payload": {
+                    "message": {
+                        "content": [
+                            {"type": "reasoning", "text": "Second check"},
+                            {"type": "text", "text": "Final"},
+                        ]
+                    }
+                },
+            }
+        )
+        await ctrl.poll_live()
+        assert second.row.value and not second.row.is_deleted
+        assert second.body.content == "Second check"
+        assert turn.assistant_text == "Final" and turn.reasoning == ["Second check"]
+        assert not feed.preview
+
+        frame("start", "c")
+        frame("chunk", "c", type="reasoning-delta", index=0, text="Pending")
+        await ctrl.poll_live()
+        feed.switch_session("s-2")
+        ctrl.activity.reset()
+        assert not feed.preview and ctrl.activity.thought is None
+        assert not second.row.is_deleted

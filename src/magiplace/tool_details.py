@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from difflib import unified_diff
 from typing import Any
 
@@ -28,6 +29,23 @@ def sections(
         ]
     if status != "Completed":
         return []
+    if tool.name in ("grep", "glob"):
+        pattern = tool.args.get("pattern")
+        if (
+            not isinstance(pattern, str)
+            or not pattern
+            or not output
+            or output.startswith("Error:")
+        ):
+            return []
+        # These tools return plain text. Keep paths, line prefixes and cap
+        # notices verbatim, lifting only the host's match count into the title.
+        title = pattern
+        count = re.match(r"(Found [0-9]+(?: of [0-9]+)? matches)\n\n(?=.)", output)
+        if tool.name == "grep" and count:
+            title += " · " + count[1]
+            output = output[count.end() :]
+        return [{"kind": "search", "title": title, "lines": output.splitlines()}]
     if tool.name == "read_file" and (window := read_meta_from_meta(meta)):
         return [{"title": window["path"], "kind": "source", "lines": window["lines"]}]
     if tool.name not in ("edit_file", "write_file", "apply_patch"):

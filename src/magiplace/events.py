@@ -283,12 +283,14 @@ class SessionEventFeed:
         self.projector = projector or EventProjector()
         self.since_seq = 0
         self.seen: set[int] = set()
+        self.preview: list[UiEvent] = []
 
     def switch_session(self, session_id: str) -> None:
         """Rebind this feed to *session_id* and reset cursor state."""
         self.session_id = session_id
         self.since_seq = 0
         self.seen.clear()
+        self.preview.clear()
 
     def seed_cursor(self, seqs: list[int]) -> None:
         """Replace the cursor with exactly the seqs replay delivered.
@@ -316,6 +318,16 @@ class SessionEventFeed:
             # new session's replay/poll owns delivery now.
             return []
         rows = result.get("events", []) if isinstance(result, dict) else []
+        # Reuse the message projection (including signature filtering), but
+        # keep transient text out of the durable projector and cursor.
+        preview = result.get("preview", []) if isinstance(result, dict) else []
+        self.preview = project_event(
+            SimpleNamespace(
+                type="assistant/message",
+                payload={"message": {"content": preview}},
+                seq=0,
+            )
+        )
         projected: list[UiEvent] = []
         for row in rows:
             seq = int(row.get("seq", 0))

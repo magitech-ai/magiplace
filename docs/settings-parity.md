@@ -4,7 +4,7 @@ Scope: the Settings modal in `magi-web`/`magi-desktop` — panel chrome,
 section nav, General/Models/Presets/Plugins/Remote-connection sections,
 and the service sections (Shell, Agent Loop, Subagent, Web Search).
 Reference: DSH `ui-settings-general` SettingsRoot (centered modal panel,
-824px wide, nav rail turning into a horizontal strip below 768px) plus
+800px wide, nav rail turning into a horizontal strip below 768px) plus
 the per-domain settings packages. Magiplace's modal lives in
 `src/magiplace/settings_modal.py` (host-owned, unlike the drawer
 components) with Models in `models_settings.py`.
@@ -13,12 +13,10 @@ components) with Models in `models_settings.py`.
 
 - Centered modal with mask, nav rail left, scrollable content, version
   banner at the rail foot. Magiplace: 800px Quasar dialog, same layout,
-  horizontal nav strip at ≤700px. **Present.**
-- Close paths: header button, mask click, Escape. Quasar provides mask
-  + Escape; verify in e2e (Escape currently only asserted via theme
-  flow). **Verify.**
-- Focus: DSH dialog is `aria-labelledby` the title with a modal layer;
-  magiplace relies on Quasar dialog focus handling. **Verify.**
+  full-viewport layout with a horizontal nav strip below 768px. **Present.**
+- The dialog has an accessible name. The selected section receives focus
+  on open and scrolls into view on the horizontal strip. The header button,
+  mask and Escape dismiss it. The controller releases the closed dialog.
 - Connection indicator + update indicator in the sidebar-foot trigger
   row (DSH): magiplace settings entry is a drawer icon button with no
   connection/update state. **Gap (nicegui-ai/host)** — host JS could
@@ -42,14 +40,11 @@ shell, agent-loop, subagents, web-search.
   section; session export lives in the header menu. **Gap (note)** —
   host-side retention/format settings would need a magimoire settings
   surface first.
-- Active-section persistence: DSH keeps the active id in its owner
-  store (survives close/reopen). Magiplace resets to General on page
-  reload (the modal instance is rebuilt). **Gap — host-feasible:**
-  tag nav buttons with `data-settings-section`, persist the choice in
-  localStorage (`magiplace.settings.section`) from the host JS click
-  capture, and re-click the stored section on init. Deep link
-  (`?settings=<section>`) already works server-side and must keep
-  winning over the stored choice.
+- The browser remembers deliberate navigation under
+  `magiplace.settings.section`. A new dialog restores a registered section
+  when storage is available. A direct link or plugin shortcut wins over
+  the saved preference and leaves it intact. Unknown links open General.
+  An explicit choice made before the storage reply also wins.
 
 ## General section rows
 
@@ -63,12 +58,10 @@ shortcuts entry. **Present.**
   persisted-dict migration question; leave until a locale surface exists,
   do not render a non-functional picker.
 
-## Tranche order (this branch)
+## Verification
 
-1. Active-section persistence (data hooks + localStorage + restore),
-   keeping `?settings=` deep links authoritative.
-2. E2E in `scripts/check_shell.py`: open Settings, switch to Models,
-   close via Escape, reopen (section remembered in-session), reload
-   (section restored from storage), deep-link wins over stored choice;
-   mask-click close.
-3. Unit test for the nav data hooks.
+- `scripts/check_shell.py` exercises selection, dismissal, reopen, reload,
+  direct links, narrow-screen focus and blocked storage on the shared shell.
+- `tests/test_settings_shortcuts_host.py` checks valid, stale and malformed
+  stored values and late restoration after explicit navigation.
+- `tests/test_pages.py` checks service links and unregistered sections.

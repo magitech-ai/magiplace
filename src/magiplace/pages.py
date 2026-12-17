@@ -357,7 +357,10 @@ def register_pages(
         await controller.load_command_descriptors()
         settings_section = request.query_params.get("settings")
         if settings_section:
-            controller.open_settings().set_section(settings_section)
+            modal = controller.open_settings()
+            modal.set_section(
+                settings_section if settings_section in modal.nav_buttons else "general"
+            )
         with contextlib.suppress(ValueError):
             await controller.poll_live()
         controller.start_terminal_stream()
