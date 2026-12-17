@@ -1,5 +1,8 @@
 """Structured tool rows must describe the applied change, including on replay."""
 
+from pathlib import Path
+
+from magimoire.tools.fs_search import handle_glob, handle_grep
 from nicegui_ai.mth.state import MthToolCallItem
 
 from magiplace.tool_details import sections
@@ -46,3 +49,26 @@ def test_command_retains_error_output() -> None:
             {"kind": "terminal", "title": "pwd", "lines": ["denied", "exit 1"]}
         ]
         assert sections(tool, None, "", "Completed")[0]["lines"] == ["No output"]
+
+
+def test_search_cards_preserve_matches_limits_and_empty_results(tmp_path: Path) -> None:
+    (tmp_path / "first.md").write_text("hello\nhello again\n")
+    (tmp_path / "second.md").write_text("other\n")
+    grep = MthToolCallItem("g", "grep", {"pattern": "hello", "path": "."})
+    output = handle_grep(grep.args, workspace_root=tmp_path, max_matches=1)
+    (card,) = sections(grep, None, output, "Completed")
+    assert card["title"] == "hello · Found 1 of 2 matches"
+    assert card["lines"] == [
+        "first.md",
+        "  Line 1: hello",
+        "(Full grep result was limited by maxMatches.)",
+    ]
+    assert sections(grep, None, "No matches found", "Completed")[0]["lines"] == [
+        "No matches found"
+    ]
+    assert not sections(grep, None, "Error: invalid regular expression", "Completed")
+    assert not sections(grep, None, "denied", "Failed")
+    glob = MthToolCallItem("f", "glob", {"pattern": "*.md"})
+    paths = handle_glob(glob.args, workspace_root=tmp_path, max_results=1)
+    assert sections(glob, None, paths, "Completed")[0]["lines"] == paths.splitlines()
+    assert not sections(MthToolCallItem("empty", "grep"), None, "", "Completed")

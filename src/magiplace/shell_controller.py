@@ -1014,6 +1014,8 @@ class ShellController:
             if self.event_feed is not None:
                 await self.event_feed.poll()
             self.ingest_new_events()
+            if self.event_feed is not None:
+                self.activity.preview(self.event_feed.preview)
 
     def _deliver(self, events: list[UiEvent]) -> None:
         """Track pending interactive asks, then apply each event to MthApp."""
@@ -2650,6 +2652,7 @@ class ShellController:
             pairing=self.pairing,
             access_url=self.access_url,
         )
+        modal.on("hide", modal.delete)
         modal.open()
         return modal
 

@@ -394,14 +394,15 @@ body .mp-hero .q-btn.mth-btn-neutral {
    horizontal strip leaves the full content width available to editors. */
 body .q-dialog__inner > .mp-settings {
   width: 800px;
-  height: min(752px, calc(100dvh - 48px));
+  max-width: calc(100vw - 48px);
+  height: min(800px, calc(100dvh - 48px));
   background: var(--mg-surface-canvas) !important;
   border-radius: 24px;
   border: 0;
   box-shadow: 0 2px 16px #0002;
 }
 .mp-settings-body { min-height: 0; }
-.mp-settings-nav { width: 194px; padding: 0 12px 18px; height: 100%; overflow: auto; }
+.mp-settings-nav { width: 188px; padding: 0 12px 18px; height: 100%; overflow: auto; }
 .mp-settings-nav .q-btn.q-btn--rectangle {
   min-height: 40px;
   padding: 0 10px;
@@ -437,12 +438,14 @@ body .q-dialog__inner > .mp-settings {
 }
 .mp-settings .mp-setting-select :is(.q-field__control, .q-field__append) { height: 36px; min-height: 36px; }
 .mp-setting-select .q-field__append .q-icon { font-size: 16px; }
-@media (max-width: 700px) {
-  .q-dialog__inner:has(.mp-settings) { padding: 8px; }
-  body .q-dialog__inner > .mp-settings { max-width: 100%; height: 96dvh; max-height: 96dvh; }
+@media (max-width: 767px) {
+  .q-dialog__inner:has(.mp-settings) { padding: 0; }
+  body .q-dialog__inner > .mp-settings {
+    width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0;
+  }
   .mp-settings > .nicegui-row:first-child { padding: 12px 16px; }
   .mp-settings-body { flex-direction: column; }
-  .mp-settings-nav { height: auto; width: 100%; padding: 0 8px 8px; }
+  .mp-settings-nav { height: auto; width: 100%; padding: 0 8px 8px; overscroll-behavior: contain; }
   .mp-settings-nav > .nicegui-column { flex-direction: row; width: max-content; }
   .mp-settings-nav .q-btn { width: auto; white-space: nowrap; }
   .mp-version { display: none; }
@@ -484,12 +487,16 @@ body .q-dialog__inner > .mp-settings {
   border-radius: 8px; font: 12px/1.55 var(--mg-font-mono);
 }
 .mp-tool[data-status="failed"] :is(.mp-activity-title, .mp-tool-status) { color: var(--mg-status-danger-fg); }
-.mp-tool[data-status="running"] .mp-activity-title { color: var(--mg-ink-accent); }
+.mp-tool[data-status="running"] .mp-activity-title { color: var(--mg-accent-primary); }
 .mp-timeline .mth-markdown { min-width: 0; overflow-wrap: anywhere; }
 .mp-timeline .mth-markdown pre { max-width: 100%; overflow-x: auto; }
+.mp-tool-reason {
+  color: var(--mg-ink-secondary); font-size: 13px; line-height: 1.5;
+  overflow-wrap: anywhere; margin: 2px 0 6px;
+}
 .mp-tool-status { font-size: 12px; color: var(--mg-ink-muted); flex-shrink: 0; }
 .mp-tool[data-status="completed"] .mp-tool-status { color: var(--mg-status-pass-fg); }
-.mp-tool[data-status="running"] .mp-tool-status { color: var(--mg-ink-accent); }
+.mp-tool[data-status="running"] .mp-tool-status { color: var(--mg-accent-primary); }
 /* The floating scroll control sits outside Quasar's scroll viewport. */
 body .mp-shell .mp-timeline + .q-btn.mth-btn-neutral {
   --q-primary: var(--mg-surface-elevated) !important;
@@ -502,10 +509,10 @@ body .mp-shell .mp-timeline + .q-btn.mth-btn-neutral {
 body .mp-shell .mp-timeline + .q-btn.mth-btn-neutral .q-icon { color: var(--mg-ink-primary) !important; font-size: 18px; }
 
 .mp-timeline .q-scrollarea__content {
-  height: 100%; padding: 0; display: flex; flex-direction: column;
+  width: 100%; height: 100%; padding: 0; display: flex; flex-direction: column;
 }
 .mp-transcript {
-  width: 100%; flex: 1 1 auto; height: auto; min-height: 0; overflow-y: auto;
+  width: 100%; flex: 1 1 auto; height: auto; min-width: 0; min-height: 0; overflow-y: auto;
   overscroll-behavior: contain; overflow-anchor: none;
   scrollbar-width: thin; padding-inline: 16px;
 }
@@ -549,7 +556,7 @@ body .mp-shell .mp-timeline + .q-btn.mth-btn-neutral .q-icon { color: var(--mg-i
   justify-content: space-between; border-bottom: 1px solid var(--mg-surface-seam);
 }
 .mp-result header span { overflow-wrap: anywhere; white-space: pre-wrap; }
-.mp-result button { color: var(--mg-ink-accent); flex-shrink: 0; cursor: pointer; }
+.mp-result button { color: var(--mg-accent-primary); flex-shrink: 0; cursor: pointer; }
 .mp-result button:hover { text-decoration: underline; }
 .mp-result-body { max-height: 36dvh; overflow: auto; padding: 5px 0; }
 .mp-result-body > div {

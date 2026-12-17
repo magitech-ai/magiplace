@@ -25,7 +25,9 @@ export default {
     this.jump?.addEventListener('click', this.followLatest);
     // Host wheel chaining (composer/handle strips) forwards scrolls into
     // this port programmatically; the dispatch marks them as reader intent.
-    port.addEventListener('mp-release-follow', () => { this.userScrolled = true; });
+    port.addEventListener('mp-release-follow', event => {
+      this.userScrolled = (event.detail?.deltaY ?? -1) < 0;
+    });
     this.positions = new Map();
     this.following = true;
     this.userScrolled = false;
@@ -57,11 +59,17 @@ export default {
         this.restoreTimer = null;
       }
     },
-    userScroll() {
+    userScroll(event) {
       // Genuine reader intent (wheel/touch/keys/pointer): the only signal
       // allowed to release follow-tail. Programmatic scrolls from replay
       // batches must never flip it (async clamping reads as distance).
-      this.userScrolled = true;
+      // Direction matters: wheeling down toward the tail clears the intent,
+      // wheeling up (or any directionless gesture) sets it. A smooth wheel
+      // animation starts with still-at-bottom frames that must not cancel
+      // an upward gesture before the scroll actually departs.
+      if (event?.deltaY !== undefined) this.userScrolled = event.deltaY < 0;
+      else if (event?.key?.startsWith('ArrowDown') || event?.key === 'End' || event?.key === 'PageDown') this.userScrolled = false;
+      else this.userScrolled = true;
       this.releaseLatch = false;
       this.cancelRestore();
     },
@@ -162,13 +170,16 @@ export default {
       if (!port.clientHeight) return;
       if (this.restoreTop === undefined && !this.replaying) {
         const atBottom = port.scrollHeight - port.scrollTop - port.clientHeight <= 24;
+        const wasFollowing = this.following;
         if (this.releaseLatch && !atBottom) {
           this.following = false;
           this.releaseLatch = false;
           this.userScrolled = true;
         } else if (atBottom) {
           this.following = true;
-          this.userScrolled = false;
+          // Only a return to the bottom ends the gesture intent; a wheel-up
+          // from the bottom starts still-at-bottom and must keep it armed.
+          if (!wasFollowing) this.userScrolled = false;
         } else if (this.userScrolled || !this.following) {
           this.following = false;
         }

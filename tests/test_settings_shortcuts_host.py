@@ -176,3 +176,24 @@ async def test_startup_tolerates_shortcut_read_failures(settings_gui: User) -> N
     assert failing_controller.shortcuts.entries[0].combo == "Ctrl+B"
     assert malformed_controller.shortcuts.entries[0].combo == "Ctrl+B"
     assert ("settings/get", {"key": "ui.shortcuts"}) in failing.calls
+
+
+async def test_settings_section_restore_respects_explicit_navigation(
+    settings_gui: User,
+) -> None:
+    await settings_gui.open("/settings-probe")
+    with settings_gui:
+        modal = SettingsModal(UiSettingsState())
+        for section, button in modal.nav_buttons.items():
+            assert button.props["data-settings-section"] == section
+        modal._restore_section(["models"])
+        modal._restore_section("removed")
+        assert modal.active_section == "general"
+        modal._restore_section("shell")
+        assert modal.active_section == "shell"
+        assert modal.nav_buttons["shell"].props["aria-current"] == "page"
+        assert modal.nav_buttons["general"].props.get("aria-current") is None
+        linked = SettingsModal(UiSettingsState())
+        linked.set_section("general")
+        linked._restore_section("shell")
+        assert linked.active_section == "general"

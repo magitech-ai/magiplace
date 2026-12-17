@@ -269,6 +269,61 @@ def check_theme(page: Page) -> None:
     expect(root).to_have_attribute("data-ds-dark-theme", "false")
 
 
+def check_settings(page: Page) -> None:
+    """Only deliberate navigation updates the saved Settings section."""
+    url = page.url
+    dialog = page.get_by_role("dialog", name="Settings", exact=True)
+    selected = dialog.locator('[aria-current="page"][data-settings-section]')
+    page.keyboard.press("Control+,")
+    expect(selected).to_have_attribute("data-settings-section", "general")
+    dialog.get_by_role("button", name="Models", exact=True).click()
+    expect(selected).to_have_attribute("data-settings-section", "models")
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    for reload_page in (False, True):
+        if reload_page:
+            page.reload()
+            expect(page.locator(".mp-shell")).to_be_visible()
+        page.keyboard.press("Control+,")
+        expect(selected).to_have_attribute("data-settings-section", "models")
+        page.mouse.click(8, 8)
+        expect(dialog).to_be_hidden()
+    page.set_viewport_size({"width": 360, "height": 750})
+    page.goto(url + "?settings=shell")
+    expect(selected).to_have_attribute("data-settings-section", "shell")
+    expect(dialog.get_by_text("Output cap per stream", exact=True)).to_be_visible()
+    expect(selected).to_be_focused()
+    expect(selected).to_be_in_viewport(ratio=0.99)
+    expect(dialog.locator(".mp-settings")).to_have_css("width", "360px")
+    dialog.get_by_label("Close settings").click()
+    expect(dialog).to_be_hidden()
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.goto(url)
+    expect(page.locator(".mp-shell")).to_be_visible()
+    page.keyboard.press("Control+,")
+    expect(selected).to_have_attribute("data-settings-section", "models")
+    expect(selected).to_be_focused()
+    page.evaluate("""Object.defineProperty(window, 'localStorage', {
+        get() { throw new DOMException('Blocked', 'SecurityError') }, configurable: true
+    })""")
+    dialog.get_by_role("button", name="General", exact=True).click()
+    expect(selected).to_have_attribute("data-settings-section", "general")
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    page.keyboard.press("Control+,")
+    expect(selected).to_have_attribute("data-settings-section", "general")
+    expect(selected).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    # Reload discards the temporary property override, restoring the native
+    # getter for the remaining checks without changing persisted preferences.
+    page.reload()
+    expect(page.locator(".mp-shell")).to_be_visible()
+    assert (
+        page.evaluate("localStorage.getItem('magiplace.settings.section')") == "models"
+    )
+
+
 def drag_width_handle(page: Page, side: str, dx: float) -> None:
     box = page.locator(f'.mp-width-handle[data-side="{side}"]').bounding_box()
     assert box is not None
@@ -473,6 +528,14 @@ def check_turn(page: Page, home: Path) -> None:
     expect(page.locator(".mp-model")).to_contain_text("Mock")
     composer.fill("Inspect the release notes")
     composer.press("Enter")
+    live = timeline.locator(".mp-streaming")
+    expect(live.locator(".mp-activity-title")).to_have_text("Thinking", timeout=20000)
+    expect(live.locator(".mp-activity-preview")).to_be_in_viewport()
+    expect(live.locator(".mp-activity-preview")).to_have_text("Check t")
+    live.locator(".mp-activity-title").click()
+    expect(live.locator(".mp-thought-body strong")).to_have_text("Check t")
+    expect(live.locator(".mp-thought-body")).to_be_in_viewport(ratio=0.99)
+    (home / "continue-reasoning").touch()
     expect(timeline.locator('.mp-tool[data-status="running"]')).to_be_visible(
         timeout=20000
     )
@@ -481,7 +544,16 @@ def check_turn(page: Page, home: Path) -> None:
     expect(page.locator(".mp-header")).to_contain_text("Active")
     # The live turn's assistant bubble stays hidden while its work rows run.
     expect(timeline.locator(".group > .mth-markdown").last).to_be_hidden()
+    expect(timeline.locator(".mp-tool .mp-activity-preview")).to_have_text(
+        "notes.md · Verify the release date."
+    )
     (home / "notes-1").touch()
+    expect(timeline.locator(".mp-stream-answer")).to_have_text(
+        "The notes", timeout=20000
+    )
+    expect(page.get_by_label("Stop response")).to_be_visible()
+    expect(timeline.locator(".mp-stream-answer")).to_be_in_viewport()
+    (home / "continue-text").touch()
     for replay in (False, True):
         if replay:
             page.reload()
@@ -491,22 +563,36 @@ def check_turn(page: Page, home: Path) -> None:
         expect(
             timeline.get_by_text("Inspect the release notes", exact=True)
         ).to_have_count(1, timeout=20000)
+        expect(live).to_have_count(0)
         expect(timeline.locator(".mp-tool")).to_be_hidden()
         timeline.get_by_text("Worked for ", exact=False).click()
         rows = timeline.locator(".mp-activity-title")
         expect(rows).to_have_text(["Thinking", "inspect_notes", "Thinking"])
         expect(timeline.locator(".mp-progress")).to_have_text("I’ll check.")
         expect(timeline.locator(".mp-activity-preview")).to_have_text(
-            ["Check the notes", "notes.md", "Review the result"]
+            [
+                "Check the notes",
+                "notes.md · Verify the release date.",
+                "Review the result",
+            ]
         )
         expect(timeline.locator(".mp-tool-status")).to_have_text("Completed")
-        rows.first.click()
+        if replay:
+            rows.first.click()
+        # The disclosure opened while streaming stays open through settlement.
         expect(timeline.locator(".mp-thought-body strong")).to_have_text(
             "Check the notes"
         )
         rows.nth(1).click()
+        expect(timeline.locator(".mp-tool-reason")).to_have_text(
+            "Verify the release date."
+        )
+        expect(timeline.locator(".mp-tool-reason")).to_be_visible()
         expect(timeline.locator(".mp-activity-data")).to_have_text(
-            ['{ "path": "notes.md" }', "Release notes verified"]
+            [
+                '{ "path": "notes.md", "tool_use_reason": "Verify the release date." }',
+                "Release notes verified",
+            ]
         )
         expect(timeline.locator(".mp-thought-body").first).to_be_visible(timeout=20000)
         expect(page.locator(".mp-send")).to_be_in_viewport(timeout=20000)
@@ -542,7 +628,7 @@ def check_turn(page: Page, home: Path) -> None:
         )
         group = timeline.locator(".mp-activity").last
         group.locator(".q-item").first.click()
-        group.get_by_text("read_file", exact=True).click()
+        group.get_by_text("Read file", exact=True).click()
         expect(group.locator(".mp-source-line")).to_have_count(8)
         group.get_by_role("button", name="Show 4 more lines").click()
         expect(group.locator(".mp-source-line")).to_have_count(12)
@@ -552,11 +638,28 @@ def check_turn(page: Page, home: Path) -> None:
         expect(
             group.locator(".mp-tool").first.locator(".mp-activity-data").last
         ).to_contain_text("<path>")
-        group.get_by_text("read_file", exact=True).click()
-        group.get_by_text("edit_file", exact=True).click()
+        group.get_by_text("Read file", exact=True).click()
+        group.get_by_text("Search files", exact=True).click()
+        search = group.locator(".mp-tool").filter(has_text="Search files")
+        expect(search.locator(".mp-tool-reason")).to_have_text(
+            "Find entries to revise."
+        )
+        expect(search.locator(".mp-result header")).to_contain_text(
+            "Item · Found 12 matches"
+        )
+        expect(search.locator(".mp-result-body")).to_contain_text(
+            "Line 12: Item <b>11</b>"
+        )
+        search.get_by_role("button", name="Show 5 more lines").click()
+        expect(search.locator(".mp-result-body")).to_contain_text(
+            "Line 6: Item <b>5</b>"
+        )
+        expect(search.locator(".mp-result-body b")).to_have_count(0)
+        group.get_by_text("Search files", exact=True).click()
+        group.get_by_text("Edit file", exact=True).click()
         expect(group.locator(".mp-removed")).to_have_text("-Item <b>1</b>")
         expect(group.locator(".mp-added")).to_have_text("+Revised")
-        group.get_by_text("bash", exact=True).click()
+        group.get_by_text("Run command", exact=True).click()
         expect(group.locator(".mp-result-body").last).to_have_text("verified")
         page.context.grant_permissions(["clipboard-read", "clipboard-write"])
         group.get_by_role("button", name="Copy command").click()
@@ -564,6 +667,27 @@ def check_turn(page: Page, home: Path) -> None:
         assert page.evaluate("navigator.clipboard.readText()") == "printf verified"
         assert group.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
         page.set_viewport_size({"width": 360, "height": 780})
+        # The whole transcript must fit narrow screens (no sideways clip
+        # at the Quasar scroll container that actually clips it).
+        assert page.locator(".mp-timeline .q-scrollarea__container").evaluate(
+            "el => el.scrollWidth <= el.clientWidth + 1"
+        )
+
+    composer.fill("Interrupt a draft")
+    page.locator(".mp-send").click()
+    expect(timeline.locator(".mp-stream-answer")).to_have_text(
+        "Partial answer", timeout=20000
+    )
+    page.get_by_label("Stop response").click()
+    expect(live).to_have_count(0, timeout=20000)
+    expect(page.locator(".mp-send")).to_be_visible(timeout=20000)
+    for replay in (False, True):
+        if replay:
+            page.reload()
+        expect(timeline.get_by_text("Partial answer", exact=True)).to_have_count(
+            1, timeout=20000
+        )
+        expect(live).to_have_count(0)
 
 
 def check_reading_position(page: Page, home: Path) -> None:
@@ -682,6 +806,7 @@ def main() -> None:
         else:
             check_layout(page)
             check_theme(page)
+            check_settings(page)
             check_conversation(page)
             check_automations(page)
         assert not errors, errors

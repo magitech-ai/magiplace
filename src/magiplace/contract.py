@@ -11,6 +11,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from magimoire.llm.assembler import BlockAssembler
+
 API_VERSION = "1.0"
 PRINCIPAL_KINDS = ("owner", "guest", "service")
 
@@ -170,9 +172,36 @@ class InProcessTransport:
     def __init__(self, dispatch: Any, context: Any = None) -> None:
         self.dispatch = dispatch
         self.context = context
+        self._live: dict[str, tuple[str, BlockAssembler]] = {}
+
+    def observe_stream(self, payload: dict[str, Any]) -> None:
+        """Keep one transient model attempt per session, shared by its viewers."""
+        session_id = payload["agent"].session.id
+        frame = payload["frame"]
+        attempt = frame["attemptId"]
+        if frame["type"] == "start":
+            self._live[session_id] = (attempt, BlockAssembler())
+            return
+        current = self._live.get(session_id)
+        if current is None or current[0] != attempt:
+            return
+        if frame["type"] == "end":
+            del self._live[session_id]
+        else:
+            current[1].push(frame["chunk"])
 
     async def call(self, method: str, params: Mapping[str, Any]) -> Any:
         result = await self.dispatch.call(method, dict(params))
+        # Owner-only transient preview, attached after dispatch. The durable
+        # read above has already run; preview blocks carry text/reasoning
+        # only (never tool arguments). Direct transport.call callers may
+        # omit principal/sessionId — treat those as non-owner.
+        principal = params.get("principal")
+        kind = principal.get("kind") if isinstance(principal, dict) else None
+        session_id = params.get("sessionId")
+        current = self._live.get(session_id) if isinstance(session_id, str) else None
+        if method == "session/events" and kind == "owner" and current is not None:
+            return {**result, "preview": current[1].interrupted_blocks()}
         if (
             method == "session/list"
             and self.context is not None
