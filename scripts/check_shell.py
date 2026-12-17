@@ -336,7 +336,15 @@ def check_settings(page: Page) -> None:
 
 def check_shortcuts(page: Page) -> None:
     """Each press reaches only its intended owner, including after reload."""
-    search = page.get_by_placeholder("Search shortcuts...")
+    # Press Ctrl+/ to open the shortcuts modal
+    page.keyboard.press("Control+/")
+    # Wait for the shortcuts modal dialog to be fully mounted
+    dialog = page.locator('[role="dialog"][aria-label="Keyboard Shortcuts"]')
+    expect(dialog).to_be_visible(timeout=20000)
+    # Scope search to the dialog to avoid multiple matches
+    search = dialog.locator('input[placeholder="Search shortcuts..."]')
+    expect(search).to_be_visible(timeout=10000)
+    expect(search).to_be_focused(timeout=5000)
     edit = page.get_by_role("button", name="Edit Toggle left sidebar")
     restore = page.get_by_role("button", name="Restore Toggle left sidebar")
     recorder = page.get_by_label("Press a shortcut", exact=True)
