@@ -206,13 +206,21 @@ async def test_replay_history_surfaces_loading_and_error(
         assert not ctrl.layout.error_hint.visible
         ctrl.layout.show_history_loading(False)
         assert not ctrl.layout.loading_hint.visible
-        # The DOM class must track visibility, including on the first show.
-        # NiceGUI only removes "hidden" when the visible value changes, so
-        # constructing with the class and value already True would be a no-op.
-        ctrl.layout.show_history_loading(True)
-        assert "hidden" not in ctrl.layout.loading_hint.classes
-        ctrl.layout.show_history_loading(False)
-        assert "hidden" in ctrl.layout.loading_hint.classes
+        # The DOM class must track visibility on the FIRST show of a fresh
+        # layout. NiceGUI only removes "hidden" when the visible value changes,
+        # so constructing with the class and value already True would be a
+        # no-op — earlier toggles on this controller would mask that bug.
+        fresh = ShellController(
+            contract,
+            Principal("owner", "fresh-hint"),
+            session_id="s1",
+            projector=EventProjector(),
+        )
+        assert "hidden" in fresh.layout.loading_hint.classes
+        fresh.layout.show_history_loading(True)
+        assert "hidden" not in fresh.layout.loading_hint.classes
+        fresh.layout.show_history_loading(False)
+        assert "hidden" in fresh.layout.loading_hint.classes
 
 
 async def test_replay_delivery_failure_surfaces_error(
