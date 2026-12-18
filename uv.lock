@@ -896,7 +896,7 @@ requires-dist = [
     { name = "magimoire", specifier = ">=0.4.14" },
     { name = "magirunes", specifier = ">=0.4.8" },
     { name = "nicegui", specifier = ">=3.18.0" },
-    { name = "nicegui-ai", specifier = ">=0.4.25" },
+    { name = "nicegui-ai", specifier = ">=0.4.26" },
     { name = "pyqt6", marker = "sys_platform == 'linux'", specifier = ">=6.0" },
     { name = "pyqt6-webengine", marker = "sys_platform == 'linux'", specifier = ">=6.0" },
     { name = "python-dotenv", specifier = ">=1.0" },
@@ -1248,15 +1248,15 @@ wheels = [
 
 [[package]]
 name = "nicegui-ai"
-version = "0.4.25"
+version = "0.4.26"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "animas" },
     { name = "nicegui" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/3e/66/e3a56ef93906546cdedf3721dd2e3bc7598cc44ed67aa44f2e4b35e4e55f/nicegui_ai-0.4.25.tar.gz", hash = "sha256:0b3d56efcc93c8e5012c312e7ea14b5ca0f987735050ca366681673c32c8ff78", size = 277928, upload-time = "2026-12-17T11:03:06.953Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/66/10/c5b5f1c9383f611781c8ac3dc6cdbcfa79468086d46bd1d94cca434e582b/nicegui_ai-0.4.26.tar.gz", hash = "sha256:2a4f6e0b5c43be39f4f3ea204c30dc40d711488a6e11ab95cc0669f7ef3a3cb1", size = 387223, upload-time = "2026-12-18T13:46:35.331Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/36/3e/f4a5c22368be14e319a5da4c34db734e2c2cec598cff8afb757057a7f338/nicegui_ai-0.4.25-py3-none-any.whl", hash = "sha256:4c01109fdb1d34e4fb6af604e3bb175c36b1f3f39157f31aa24cd6cbadc68962", size = 310087, upload-time = "2026-12-17T11:03:05.695Z" },
+    { url = "https://files.pythonhosted.org/packages/70/a1/f38292aa196b9e757f7f429b9d174d01ed373a93e6f0066a4645e9962b3d/nicegui_ai-0.4.26-py3-none-any.whl", hash = "sha256:dca1960141fdb23784ae723e4ea55501ea779684f4cd8c4afba16d8355b72401", size = 410303, upload-time = "2026-12-18T13:46:34.356Z" },
 ]
 
 [[package]]

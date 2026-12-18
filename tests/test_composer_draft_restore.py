@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -188,8 +187,10 @@ async def test_typing_through_composer_persists(draft_gui: User) -> None:
     transport = _DraftTransport()
     with draft_gui:
         controller = _controller(transport)
-        composer = controller.app.composer
-        composer.input.set_value("typed via composer")
-        composer._handle_input_change(SimpleNamespace(args="typed via composer"))
+        controller.app.composer.input.mark("draft-editor")
+    text = "typed via composer"
+    draft_gui.find(marker="draft-editor").trigger("update:modelValue", text).trigger(
+        "edited", {"offset": len(text), "afterChip": False}
+    )
     await asyncio.sleep(0.8)
     assert transport.draft_sets == [{"s-1": "typed via composer"}]

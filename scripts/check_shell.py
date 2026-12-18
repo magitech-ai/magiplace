@@ -246,7 +246,7 @@ def check_layout(page: Page) -> None:
     expect(drawer).to_have_css("width", "280px")
     for _ in range(2):
         drawer.get_by_text("New Session", exact=True).first.click()
-        expect(page.locator(".mp-composer textarea")).to_be_focused()
+        expect(page.get_by_role("textbox", name="Message", exact=True)).to_be_focused()
     expect(drawer.get_by_text("New Session", exact=True)).to_have_count(
         2, timeout=20000
     )
@@ -256,7 +256,7 @@ def check_layout(page: Page) -> None:
         if session_list.evaluate("el => el.scrollHeight > el.clientHeight + 50"):
             break
         # An untouched draft is reused; touch it so each click adds a row.
-        page.locator(".mp-composer textarea").click()
+        page.get_by_role("textbox", name="Message", exact=True).click()
         page.keyboard.type(f"draft {i}")
         drawer.get_by_text("New Session", exact=True).first.click()
     page.locator('[data-drawer="sessions"] [aria-label="MAGITECH"]').hover()
@@ -624,14 +624,58 @@ def check_automations(page: Page) -> None:
     expect(page.get_by_text("No matching automation tasks")).to_be_visible()
 
 
+def check_draft_chips(page: Page, home: Path) -> None:
+    """Use the host command catalog, workspace search, skills and session list."""
+    editor = page.get_by_role("textbox", name="Message", exact=True)
+    menu = page.locator("[data-draft-menu]:visible")
+    # A long suggestion list owns the wheel independently of the draft.
+    editor.fill("/")
+    expect(menu.get_by_text("/feedback", exact=True)).to_be_visible(timeout=20000)
+    menu.hover()
+    page.mouse.wheel(0, 260)
+    wait_until(page, lambda: menu.evaluate("el => el.scrollTop > 0"), "menu scroll")
+    editor.hover()
+    editor.fill("/fee")
+    expect(menu.get_by_text("/feedback", exact=True)).to_be_visible(timeout=20000)
+    editor.press("Tab")
+    expect(editor.locator("p")).to_have_attribute("data-hint", "<text>")
+    editor.press_sequentially("Review $rev")
+    expect(menu.get_by_text("$review", exact=True)).to_be_visible(timeout=20000)
+    editor.press("Enter")
+    expect(editor.locator('[data-composer-chip="skill"]')).to_have_text("$review")
+    expect(editor.locator("p")).not_to_have_attribute("data-hint", "<text>")
+    editor.press_sequentially("@notes")
+    expect(menu.get_by_text("notes.md", exact=True)).to_be_visible(timeout=20000)
+    editor.press("Tab")
+    file = editor.locator('[data-composer-chip="file"]')
+    expect(file).to_have_text("@notes.md")
+    expect(file).to_have_attribute("title", f"@{home}/notes.md")
+    editor.press_sequentially("in @Rele")
+    menu.get_by_text("@Release summary", exact=True).click()
+    expect(editor.locator('[data-composer-chip="session"]')).to_have_text(
+        "@Release summary"
+    )
+    expect(editor).to_be_focused()
+    expect(menu).to_have_count(0)
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    editor.press("Control+a")
+    editor.press("Control+c")
+    page.wait_for_function(
+        "async text => (await navigator.clipboard.readText()).trim() === text",
+        arg=f'/feedback Review $review @{home}/notes.md in @"Release summary"',
+    )
+
+
 def check_turn(page: Page, home: Path) -> None:
     """Send through the actual composer, check live activity, then replay it."""
     timeline = page.locator(".mp-timeline")
-    composer = page.locator(".mp-composer textarea")
+    composer = page.get_by_role("textbox", name="Message", exact=True)
     # Paging: only the latest window renders; Load older reveals the rest
     # without moving the reader's anchor turn.
     drawer = page.locator('[data-drawer="sessions"]')
     saved = drawer.get_by_text("Release summary", exact=True)
+    expect(saved).to_be_visible(timeout=90000)
+    check_draft_chips(page, home)
     saved.click(timeout=90000)
     wait_until(
         page,
@@ -676,7 +720,16 @@ def check_turn(page: Page, home: Path) -> None:
     # override in the profile. It must never also collapse the sidebar.
     expect(saved).to_be_visible(timeout=90000)
     expect(drawer).to_have_css("width", "280px")
-    composer.fill("Inspect the release notes")
+    # Reload restored the saved draft from plain text. No chip is a DOM-only label.
+    expect(composer.locator("[data-composer-chip]")).to_have_text(
+        ["/feedback", "$review", "@notes.md", "@Release summary"], timeout=20000
+    )
+    expect(composer.locator('[data-composer-chip="file"]')).to_have_attribute(
+        "title", f"@{home}/notes.md"
+    )
+    composer.press("Control+a")
+    composer.press_sequentially("Inspect the release notes")
+    expect(composer.locator("[data-composer-chip]")).to_have_count(0)
     composer.press("Control+Enter")
     live = timeline.locator(".mp-streaming")
     expect(live.locator(".mp-activity-title")).to_have_text("Thinking", timeout=20000)
@@ -769,7 +822,12 @@ def check_turn(page: Page, home: Path) -> None:
     expect(page.locator(".mp-send")).to_be_in_viewport(timeout=20000)
 
     check_reading_position(page, home)
-    composer.fill("Read the source")
+    # The compact label must expand to the full path on send and replay.
+    composer.fill("Read the source @notes")
+    menu = page.locator("[data-draft-menu]:visible")
+    # Earlier tool calls also created notes-1 and notes-5 in the workspace.
+    menu.get_by_text("notes.md", exact=True).click(timeout=20000)
+    expect(composer.locator('[data-composer-chip="file"]')).to_have_text("@notes.md")
     composer.press("Enter")
     for replay in (False, True):
         if replay:
@@ -777,6 +835,9 @@ def check_turn(page: Page, home: Path) -> None:
         expect(timeline.get_by_text("The notes are ready.", exact=True)).to_have_count(
             3, timeout=20000
         )
+        expect(
+            timeline.get_by_text(f"Read the source @{home}/notes.md", exact=True)
+        ).to_be_visible(timeout=20000)
         group = timeline.locator(".mp-activity").last
         group.locator(".q-item").first.click()
         group.get_by_text("Read file", exact=True).click()
@@ -845,7 +906,7 @@ def check_reading_position(page: Page, home: Path) -> None:
     """A long conversation follows new replies until the reader scrolls away."""
     # The turn rail leaves narrow containers (DSH parity); run at desktop width.
     page.set_viewport_size({"width": 1280, "height": 800})
-    composer = page.locator(".mp-composer textarea")
+    composer = page.get_by_role("textbox", name="Message", exact=True)
     timeline = page.locator(".mp-timeline")
     latest = page.get_by_role("button", name="Jump to latest")
     composer.fill("Write a report")
@@ -920,7 +981,7 @@ def check_reading_position(page: Page, home: Path) -> None:
     expect(latest).to_be_hidden()
 
     # Wheel over the (spent) composer draft chains into the transcript.
-    page.locator(".mp-composer textarea").hover()
+    page.get_by_role("textbox", name="Message", exact=True).hover()
     page.mouse.wheel(0, -900)
     expect(latest).to_be_visible(timeout=20000)
 

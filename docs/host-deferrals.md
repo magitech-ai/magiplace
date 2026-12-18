@@ -40,10 +40,11 @@ exist first. Then a General-settings row can write it. Owner: magimoire.
 
 ## Next in dependency order
 
-`nicegui-ai`-owned items (Lexical composer chips, header breadcrumbs, the
+`nicegui-ai`-owned items (header breadcrumbs, the
 registered-views/overflow model for the view tabs, the inspector attention
 flash) require changes in that repo plus a release and magiplace dependency
-bump — see that repo's AGENTS.md and release process. The inspector More-menu
+bump — see that repo's AGENTS.md and release process. The Lexical composer
+is covered in [middle-pane parity](middle-pane-parity.md). The inspector More-menu
 and staged-collapse fade are already shipped (0.4.24 / 0.4.25) and the Stats
 tab itself is present; the deferred piece there is only the registered-views
 model.

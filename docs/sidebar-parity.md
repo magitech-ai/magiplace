@@ -82,6 +82,5 @@ the phone overlay. Status: **Present** / **Gap** / **Deferred** (owner repo).
    brand-as-new-session, staged collapse swap, workspace-browser row
    density pass.
 
-Deferred middle-pane items (from `docs/middle-pane-parity.md`) stay queued
-after this section: older-history paging (magimoire tail window first),
-then the Lexical composer editor and header breadcrumb/tab work.
+See [middle-pane parity](middle-pane-parity.md) for history paging, the
+Lexical composer and outstanding header work.

@@ -206,7 +206,7 @@ body .mp-hero .q-btn.mth-btn-neutral {
 .mp-hero .q-btn__content > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
 .mp-hero .q-icon { color: var(--mg-ink-secondary) !important; }
 .mp-composer { gap: 0; padding-bottom: 12px; }
-.mp-composer > .q-card:not(.mth-composer-box) { max-height: 35dvh; overflow-y: auto; margin-bottom: 8px; }
+.mp-composer [data-draft-menu] { margin-bottom: 8px; overscroll-behavior: contain; }
 .mp-composer .mth-composer-box {
   padding: 9px 8px 8px;
   gap: 8px;
@@ -215,24 +215,18 @@ body .mp-hero .q-btn.mth-btn-neutral {
   border-radius: var(--mg-radius-panel);
   box-shadow: var(--mp-shadow);
 }
-.mth-composer-box:focus-within { border-color: var(--mg-border-interactive); }
-.mp-composer textarea.q-field__native {
-  padding: 4px 6px;
-  line-height: 24px;
-  font-size: var(--mg-font-size-text);
+.mp-composer .mth-draft-editor {
+  min-height: 55px;
   max-height: min(280px, 32dvh);
-  overflow-y: auto !important;
 }
-.mp-composer textarea.q-field__native::placeholder { color: var(--mp-placeholder); opacity: 1; }
-.mp-composer .q-textarea { min-height: 55px; }
-.mp-composer .q-textarea .q-field__control { padding: 0; }
+.mp-composer .mth-draft-editor[data-empty]::before { color: var(--mp-placeholder); }
 .mp-composer .mth-composer-box > .row:last-child { padding: 0; gap: 5px; }
 .mp-composer .mth-composer-box > .row:last-child > .row { gap: 8px; }
 .mp-composer .q-btn--round { border-radius: 50% !important; }
 .mp-composer .q-btn--round.mth-btn-neutral { border: 0 !important; width: 28px; height: 28px; }
 .mp-composer .q-btn--round .q-icon { font-size: 18px; }
 .mp-composer .mp-send { width: 34px; height: 34px; min-height: 34px; }
-.mp-composer:has(textarea:placeholder-shown):not(:has(.mth-composer-box > .row:first-child > *)) .mp-send {
+.mp-composer:has(.mth-draft-editor[data-empty]):not(:has(.mth-composer-box > .row:first-child > *)) .mp-send {
   opacity: .45;
 }
 .mp-composer :is(.mp-model, .mp-permission) { border: 0; font-size: 13px !important; padding: 4px 6px; }
