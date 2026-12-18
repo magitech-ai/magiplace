@@ -121,7 +121,8 @@ def install_shell_styles(mode: str) -> None:
             const composer = shell.querySelector('.mp-composer')
             composer?.addEventListener('wheel', event => {
               if (event.ctrlKey || event.deltaY === 0) return
-              const area = composer.querySelector('textarea')
+              if (event.target.closest('[data-draft-menu]')) return
+              const area = composer.querySelector('.mth-draft-editor')
               const port = findTranscript()
               if (!area || !port) return
               const up = area.scrollTop > 0
@@ -403,7 +404,6 @@ class ShellLayout:
             self.transcript = Transcript()
             app.timeline.content_column.move(self.transcript)
         app.composer.classes("mp-composer")
-        app.composer.input.props('aria-label="Message"')
         app.composer.add_btn.props('aria-label="Add files and commands"')
         app.composer.perm_btn.props('aria-label="Permissions"')
         app.composer.model_btn.props('aria-label="Choose model"')

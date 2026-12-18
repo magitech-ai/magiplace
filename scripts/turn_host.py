@@ -147,6 +147,10 @@ def offline_contract(profile):
     invoke = transport.call
 
     async def local_catalog(method, params):
+        if method == "skills/list":
+            return {
+                "skills": [{"name": "review", "description": "Review release notes"}]
+            }
         if method == "llm/providers/list":
             return {"providers": [{"id": "mock", "name": "Offline"}]}
         if method == "llm/models/list":

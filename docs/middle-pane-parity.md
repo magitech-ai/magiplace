@@ -115,14 +115,18 @@ offline model turn). **Deferred** = named follow-up with its owner repo.
   plan takeovers), attachments rail, permission/plan/model seats, context
   meter, stats pills below the card: **Present** via `nicegui-ai`
   `MthComposer`.
-- Wheel over the composer chains to the transcript once the draft textarea
-  reaches its scroll edge: **Done** (center script; DSH gets this from the
-  seat living inside the scrollport — magiplace docks the composer below the
-  transcript instead, so no fade mask is needed).
-- Lexical editor with inline command/file/skill chips and per-command ghost
-  hints: **Deferred** to `nicegui-ai`; the composer is a textarea with
-  `/`, `$`, `@` popovers today. Upload-state rails (uploading/failed/retry
-  per attachment) are part of that tranche.
+- **Done** — The draft scrolls inside the editor until it reaches an edge.
+  Further wheel input scrolls the transcript. Suggestion lists scroll
+  independently.
+- **Done** — Web and Desktop use the shared Lexical editor. Choosing a
+  command with an input hint keeps the command inline. The hint disappears
+  as soon as its arguments start. The skill and reference menus insert
+  individual chips at the caret. Copy, submission, and saved drafts keep
+  the complete text, including paths and quotes. The offline shell check
+  selects all four kinds of chip, reloads the draft, and verifies that a
+  submitted file chip keeps its full path in the live and replayed turn.
+- **Deferred** — Per-attachment upload progress, failure, and retry belong
+  to the attachment flow.
 
 ## Inline global pages (Plugins, Automation tasks, Liveshare, Account, Workflow)
 
